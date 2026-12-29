@@ -146,8 +146,10 @@ Every key goes to the program, Escape and Tab included, except these:
   keyboard user leaves a terminal with the panel's shortcut, Ctrl+` (the
   panel hides and focus goes back to the title row's toggle), or with
   Ctrl+Shift+`, which moves focus to the terminal's tab in the tab row and
-  leaves the panel as it is. From the tab, Tab and the arrow keys go on as
-  in the tab row.
+  leaves the panel as it is. Both stand for Tab, so pressed in a terminal
+  they start keyboard navigation and the control that takes focus (the
+  toggle, the tab) shows its focus ring (see [Focus rings](focus.md)).
+  From the tab, Tab and the arrow keys go on as in the tab row.
 - **Leaving the page**: the browser doesn't let a page take Ctrl+W, Ctrl+T
   or Ctrl+N, and Ctrl+W is a common key in a shell. So while a terminal has
   focus, leaving the page asks first (`beforeunload`); at any other time it
@@ -158,7 +160,9 @@ Every key goes to the program, Escape and Tab included, except these:
 The terminal takes focus when its tab is selected, as what any newly
 selected tab shows does (see [Focus](tab-panel.md#focus)), and when a new
 tab becomes it. While a terminal has focus, the focus shows on its tab in
-the row (a ring around the tab), not as a ring around the terminal. When
+the row (a ring around the tab), not as a ring around the terminal; like
+a text field's, that ring shows whether or not the user navigates with the
+keyboard, since the terminal is where typing goes. When
 the terminal that has focus ends, focus goes to the tab selected next, or
 to the title row's toggle when the panel hid.
 

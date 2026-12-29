@@ -15,7 +15,6 @@ import {
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Spinner } from "@/components/ui/spinner"
-import { useMenuFocus } from "@/hooks/use-menu-focus"
 import type { UploadPickers } from "@/hooks/use-upload-pickers"
 import { folderPath, formatSize } from "@/lib/library"
 import { formatDateTime, formatRelative } from "@/lib/time"
@@ -29,17 +28,16 @@ import { UploadsPanel } from "./uploads-panel"
 /** The header's Upload button: a menu with Upload files and Upload folder. */
 export function UploadMenu({ pickers }: { pickers: UploadPickers }) {
   const { t } = useTranslation()
-  const menuFocus = useMenuFocus()
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger asChild {...menuFocus.trigger}>
+      <DropdownMenuTrigger asChild>
         <Button variant="outline" size="sm">
           <UploadIcon />
           {t("library.upload.button")}
           <ChevronDownIcon />
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-auto min-w-40" {...menuFocus.content}>
+      <DropdownMenuContent align="end" className="w-auto min-w-40">
         <DropdownMenuItem onSelect={() => pickers.pickFiles()}>
           <FileIcon />
           {t("library.upload.files")}
@@ -135,9 +133,9 @@ export function LibraryFiles({ pickers }: { pickers: UploadPickers }) {
   )
 }
 
-/** Shown while the row is hovered or has focus, and always on touch screens. */
+/** Shown while the row is hovered or has keyboard focus, and always on touch screens. */
 const reveal =
-  "opacity-0 group-hover/row:opacity-100 group-focus-within/row:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100 [@media(hover:none)]:opacity-100"
+  "opacity-0 group-hover/row:opacity-100 group-has-focus-visible/row:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100 [@media(hover:none)]:opacity-100"
 
 /**
  * An item: its kind, name, size (and file count for a folder) and upload

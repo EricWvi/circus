@@ -2,6 +2,8 @@ import * as React from "react"
 import { cn } from "cn"
 import { Tooltip as TooltipPrimitive } from "radix-ui"
 
+import { keyboardNavigation } from "@/lib/input-modality"
+
 function TooltipProvider({
   delayDuration = 0,
   ...props
@@ -21,10 +23,26 @@ function Tooltip({
   return <TooltipPrimitive.Root data-slot="tooltip" {...props} />
 }
 
+/**
+ * Focus opens the tooltip only in keyboard navigation (see
+ * docs/design/focus.md): focus given back to the trigger after a pointer
+ * closed a menu or a sheet doesn't. Hover opens it as always.
+ */
 function TooltipTrigger({
+  onFocus,
   ...props
 }: React.ComponentProps<typeof TooltipPrimitive.Trigger>) {
-  return <TooltipPrimitive.Trigger data-slot="tooltip-trigger" {...props} />
+  return (
+    <TooltipPrimitive.Trigger
+      data-slot="tooltip-trigger"
+      onFocus={(event) => {
+        onFocus?.(event)
+        // Radix opens on focus unless the event's default was prevented.
+        if (!keyboardNavigation()) event.preventDefault()
+      }}
+      {...props}
+    />
+  )
 }
 
 function TooltipContent({

@@ -1,7 +1,6 @@
 import { useLayoutEffect, useRef, useState, type ReactElement } from "react"
 
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
-import { lastInputWasKeyboard } from "@/lib/input-modality"
 import { cn } from "@/lib/utils"
 
 /**
@@ -32,7 +31,7 @@ export function DisabledReason({
     const active = document.activeElement
     if (!element || !(active instanceof HTMLElement)) return
     if (reason && active !== element && element.contains(active)) {
-      element.focus({ focusVisible: lastInputWasKeyboard() } as FocusOptions)
+      element.focus()
     } else if (!reason && active === element) {
       element.querySelector<HTMLElement>("button, a, input, textarea, select, [tabindex]")?.focus()
     }

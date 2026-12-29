@@ -40,10 +40,8 @@ import {
 } from "@/components/ui/context-menu"
 import { Spinner } from "@/components/ui/spinner"
 import { runsNow, useBulkDelete, type BulkDeleteStep } from "@/hooks/use-bulk-delete"
-import { useMenuFocus } from "@/hooks/use-menu-focus"
 import { useSessionDelete, type SessionDelete } from "@/hooks/use-session-delete"
 import { i18n } from "@/i18n/i18n"
-import { lastInputWasKeyboard } from "@/lib/input-modality"
 import { queueReasonText } from "@/lib/queue-reason"
 import { listStateLabel } from "@/lib/session-state"
 import {
@@ -90,7 +88,7 @@ const inHeading = (list: ListName, what: string) =>
 const headingTarget = (list: ListName) => inHeading(list, "select-toggle") ?? inHeading(list, "heading-focus")
 
 const focusOn = (el: HTMLElement | null) =>
-  el?.focus({ preventScroll: true, focusVisible: lastInputWasKeyboard() } as FocusOptions)
+  el?.focus({ preventScroll: true })
 
 /**
  * A heading row: the list's name on the left, its Select button (or, in
@@ -512,7 +510,6 @@ function SessionRow({
   remove: SessionDelete
 }) {
   const { t } = useTranslation()
-  const menuFocus = useMenuFocus()
   // The row's link, or its toggle in selection mode.
   const target = useRef<HTMLElement | null>(null)
   const setTarget = useCallback((el: HTMLElement | null) => {
@@ -590,7 +587,7 @@ function SessionRow({
     <>
       <ContextMenu>
         {/* A right-click (a long press on touch) opens the row's menu. */}
-        <ContextMenuTrigger asChild {...menuFocus.trigger}>
+        <ContextMenuTrigger asChild>
           <li
             data-session-row={s.sessionId}
             data-selected={selected || undefined}
@@ -623,7 +620,6 @@ function SessionRow({
         </ContextMenuTrigger>
         <ContextMenuContent
           className="w-auto min-w-40"
-          {...menuFocus.content}
         >
           {bulk ? (
             <>
@@ -674,20 +670,20 @@ function SessionRow({
         onOpenChange={setRenaming}
         current={s.title}
         save={onRename}
-        // The menu item that opened it is gone: focus goes back to the row, its ring only after the keyboard.
+        // The menu item that opened it is gone: focus goes back to the row.
         onCloseAutoFocus={(event) => {
           event.preventDefault()
-          target.current?.focus({ preventScroll: true, focusVisible: lastInputWasKeyboard() } as FocusOptions)
+          target.current?.focus({ preventScroll: true })
         }}
       />
       <DeleteSessionDialog
         open={confirming}
         onOpenChange={setConfirming}
         target={{ sessionId: s.sessionId, ledger: s.ledger, running: runsNow(s), remove }}
-        // The menu item that opened it is gone: focus goes back to the row, its ring only after the keyboard.
+        // The menu item that opened it is gone: focus goes back to the row.
         onCloseAutoFocus={(event) => {
           event.preventDefault()
-          target.current?.focus({ preventScroll: true, focusVisible: lastInputWasKeyboard() } as FocusOptions)
+          target.current?.focus({ preventScroll: true })
         }}
       />
     </>

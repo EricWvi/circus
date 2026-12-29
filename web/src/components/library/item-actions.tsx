@@ -15,7 +15,6 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import { useMenuFocus } from "@/hooks/use-menu-focus"
 import { useOverlayFocus } from "@/hooks/use-overlay-focus"
 import { checkItemName, failureText } from "@/lib/library-text"
 import { cn } from "@/lib/utils"
@@ -93,7 +92,6 @@ export function ItemMenu({
 }) {
   const { t } = useTranslation()
   const client = useClient()
-  const menuFocus = useMenuFocus()
   const { triggerRef, onOpenChange, onCloseAutoFocus } = useOverlayFocus<HTMLButtonElement>()
   const rename = useRenameLibraryItem()
   const [confirming, setConfirming] = useState(false)
@@ -110,7 +108,7 @@ export function ItemMenu({
   return (
     <>
       <DropdownMenu>
-        <DropdownMenuTrigger asChild {...menuFocus.trigger}>
+        <DropdownMenuTrigger asChild>
           <Button
             ref={triggerRef}
             variant="ghost"
@@ -124,7 +122,6 @@ export function ItemMenu({
         <DropdownMenuContent
           align="end"
           className="w-auto min-w-40"
-          {...menuFocus.content}
         >
           <DropdownMenuItem onSelect={() => changeRenaming(true)}>
             <PencilIcon />

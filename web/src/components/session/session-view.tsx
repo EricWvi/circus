@@ -687,12 +687,10 @@ export function SessionView({
             onOpenChange={setRenaming}
             current={session.title}
             save={(title) => rename.mutateAsync({ sessionId, title })}
-            // Back to the session's menu, its ring only after the keyboard.
+            // Back to the session's menu.
             onCloseAutoFocus={(event) => {
               event.preventDefault()
-              menuTrigger.current
-                ?.querySelector("button")
-                ?.focus({ preventScroll: true, focusVisible: lastInputWasKeyboard() } as FocusOptions)
+              menuTrigger.current?.querySelector("button")?.focus({ preventScroll: true })
             }}
           />
 

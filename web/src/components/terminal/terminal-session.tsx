@@ -22,6 +22,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { i18n } from "@/i18n/i18n"
+import { startKeyboardNavigation } from "@/lib/input-modality"
 import { TEXT_SCALE } from "@/settings/appearance"
 import { useAppearance } from "@/settings/appearance-store"
 import { codeFontStack } from "@/settings/code-font"
@@ -50,12 +51,18 @@ function focusAfterLoss() {
   })
 }
 
-/** Leaves a terminal for its tab in the row (Ctrl+Shift+`). */
+/**
+ * Leaves a terminal for its tab in the row (Ctrl+Shift+`). The shortcut
+ * stands for Tab, which belongs to the program: it starts keyboard
+ * navigation, so the tab shows its ring.
+ */
 function focusTabOf(terminalId: string) {
   const host = document.querySelector(`[data-terminal-host="${CSS.escape(terminalId)}"]`)
   const tabId = host?.closest("[role=tabpanel]")?.getAttribute("aria-labelledby")
   const tab = tabId ? document.getElementById(tabId) : null
-  tab?.focus({ preventScroll: true, focusVisible: true } as FocusOptions)
+  if (!tab) return
+  startKeyboardNavigation()
+  tab.focus({ preventScroll: true })
 }
 
 /**

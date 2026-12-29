@@ -315,7 +315,15 @@ describe("the orchestrator checkbox", () => {
     }
     expect(checkbox().getAttribute("aria-checked")).toBe("true")
 
+    // Visible focus to the browser (a script's, before any key) but no
+    // keyboard navigation: the focus ring rule shows nothing, nor does this.
     pointerFocus = false
+    act(() => checkbox().focus())
+    await advance(0)
+    expect(explanation()).toBeNull()
+    act(() => checkbox().blur())
+
+    fireEvent.keyDown(document.body, { key: "Tab" })
     act(() => checkbox().focus())
     await advance(0)
     expect(explanation()!.textContent).toBe(EXPLANATION)

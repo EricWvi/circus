@@ -24,6 +24,8 @@ export interface Switches {
   developerMode: boolean | null
   /** The mock server's clock ahead of the browser's, in seconds. */
   clockSkewSeconds: number
+  /** The page behaves as if the user navigated with the keyboard: focus rings show. */
+  keyboardNavigation: boolean
   /** Switching to a scenario keeps the data instead of rebuilding it from the seed. */
   keep: boolean
 }
@@ -37,6 +39,7 @@ export const DEFAULT_SWITCHES: Switches = {
   stream: "off",
   developerMode: null,
   clockSkewSeconds: 0,
+  keyboardNavigation: false,
   keep: false,
 }
 
@@ -107,7 +110,7 @@ export function currentFaults(): MockFaults {
   }
 }
 
-const PARAMS = ["mockSlow", "mockFail", "mockStream", "mockDev", "mockClockSkew", "states"] as const
+const PARAMS = ["mockSlow", "mockFail", "mockStream", "mockDev", "mockClockSkew", "mockKeyboard", "states"] as const
 
 /** The switches' URL parameters, without those at their defaults; "keep" is never in a link. */
 export function switchParams(s: Switches): [string, string][] {
@@ -117,6 +120,7 @@ export function switchParams(s: Switches): [string, string][] {
   if (s.stream !== "off") params.push(["mockStream", s.stream])
   if (s.developerMode !== null) params.push(["mockDev", s.developerMode ? "1" : "0"])
   if (s.clockSkewSeconds !== 0) params.push(["mockClockSkew", String(s.clockSkewSeconds)])
+  if (s.keyboardNavigation) params.push(["mockKeyboard", "1"])
   return params
 }
 
@@ -142,6 +146,8 @@ export function takeSwitchParams(url: URL) {
   const dev = q.get("mockDev")
   if (dev !== null) change.developerMode = dev === "1" ? true : dev === "0" ? false : null
   if (q.has("mockClockSkew")) change.clockSkewSeconds = mockClockSkewMs(url.search) / 1000
+  const keyboard = q.get("mockKeyboard")
+  if (keyboard !== null) change.keyboardNavigation = keyboard === "1"
   const show = q.get("states")
   for (const p of PARAMS) q.delete(p)
   write({

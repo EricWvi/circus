@@ -37,9 +37,10 @@
 | 会话事件流 | 会话事件流（WatchSession）保持连接；或者打开四秒后断开，接下来三次重连都失败，之后保持连接（“断开一次”）；或者断开后再不恢复（“一直断开”），用来查看连接提示和按钮禁用时的“已断开”原因；终端通道也同样断开。重放时生效；preset `streamdrop` 和 `streamdown` 为单个场景实现同样的效果 | `mockStream=flaky`, `mockStream=down` |
 | 开发者模式 | 每次加载时设置已登录用户的开发者模式；“保持原样”则沿用已存的值 | `mockDev=1`, `mockDev=0` |
 | 时钟偏差 | mock 服务器的时钟比浏览器快多少秒（负数为慢） | `mockClockSkew=<seconds>` |
+| 键盘导航 | 页面表现得像用户在用键盘导航，指针输入也不会结束它：任何场景里都显示焦点环。关闭时，play（用脚本操作）不显示焦点环（见[焦点环](../design/focus.zh.md)） | `mockKeyboard=1` |
 | 切换时保留数据 | 见上文 | |
 
-慢网络和接口失败对之后的调用立即生效（`src/api/mock/faults.ts` 包装了 mock 的客户端）；要让整个页面在它们的作用下加载，需重放场景。会话事件流、开发者模式和时钟偏差在页面加载时生效，所以修改它们会重放当前场景。开关按标签页保存（`sessionStorage`），刷新后仍在；切换场景时它们会写进 URL，所以复制的链接也带着它们；URL 参数优先于已保存的开关。
+慢网络和接口失败对之后的调用立即生效（`src/api/mock/faults.ts` 包装了 mock 的客户端）；要让整个页面在它们的作用下加载，需重放场景。键盘导航也立即生效。会话事件流、开发者模式和时钟偏差在页面加载时生效，所以修改它们会重放当前场景。开关按标签页保存（`sessionStorage`），刷新后仍在；切换场景时它们会写进 URL，所以复制的链接也带着它们；URL 参数优先于已保存的开关。
 
 脚本可以从 `window.__circus_states__` 读取面板状态：play 的 `status`（`idle`、`running`、`done` 或 `failed`）及其 `entry`、`subState`、`step` 和 `error`；`entries`（每个条目及其子状态的 id）；`rendered()`（场景开始以来应用解析过的 i18n key，形式与 i18next 解析时一致，带复数和上下文后缀；不含面板自己的 `devStates` key，也不含 play 为查找元素而查询的 key）；`mutations()`（页面加载以来向 mock 发起了多少次变更）；`landmarkKey()`（让上一个没有 play 的场景判定完成的那个 key）。脚本可以逐个打开场景 URL，等待 `done` 或 `failed`。会复制文字（会话名、Markdown 代码）的 play 需要剪贴板：在 Playwright 中，给浏览器上下文授予 `clipboard-read` 和 `clipboard-write` 权限。
 

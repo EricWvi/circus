@@ -27,7 +27,7 @@ import { useTranslation } from "react-i18next"
 import { Button } from "@/components/ui/button"
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet"
 import { useIsMobile } from "@/hooks/use-mobile"
-import { lastInputWasKeyboard } from "@/lib/input-modality"
+import { startKeyboardNavigation } from "@/lib/input-modality"
 import type { LibraryRef } from "@/lib/library-refs"
 import {
   adoptRow,
@@ -177,7 +177,7 @@ export function TabPanelLayout({
   )
   const focusBack = useCallback(() => {
     const target = toggleButton.current?.isConnected ? toggleButton.current : page.current
-    target?.focus({ preventScroll: true, focusVisible: lastInputWasKeyboard() } as FocusOptions)
+    target?.focus({ preventScroll: true })
   }, [])
   // Whether focus is in the panel, so that hiding it would drop focus.
   const focusInPanel = useCallback(() => {
@@ -211,7 +211,11 @@ export function TabPanelLayout({
       if (underModalDialog(document.activeElement, sheetContent.current)) return
       event.preventDefault()
       event.stopPropagation()
-      if (!event.repeat) shortcut.current?.()
+      if (event.repeat) return
+      // From a terminal, where Tab belongs to the program, the shortcut is
+      // how a keyboard user leaves: the toggle that takes focus shows its ring.
+      if (document.activeElement?.closest(".xterm")) startKeyboardNavigation()
+      shortcut.current?.()
     }
     window.addEventListener("keydown", onKey, true)
     return () => window.removeEventListener("keydown", onKey, true)

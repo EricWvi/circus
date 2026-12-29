@@ -15,16 +15,14 @@ import {
 } from "@/components/ui/dialog"
 import { Spinner } from "@/components/ui/spinner"
 import { cn } from "@/lib/utils"
-import { lastInputWasKeyboard } from "@/lib/input-modality"
 import { projectErrorMessage } from "@/lib/location-form"
 
 import { busyClass } from "./busy"
 import { PickerFrameContext } from "./picker-frame"
 import type { ProjectSection } from "./use-project-section"
 
-/** Moves focus to `button`, with a ring only for the keyboard. */
-const focus = (button: HTMLButtonElement | null) =>
-  button?.focus({ focusVisible: lastInputWasKeyboard() } as FocusOptions)
+/** Moves focus to `button`. */
+const focus = (button: HTMLButtonElement | null) => button?.focus()
 
 /**
  * The dialog that edits a part of a project's settings saved with the

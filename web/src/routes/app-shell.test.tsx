@@ -148,14 +148,23 @@ describe("the icon rail", () => {
     expect(reachable.slice(0, 3).map((e) => e.getAttribute("href"))).toEqual(["/", "/library", "/devices"])
   })
 
-  it("names each icon in a tooltip on focus and on hover", async () => {
+  it("names each icon in a tooltip on keyboard focus and on hover", async () => {
     await renderShell("/devices")
+    // Focus outside keyboard navigation (given back after a pointer closed
+    // a menu) opens none: see docs/design/focus.md.
+    fireEvent.pointerDown(document.body, { pointerType: "mouse" })
+    act(() => railItem("library").focus())
+    await advance(10)
+    expect(screen.queryByRole("tooltip")).toBeNull()
+    act(() => railItem("library").blur())
+    fireEvent.keyDown(document.body, { key: "Tab" })
     act(() => railItem("library").focus())
     await advance(10)
     expect(screen.getByRole("tooltip").textContent).toBe("Library")
     act(() => railItem("library").blur())
     await advance(500)
     expect(screen.queryByRole("tooltip")).toBeNull()
+    fireEvent.pointerDown(document.body, { pointerType: "mouse" })
     fireEvent.pointerMove(railItem("devices"), { pointerType: "mouse" })
     await advance(10)
     expect(screen.getByRole("tooltip").textContent).toBe("Devices")
@@ -169,9 +178,11 @@ describe("the icon rail", () => {
       "资料空间",
       "设备",
     ])
+    fireEvent.keyDown(document.body, { key: "Tab" })
     act(() => railItem("sessions").focus())
     await advance(10)
     expect(screen.getByRole("tooltip").textContent).toBe("首页")
+    fireEvent.pointerDown(document.body, { pointerType: "mouse" })
   })
 
   it("brings the user back to the Sessions page they left", async () => {

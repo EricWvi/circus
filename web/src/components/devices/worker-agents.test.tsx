@@ -576,7 +576,7 @@ describe("a worker's agents", () => {
       "group-hover/chip:grid-cols-[minmax(0,1fr)]",
       // Keyboard focus, not any focus: a menu closed with the pointer
       // focuses its trigger again without unfolding the chip.
-      "group-has-[:focus-visible]/chip:grid-cols-[minmax(0,1fr)]",
+      "group-has-focus-visible/chip:grid-cols-[minmax(0,1fr)]",
       // Unfolded while one of its menus is open.
       "group-has-[[aria-expanded=true]]/chip:grid-cols-[minmax(0,1fr)]",
       "[@media(hover:none)]:grid-cols-[minmax(0,1fr)]",

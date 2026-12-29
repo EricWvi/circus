@@ -151,6 +151,8 @@ panels when it rebuilds its data, and the tests clear them after each test.
   document. On an agent's page without tabs, where there is no toggle,
   focus goes to the page's content. The shortcut from outside the panel
   leaves focus where it is.
+- Focus goes to the same places after the mouse as after the keyboard;
+  whether it shows a ring follows [Focus rings](focus.md).
 
 ## Adding a kind of tab
 

@@ -97,7 +97,7 @@ describe("MessageActionsBar", () => {
     expect(rules).toContain("wide-hover:opacity-0")
     expect(rules).toContain("wide-hover:group-hover/message-row:opacity-100")
     // Keyboard focus only: a click focuses a button too, and mustn't keep it shown.
-    expect(rules).toContain("wide-hover:has-[:focus-visible]:opacity-100")
+    expect(rules).toContain("wide-hover:has-focus-visible:opacity-100")
     expect(rules.some((r) => r.includes("focus-within"))).toBe(false)
     expect(rules).toContain("wide-hover:has-[[data-copy-busy]]:opacity-100")
     expect(rules).toContain("wide-hover:data-always:opacity-100")

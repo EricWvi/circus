@@ -11,6 +11,16 @@
 
 @custom-variant dark (&:is(.dark *));
 /*
+ * Focus rings are drawn only while the user navigates with the keyboard
+ * (lib/input-modality.ts sets `data-keyboard-nav` on the root), and always
+ * on a focused text field (`:read-write`: an editable input, a textarea, a
+ * contenteditable), which shows where typing goes. This replaces Tailwind's
+ * own variant, so every `focus-visible:` (and its `group-`, `peer-` and
+ * `has-` forms) follows it; `:where` keeps its specificity. See
+ * docs/design/focus.md.
+ */
+@custom-variant focus-visible (&:where([data-keyboard-nav] *, :read-write):focus-visible);
+/*
  * A conversation column at least `sm` wide, on a device whose pointer
  * hovers: where hover can reveal things. The column is the session view's
  * `@container/conversation` (CONVERSATION_COLUMN); outside one, never.
@@ -244,6 +254,14 @@
   * {
     @apply border-border outline-ring/50;
     }
+  /*
+   * Nor the browser's own outline, on an element that sets none of its own
+   * (a sheet's content): only during keyboard navigation, or on a text
+   * field, as the `focus-visible` variant above.
+   */
+  :root:not([data-keyboard-nav]) :focus-visible:not(:read-write) {
+    outline: none;
+  }
   /*
    * UI text doesn't select: a press or a drag over the app's chrome selects
    * nothing. Content worth copying opens it again with `select-text` on its

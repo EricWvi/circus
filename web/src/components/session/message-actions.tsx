@@ -26,7 +26,7 @@ export const MESSAGE_ROW = "group/message-row"
  * up, and always where the switch says so. Hidden, they keep their place.
  */
 export const MESSAGE_ACTIONS_VISIBILITY =
-  "transition-opacity wide-hover:opacity-0 wide-hover:group-hover/message-row:opacity-100 wide-hover:has-[:focus-visible]:opacity-100 wide-hover:has-[[data-copy-busy]]:opacity-100 wide-hover:data-always:opacity-100"
+  "transition-opacity wide-hover:opacity-0 wide-hover:group-hover/message-row:opacity-100 wide-hover:has-focus-visible:opacity-100 wide-hover:has-[[data-copy-busy]]:opacity-100 wide-hover:data-always:opacity-100"
 
 const AlwaysShowContext = createContext(false)
 

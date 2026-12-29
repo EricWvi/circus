@@ -2,6 +2,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
 
 import { Checkbox } from "@/components/ui/checkbox"
+import { keyboardNavigation } from "@/lib/input-modality"
 import { cn } from "@/lib/utils"
 
 /** How long the pointer rests on the label before its explanation shows. */
@@ -54,9 +55,10 @@ export function OrchestratorCheckbox({
         disabled={disabled}
         aria-describedby={open ? explanationId : undefined}
         onCheckedChange={(next) => onCheckedChange(next === true)}
-        // Only keyboard focus explains it: a click on the box or its label
-        // focuses the box too (not in Safari), and the pointer has left by then.
-        onFocus={(event) => setFocused(event.currentTarget.matches(":focus-visible"))}
+        // Only keyboard focus explains it (the focus ring rule, see
+        // docs/design/focus.md): a click on the box or its label focuses
+        // the box too (not in Safari), and the pointer has left by then.
+        onFocus={(event) => setFocused(keyboardNavigation() && event.currentTarget.matches(":focus-visible"))}
         onBlur={() => setFocused(false)}
         onKeyDown={(event) => {
           if (event.key === "Escape" && open) {

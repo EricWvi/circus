@@ -450,6 +450,21 @@ function SwitchesSection({ client }: { client: CircusClient }) {
         />
       </div>
       <div className="flex items-center justify-between gap-2">
+        <label
+          htmlFor="circus-states-keyboard"
+          className="text-xs text-muted-foreground"
+          title={t("keyboardNavigationHint")}
+        >
+          {t("keyboardNavigation")}
+        </label>
+        <Switch
+          id="circus-states-keyboard"
+          size="sm"
+          checked={switches.keyboardNavigation}
+          onCheckedChange={(keyboardNavigation) => updateSwitches({ keyboardNavigation })}
+        />
+      </div>
+      <div className="flex items-center justify-between gap-2">
         <label htmlFor="circus-states-keep" className="text-xs text-muted-foreground" title={t("keepHint")}>
           {t("keep")}
         </label>

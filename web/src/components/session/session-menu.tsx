@@ -9,7 +9,6 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import { useMenuFocus } from "@/hooks/use-menu-focus"
 import { useOverlayFocus } from "@/hooks/use-overlay-focus"
 
 import { DeleteSessionDialog, type DeleteSessionTarget } from "./delete-session-dialog"
@@ -45,7 +44,6 @@ export function SessionMenu({
   unread?: boolean
 }) {
   const { t } = useTranslation()
-  const menuFocus = useMenuFocus()
   const { triggerRef, onOpenChange, onCloseAutoFocus } = useOverlayFocus<HTMLButtonElement>()
   const [confirming, setConfirming] = useState(false)
   const change = (open: boolean) => {
@@ -56,13 +54,12 @@ export function SessionMenu({
   return (
     <>
       <DropdownMenu>
-        <DropdownMenuTrigger asChild ref={triggerRef} {...menuFocus.trigger}>
+        <DropdownMenuTrigger asChild ref={triggerRef}>
           {trigger}
         </DropdownMenuTrigger>
         <DropdownMenuContent
           align="start"
           className="w-auto min-w-44"
-          {...menuFocus.content}
         >
           <DropdownMenuItem onSelect={onRename}>
             <PencilIcon />

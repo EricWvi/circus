@@ -1,20 +1,18 @@
 import { useMemo, useRef } from "react"
 
-import { lastInputWasKeyboard } from "@/lib/input-modality"
-
 /**
  * Focus for dialogs opened by a button: when one closes, focus returns to
- * the button that opened it, with a focus ring only when it was opened or
- * closed with the keyboard. Once that button is gone, focus goes to what
+ * the button that opened it (its ring follows the focus ring rule, see
+ * docs/design/focus.md). Once that button is gone, focus goes to what
  * `restore`'s fallback names. The result is stable.
  */
 export function useReturnFocus() {
-  const state = useRef({ returnTo: null as HTMLElement | null, keyboard: false, handedOff: false })
+  const state = useRef({ returnTo: null as HTMLElement | null, handedOff: false })
   return useMemo(
     () => ({
       /** A dialog opens from `trigger`. */
       opened: (trigger: HTMLElement | null) => {
-        state.current = { returnTo: trigger, keyboard: lastInputWasKeyboard(), handedOff: false }
+        state.current = { returnTo: trigger, handedOff: false }
       },
       /** The opener is gone for good (its row was deleted): use the fallback. */
       forget: () => {
@@ -32,10 +30,10 @@ export function useReturnFocus() {
       /** For the dialog's onCloseAutoFocus. */
       restore: (event: Event, fallback?: () => HTMLElement | null) => {
         event.preventDefault()
-        const { returnTo, keyboard, handedOff } = state.current
+        const { returnTo, handedOff } = state.current
         if (handedOff) return
         const target = returnTo?.isConnected ? returnTo : (fallback?.() ?? null)
-        target?.focus({ preventScroll: true, focusVisible: keyboard || lastInputWasKeyboard() } as FocusOptions)
+        target?.focus({ preventScroll: true })
       },
     }),
     [],

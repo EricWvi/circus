@@ -8,6 +8,7 @@ import { createRoot } from "react-dom/client"
 import type { MockFaults } from "@/api/mock/faults"
 import type { MockPresetName } from "@/api/mock/presets"
 import type { CircusClient } from "@/api/types"
+import { holdKeyboardNavigation } from "@/lib/input-modality"
 import { setAppearanceOverride } from "@/settings/appearance-store"
 
 import { ENTRIES, entryById } from "./entries"
@@ -84,6 +85,10 @@ export function mountPanel({ client, presets }: { client: CircusClient; presets:
   }
   override()
   subscribe(override)
+  // Keyboard navigation held for this tab: focus rings show whatever the input.
+  const keyboard = () => holdKeyboardNavigation(panelState().switches.keyboardNavigation)
+  keyboard()
+  subscribe(keyboard)
   const container = document.createElement("div")
   container.id = PANEL_ID
   // Beside the body, not in it: with the drawer open the body is the frame

@@ -22,7 +22,6 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { useSidebar } from "@/components/ui/sidebar"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
-import { useMenuFocus } from "@/hooks/use-menu-focus"
 import { isPreference, languageNames, languagePreferences } from "@/i18n/language"
 import { i18n } from "@/i18n/i18n"
 import { isTheme } from "@/settings/appearance"
@@ -41,7 +40,6 @@ export function UserMenu({ user }: { user: User }) {
     failed,
   } = useAppearance()
   const logout = useLogout()
-  const focus = useMenuFocus()
   const navigate = useNavigate()
   const { isMobile, setOpenMobile } = useSidebar()
   const showNotice = useShowNotice()
@@ -55,7 +53,7 @@ export function UserMenu({ user }: { user: User }) {
     <DropdownMenu>
       <Tooltip>
         <TooltipTrigger asChild>
-          <DropdownMenuTrigger asChild {...focus.trigger}>
+          <DropdownMenuTrigger asChild>
             <button
               type="button"
               aria-label={user.email}
@@ -74,7 +72,7 @@ export function UserMenu({ user }: { user: User }) {
         <TooltipContent side="right">{user.email}</TooltipContent>
       </Tooltip>
       {/* As wide as the email needs, not the rail button's width; a very long one truncates. */}
-      <DropdownMenuContent side="right" align="end" className="w-auto max-w-80 min-w-56" {...focus.content}>
+      <DropdownMenuContent side="right" align="end" className="w-auto max-w-80 min-w-56">
         <DropdownMenuLabel className="flex items-center gap-2 font-normal">
           <span className="min-w-0 truncate" title={user.email}>
             {user.email}

@@ -16,7 +16,6 @@ import { attachmentPanelRef } from "@/lib/attachment-refs"
 import { Button } from "@/components/ui/button"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { InputGroupButton } from "@/components/ui/input-group"
-import { useMenuFocus } from "@/hooks/use-menu-focus"
 import { formatSize, LIBRARY_PATH } from "@/lib/library"
 import { problemText } from "@/lib/library-text"
 import { cn } from "@/lib/utils"
@@ -26,13 +25,12 @@ import { MAX_ATTACHMENTS, type AttachmentView } from "@/state/composer-attachmen
 /** The paperclip: a menu to upload files or choose them from the Library. */
 export function AttachMenu({ files, disabledReason }: { files: ComposerFiles; disabledReason: string | null }) {
   const { t } = useTranslation()
-  const menuFocus = useMenuFocus()
   const full = files.store.room(files.key) === 0
   const reason = disabledReason ?? (full ? t("session.attachments.limit", { max: MAX_ATTACHMENTS }) : null)
   return (
     <DropdownMenu>
       <DisabledReason reason={reason}>
-        <DropdownMenuTrigger asChild {...menuFocus.trigger}>
+        <DropdownMenuTrigger asChild>
           <InputGroupButton
             size="icon-sm"
             variant="ghost"
@@ -44,7 +42,7 @@ export function AttachMenu({ files, disabledReason }: { files: ComposerFiles; di
           </InputGroupButton>
         </DropdownMenuTrigger>
       </DisabledReason>
-      <DropdownMenuContent align="start" className="w-auto min-w-44" {...menuFocus.content}>
+      <DropdownMenuContent align="start" className="w-auto min-w-44">
         <DropdownMenuItem onSelect={files.pickFiles}>
           <FileUpIcon />
           {t("session.attachments.uploadFiles")}

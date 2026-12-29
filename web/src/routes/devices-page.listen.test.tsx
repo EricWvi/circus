@@ -77,6 +77,8 @@ describe("listen-mode machines on the devices page", () => {
     await renderDevices()
     const reason = within(addressLine(deviceRow("lab-nas"))!).getByLabelText("Unreachable. Show why")
     expect(reason.textContent).toBe("Unreachable")
+    // Keyboard focus: a tooltip opens on focus only in keyboard navigation.
+    fireEvent.keyDown(document.body, { key: "Tab" })
     act(() => reason.focus())
     await advance(0)
     const tip = screen.getByRole("tooltip")
@@ -89,6 +91,7 @@ describe("listen-mode machines on the devices page", () => {
     act(() => refused.focus())
     await advance(0)
     expect(screen.getByRole("tooltip").textContent).toContain("The machine may have joined again since. Rejoin it to pair it anew.")
+    fireEvent.pointerDown(document.body, { pointerType: "mouse" })
   })
 
   it("leave a problem out while the identity is online", async () => {

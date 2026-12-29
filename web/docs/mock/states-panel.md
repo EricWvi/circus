@@ -83,11 +83,12 @@ the panel still names the scenario last switched to.
 | Session stream | Session event streams (WatchSession) stay up; drop four seconds after they open, fail the next three reconnects and then stay up ("Drops once"); or drop and never come back ("Stays down"), for the connection notice and the "disconnected" reasons of disabled buttons; the terminal channel drops the same way. Applies on replay; the presets `streamdrop` and `streamdown` do the same for a scenario | `mockStream=flaky`, `mockStream=down` |
 | Developer mode | The signed-in user's developer mode on each load; "As is" leaves it as stored | `mockDev=1`, `mockDev=0` |
 | Clock skew | The mock server's clock that far ahead of the browser's, in seconds (negative: behind) | `mockClockSkew=<seconds>` |
+| Keyboard navigation | The page behaves as if the user navigated with the keyboard, and pointer input doesn't end it: focus rings show in any scenario. Off, plays (which act by script) show none (see [Focus rings](../design/focus.md)) | `mockKeyboard=1` |
 | Keep data when switching | See above | |
 
 Slow network and API failure apply to the calls that follow at once
 (`src/api/mock/faults.ts` wraps the mock's client); replay the scenario to
-load the whole page with them. The session stream switch, developer mode
+load the whole page with them. Keyboard navigation applies at once too. The session stream switch, developer mode
 and clock skew apply when the page loads, so changing them replays the
 current scenario. The switches are
 kept for the tab (`sessionStorage`), so a reload keeps them, and switching

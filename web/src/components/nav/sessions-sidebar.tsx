@@ -53,10 +53,8 @@ import {
   useSidebar,
 } from "@/components/ui/sidebar"
 import { runsNow } from "@/hooks/use-bulk-delete"
-import { useMenuFocus } from "@/hooks/use-menu-focus"
 import { useSessionDelete } from "@/hooks/use-session-delete"
 import { i18n } from "@/i18n/i18n"
-import { lastInputWasKeyboard } from "@/lib/input-modality"
 import { listStateLabel } from "@/lib/session-state"
 import { sessionTitle } from "@/lib/title"
 import {
@@ -216,7 +214,7 @@ function ProjectGroup({
         <div
           className={cn(
             "absolute top-1.5 right-1.5 flex items-center gap-1 group-data-[collapsible=icon]:hidden",
-            "md:opacity-0 md:peer-hover/menu-button:opacity-100 md:peer-focus-visible/menu-button:opacity-100 md:focus-within:opacity-100 md:hover:opacity-100 md:has-data-[state=open]:opacity-100 [@media(hover:none)]:opacity-100",
+            "md:opacity-0 md:peer-hover/menu-button:opacity-100 md:peer-focus-visible/menu-button:opacity-100 md:has-focus-visible:opacity-100 md:hover:opacity-100 md:has-data-[state=open]:opacity-100 [@media(hover:none)]:opacity-100",
           )}
         >
           <ProjectMenu project={project} sessions={sessions} />
@@ -285,7 +283,6 @@ function ProjectGroup({
 function ProjectMenu({ project, sessions }: { project: Project; sessions: SessionSummary[] }) {
   const { t } = useTranslation()
   const { isMobile, setOpenMobile } = useSidebar()
-  const menuFocus = useMenuFocus()
   const [open, setOpen] = useState(false)
   const id = project.projectId
   const wanting = sessions.filter((s) => s.unread || listStateLabel(s.state) === "needsYou").length
@@ -313,7 +310,7 @@ function ProjectMenu({ project, sessions }: { project: Project; sessions: Sessio
   ]
   return (
     <DropdownMenu open={open} onOpenChange={setOpen}>
-      <DropdownMenuTrigger asChild {...menuFocus.trigger}>
+      <DropdownMenuTrigger asChild>
         <ProjectAction
           aria-label={t("sidebar.projectActions", { name: project.name })}
           title={t("sidebar.projectActions", { name: project.name })}
@@ -321,7 +318,7 @@ function ProjectMenu({ project, sessions }: { project: Project; sessions: Sessio
           <EllipsisIcon />
         </ProjectAction>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" className="w-auto min-w-44" {...menuFocus.content}>
+      <DropdownMenuContent align="start" className="w-auto min-w-44">
         {items.map((item) => (
           <DropdownMenuItem key={item.to} asChild>
             <Link to={item.to} onClick={() => isMobile && setOpenMobile(false)}>
@@ -396,12 +393,12 @@ function SessionRowMenu({ session, project, open }: { session: SessionSummary; p
         onOpenChange={setRenaming}
         current={session.title}
         save={(next) => rename.mutateAsync({ sessionId, title: next })}
-        // The menu item that opened it is gone: focus goes back to the row's button, its ring only after the keyboard.
+        // The menu item that opened it is gone: focus goes back to the row's button.
         onCloseAutoFocus={(event) => {
           event.preventDefault()
           trigger.current
             ?.querySelector("button")
-            ?.focus({ preventScroll: true, focusVisible: lastInputWasKeyboard() } as FocusOptions)
+            ?.focus({ preventScroll: true })
         }}
       />
     </div>

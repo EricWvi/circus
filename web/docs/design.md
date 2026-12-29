@@ -39,6 +39,10 @@ page:
 - [Developer mode](design/developer-mode.md): what only developer mode
   shows, the component it goes through, how the mock marks it, and how to
   check it.
+- [Focus rings](design/focus.md): rings only while the user navigates with
+  the keyboard, the keys that start it, text fields as the exception, how
+  components write rings and never hide one by moving focus, the states
+  panel's switch, and how to check them.
 
 Three rules hold for every kind: [nothing jumps](#nothing-jumps), [a box that stands out](#a-box-that-stands-out) takes one border color, and [no sentence names a specific agent](#no-sentence-names-a-specific-agent).
 

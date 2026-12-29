@@ -30,7 +30,6 @@ import {
 import { Field, FieldError, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Spinner } from "@/components/ui/spinner"
-import { useMenuFocus } from "@/hooks/use-menu-focus"
 import { formatSize, LIBRARY_PATH } from "@/lib/library"
 import { checkItemName, spaceAfter } from "@/lib/library-text"
 import { formatDateTime } from "@/lib/time"
@@ -49,12 +48,11 @@ const versionsOf = (item: LibraryItem) => ({
  */
 export function VersionMenu({ item, onChoose }: { item: LibraryItem; onChoose: (version: number) => void }) {
   const { t } = useTranslation()
-  const menuFocus = useMenuFocus()
   const { version, latest } = versionsOf(item)
   const versions = [...(item.versions ?? [])].reverse()
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger asChild {...menuFocus.trigger}>
+      <DropdownMenuTrigger asChild>
         <button
           type="button"
           className="flex shrink-0 items-center gap-0.5 rounded-sm px-1 text-foreground outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/50"
@@ -65,7 +63,7 @@ export function VersionMenu({ item, onChoose }: { item: LibraryItem; onChoose: (
           <ChevronDownIcon className="size-3" aria-hidden />
         </button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" className="w-auto min-w-56" {...menuFocus.content}>
+      <DropdownMenuContent align="start" className="w-auto min-w-56">
         <DropdownMenuRadioGroup value={String(version)} onValueChange={(v) => onChoose(Number(v))}>
           {versions.map((v) => (
             <DropdownMenuRadioItem key={v.version} value={String(v.version)} data-version={v.version}>

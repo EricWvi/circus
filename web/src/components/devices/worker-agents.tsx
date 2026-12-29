@@ -730,7 +730,7 @@ function Reveal({ shown = false, children }: { shown?: boolean; children: ReactN
               "group-hover/chip:grid-cols-[minmax(0,1fr)] group-hover/chip:opacity-100",
               // Keyboard focus only: a menu closed with the pointer gives focus
               // back to its trigger, which mustn't unfold the chip again.
-              "group-has-[:focus-visible]/chip:grid-cols-[minmax(0,1fr)] group-has-[:focus-visible]/chip:opacity-100",
+              "group-has-focus-visible/chip:grid-cols-[minmax(0,1fr)] group-has-focus-visible/chip:opacity-100",
               // An open menu or dialog of the chip keeps its buttons in place.
               "group-has-[[aria-expanded=true]]/chip:grid-cols-[minmax(0,1fr)] group-has-[[aria-expanded=true]]/chip:opacity-100",
               "[@media(hover:none)]:grid-cols-[minmax(0,1fr)] [@media(hover:none)]:opacity-100",

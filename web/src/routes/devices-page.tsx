@@ -48,7 +48,6 @@ import {
 import { Skeleton } from "@/components/ui/skeleton"
 import { Spinner } from "@/components/ui/spinner"
 import { Switch } from "@/components/ui/switch"
-import { useMenuFocus } from "@/hooks/use-menu-focus"
 import { useReturnFocus } from "@/hooks/use-return-focus"
 import { i18n } from "@/i18n/i18n"
 import { groupMachines, type Machine } from "@/lib/machines"
@@ -701,17 +700,16 @@ function AddMenu({
   onAddProvider: (trigger: HTMLElement | null) => void
 }) {
   const { t } = useTranslation()
-  const menuFocus = useMenuFocus()
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger asChild {...menuFocus.trigger}>
+      <DropdownMenuTrigger asChild>
         <Button ref={triggerRef} variant="outline" size="sm">
           <PlusIcon />
           {t("devices.addAction")}
           <ChevronDownIcon />
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-auto min-w-40" {...menuFocus.content}>
+      <DropdownMenuContent align="end" className="w-auto min-w-40">
         <DropdownMenuItem onSelect={() => onAdd("daemon", triggerRef.current)}>{t("devices.addDevice")}</DropdownMenuItem>
         <DropdownMenuItem onSelect={() => onAdd("worker", triggerRef.current)}>{t("devices.addWorker")}</DropdownMenuItem>
         <DropdownMenuItem onSelect={() => onAddProvider(triggerRef.current)}>{t("devices.addProvider")}</DropdownMenuItem>
@@ -749,11 +747,10 @@ function RowMenu({
   onAction: (action: RowAction) => void
 }) {
   const { t } = useTranslation()
-  const menuFocus = useMenuFocus()
   const triggerRef = useRef<HTMLButtonElement>(null)
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger asChild {...menuFocus.trigger}>
+      <DropdownMenuTrigger asChild>
         <Button
           ref={triggerRef}
           variant="ghost"
@@ -766,7 +763,7 @@ function RowMenu({
           <EllipsisIcon />
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-auto min-w-36" {...menuFocus.content}>
+      <DropdownMenuContent align="end" className="w-auto min-w-36">
         {!online && (
           <DropdownMenuItem
             onSelect={() =>

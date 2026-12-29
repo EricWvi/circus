@@ -46,7 +46,6 @@ import { Field } from "@/components/ui/field"
 import { Spinner } from "@/components/ui/spinner"
 import { Switch } from "@/components/ui/switch"
 import { useOverlayFocus } from "@/hooks/use-overlay-focus"
-import { lastInputWasKeyboard } from "@/lib/input-modality"
 import {
   locationDirectory,
   locationsChanged,
@@ -591,7 +590,7 @@ function DeleteRow({ project }: { project: Project }) {
     const active = document.activeElement
     if (active && active !== document.body && !active.matches('[role="dialog"]')) return
     const next = [...checkboxes.current.values()][0] ?? deleteButton.current
-    next?.focus({ focusVisible: lastInputWasKeyboard() } as FocusOptions)
+    next?.focus()
   })
 
   const change = (next: boolean) => {

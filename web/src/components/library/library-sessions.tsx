@@ -17,7 +17,6 @@ import {
 import { Skeleton } from "@/components/ui/skeleton"
 import { Spinner } from "@/components/ui/spinner"
 import { runsNow } from "@/hooks/use-bulk-delete"
-import { useMenuFocus } from "@/hooks/use-menu-focus"
 import { useOverlayFocus } from "@/hooks/use-overlay-focus"
 import { useSessionDelete } from "@/hooks/use-session-delete"
 import { formatSize } from "@/lib/library"
@@ -26,9 +25,9 @@ import { sessionTitle } from "@/lib/title"
 import { sessionPath } from "@/lib/tree"
 import { cn } from "@/lib/utils"
 
-/** Shown while the row is hovered or has focus, and always on touch screens. */
+/** Shown while the row is hovered or has keyboard focus, and always on touch screens. */
 const reveal =
-  "opacity-0 group-hover/row:opacity-100 group-focus-within/row:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100 [@media(hover:none)]:opacity-100"
+  "opacity-0 group-hover/row:opacity-100 group-has-focus-visible/row:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100 [@media(hover:none)]:opacity-100"
 
 /**
  * The Sessions tab: the user's sessions by the storage their transcripts
@@ -179,7 +178,6 @@ function SessionMenu({
   summary: SessionSummary | undefined
 }) {
   const { t } = useTranslation()
-  const menuFocus = useMenuFocus()
   const { triggerRef, onOpenChange, onCloseAutoFocus } = useOverlayFocus<HTMLButtonElement>()
   const [confirming, setConfirming] = useState(false)
   const remove = useSessionDelete(session.projectId)
@@ -190,7 +188,7 @@ function SessionMenu({
   return (
     <>
       <DropdownMenu>
-        <DropdownMenuTrigger asChild {...menuFocus.trigger}>
+        <DropdownMenuTrigger asChild>
           <Button
             ref={triggerRef}
             variant="ghost"
@@ -201,7 +199,7 @@ function SessionMenu({
             <EllipsisIcon />
           </Button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="w-auto min-w-40" {...menuFocus.content}>
+        <DropdownMenuContent align="end" className="w-auto min-w-40">
           <DropdownMenuItem variant="destructive" onSelect={() => change(true)}>
             <Trash2Icon />
             {t("session.delete.menu")}
