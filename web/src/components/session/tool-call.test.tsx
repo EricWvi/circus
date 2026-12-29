@@ -209,7 +209,11 @@ describe("device tools (remote mode)", () => {
 
   it("labels a group of one device call as the native tool's", () => {
     const write = callOf("mcp__device__write", { file_path: "/u/x/README.md", content: "# x" }, [{ type: "text", text: "ok" }])
-    expect(singleCallLabel(write, i18n.t)).toEqual({ text: "Wrote README.md", full: "/u/x/README.md" })
+    expect(singleCallLabel(write, i18n.t)).toEqual({
+      text: "Wrote README.md",
+      full: "/u/x/README.md",
+      file: { name: "README.md", path: "/u/x/README.md" },
+    })
     expect(singleCallLabel(cd("mcp__device__bash"), i18n.t)).toEqual({ text: "List the web folder", full: "List the web folder" })
   })
 

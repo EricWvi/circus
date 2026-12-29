@@ -1720,6 +1720,8 @@ export const en = {
       image: "Image",
       // In place of an image the session's events couldn't hold.
       imageOmitted: "Image too large to preview",
+      // A file's name or path in a tool card's title or a file change's list, for screen readers: it opens the file in a tab.
+      openFile: "Open {{name}} in a tab",
       // A turn's tool calls between two pieces of its text, once it ended.
       group_one: "Ran {{count}} tool call",
       group_other: "Ran {{count}} tool calls",
@@ -1903,6 +1905,8 @@ export const en = {
       markdownTooLong: "This Markdown is too long to render here, so its source is shown.",
       view: "View",
       rendered: "Preview",
+      // A text preview's toggle: long lines wrap, or scroll sideways.
+      wrap: "Wrap lines",
       source: "Source",
       fit: "Fit",
       actualSize: "Actual size",
@@ -2099,6 +2103,16 @@ export const en = {
     close: "Close {{name}}",
     maximize: "Maximize",
     restore: "Restore",
+    // A tab's menu (a right click on it, a long press, the context-menu key or Shift+F10).
+    menu: {
+      label: "{{name}} menu",
+      // Not there yet: it closes the menu.
+      pin: "Pin to sidebar",
+      close: "Close",
+      closeOthers: "Close other tabs",
+      closeRight: "Close tabs to the right",
+      closeAll: "Close all tabs",
+    },
     // A new tab's group of what can be opened in it.
     open: "Open",
     terminal: "Terminal",
@@ -2115,6 +2129,8 @@ export const en = {
     // The tree, for screen readers: the working directory's name.
     tree: "Files in {{name}}",
     refresh: "Refresh",
+    // Collapses every expanded folder of the tree.
+    collapseAll: "Collapse all",
     empty: "Empty",
     // A cut listing: the server lists at most 5,000 entries, and stops looking after 20,000.
     truncated_one: "{{count}} entry is listed; this folder has more.",
@@ -2151,7 +2167,8 @@ export const en = {
       busy: "Too many files are being read at once. What's shown is as it was last read.",
     },
     file: {
-      notFound: "This file is no longer in the session's folder.",
+      // Not there (yet): deleted, or a file a tool is still to write.
+      notFound: "This file isn't there.",
       loadFailed: "Couldn't read the file.",
       unreadable: "The file can't be read now.",
     },
@@ -2187,6 +2204,22 @@ export const en = {
       description: "A program is still running in this terminal. Close it anyway?",
       confirm: "Close",
     },
+    // Closing several tabs (a tab's menu) where some terminals run a program: asked once for all.
+    closeBusyMany: {
+      title_one: "Close a terminal with a program running?",
+      title_other: "Close {{count}} terminals with programs running?",
+      description_one: "A program is still running in one of the terminals. Closing the tabs ends it.",
+      description_other: "Programs are still running in {{count}} of the terminals. Closing the tabs ends them.",
+      // Terminals whose device is offline: whether a program runs in them couldn't be checked.
+      unknownTitle_one: "Close a terminal that couldn't be checked?",
+      unknownTitle_other: "Close {{count}} terminals that couldn't be checked?",
+      unknown_one: "One terminal's device is offline, so whether a program runs in it couldn't be checked. Closing its tab ends anything running there.",
+      unknown_other:
+        "The device is offline for {{count}} of the terminals, so whether programs run in them couldn't be checked. Closing their tabs ends anything running there.",
+      confirm: "Close tabs",
+    },
+    // Closing several tabs: the terminals couldn't be checked for a running program (the service out of reach).
+    checkFailed: "Couldn't check the terminals, so no tab was closed",
     closeFailed: "Couldn't close the terminal",
     search: {
       label: "Find in terminal",

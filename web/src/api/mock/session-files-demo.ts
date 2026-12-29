@@ -5,14 +5,18 @@
 // a few languages, an image, a binary, a text longer than a preview (cut),
 // a link inside the working directory and one out of it, a socket, an
 // empty directory, one the device's user can't read and a file deleted
-// before it is read. Contents are made up from the path when read.
+// before it is read; and, outside the working directory, a file in the
+// home directory, one under /etc, one the device's user can't read and
+// the file the link out leads to. Contents are made up from the path when
+// read.
 
 import { seededContent } from "./library-content"
 
 /** A node of the demo directory. */
 export type DemoNode =
   | { kind: "directory"; children: Record<string, DemoNode>; unreadable?: boolean }
-  | { kind: "file"; content: () => Uint8Array<ArrayBuffer>; gone?: boolean }
+  /** `gone`: deleted before it is read; `unreadable`: the device's user may not read it. */
+  | { kind: "file"; content: () => Uint8Array<ArrayBuffer>; gone?: boolean; unreadable?: boolean }
   /** A symbolic link to `target` (relative to the working directory); `outside`: it points out of it. */
   | { kind: "link"; target: string; outside?: boolean }
   /** A socket, a device or a FIFO. */
@@ -154,6 +158,54 @@ function packages(): Record<string, DemoNode> {
   }
   out[".package-lock.json"] = file(text('{\n  "lockfileVersion": 3\n}\n'))
   return out
+}
+
+/** The home directory of the device's user, from a working directory under it (`/root` for any other). */
+export function homeOf(cwd: string): string {
+  return /^\/(?:home|Users)\/[^/]+/.exec(cwd)?.[0] ?? "/root"
+}
+
+/** A file outside the working directory the demo has: in the home directory. */
+export const HOME_FILE = ".gitconfig"
+/** One under `/etc`, readable. */
+export const ETC_FILE = "/etc/hosts"
+/** One the device's user can't read. */
+export const UNREADABLE_FILE = "/etc/shadow"
+/** One the demo's link `shared` leads to. */
+export const SHARED_FILE = "/srv/shared/notes.txt"
+
+const GITCONFIG = `[user]
+	name = Demo User
+	email = demo@example.com
+[pull]
+	rebase = true
+[init]
+	defaultBranch = main
+`
+
+const HOSTS = `127.0.0.1	localhost
+::1	localhost ip6-localhost ip6-loopback
+127.0.1.1	devbox
+127.0.0.1	preview.circus.test
+`
+
+/**
+ * What the device has outside the working directory (`cwd`) that the demo
+ * knows, by absolute path: a few files (one the device's user can't read)
+ * and the directories that hold them. Anything else outside is missing.
+ */
+export function outsideNode(cwd: string, path: string): Exclude<DemoNode, { kind: "link" }> | null {
+  const home = homeOf(cwd)
+  const files: Record<string, DemoNode & { kind: "file" }> = {
+    [`${home}/${HOME_FILE}`]: { kind: "file", content: text(GITCONFIG) },
+    [ETC_FILE]: { kind: "file", content: text(HOSTS) },
+    [SHARED_FILE]: { kind: "file", content: text("Shared notes: the thumbnail sizes are 320, 640 and 1280.\n") },
+  }
+  const known = files[path]
+  if (known) return known
+  if (path === UNREADABLE_FILE) return { kind: "file", content: text("root:*:20000:0:99999:7:::\n"), unreadable: true }
+  const directories = ["/", "/etc", "/srv", "/srv/shared", "/home", "/Users", home]
+  return directories.includes(path) ? { kind: "directory", children: {} } : null
 }
 
 let built: DemoNode | null = null

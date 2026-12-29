@@ -13,6 +13,7 @@ import { CodeBlock } from "@/components/ai-elements/code-block"
 import { MessageResponse } from "@/components/ai-elements/message"
 import { getStatusBadge, Tool, ToolContent, ToolHeader, ToolOutput, type ToolState } from "@/components/ai-elements/tool"
 import { DevOnly } from "@/components/dev-only"
+import { useOpenFile } from "@/components/files/open-file"
 import { Badge } from "@/components/ui/badge"
 import type { AgentKind } from "@/api/types"
 import { agentName } from "@/lib/agent-name"
@@ -31,6 +32,8 @@ import { cn } from "@/lib/utils"
 import { TOOL_CALL_ATTRIBUTE, toolCallTrigger } from "./tool-anchors"
 import { CommandOutput } from "./command-output"
 import { ToolCall } from "./tool-call"
+import { FileName } from "./tool-file"
+import { useFileTitle } from "./tool-file-title"
 import { codexItemTitle } from "./tool-labels"
 import { Section } from "./tool-section"
 
@@ -93,6 +96,9 @@ export function CodexItemCard({
 }) {
   const { t } = useTranslation()
   const { item } = event
+  // A change of one file opens it in the tab panel from its path in the title.
+  const changed = item.type === "fileChange" && item.changes.length === 1 ? item.changes[0].path : ""
+  const richTitle = useFileTitle(changed === "" ? "" : codexItemTitle(item, t), changed, changed)
   if (item.type === "webSearch") return <WebSearchRow item={item} />
   if (item.type === "plan") return <PlanBlock text={item.text} />
   const circus = circusToolCall(event)
@@ -149,6 +155,7 @@ export function CodexItemCard({
         toolName={item.type}
         state={state}
         title={title}
+        richTitle={richTitle ?? undefined}
         className="whitespace-pre"
         badge={
           event.review && (
@@ -246,12 +253,8 @@ export function FileChangeBody({ changes }: { changes: readonly CodexFileChange[
             <li key={i} className="flex min-w-0 flex-col gap-1.5" data-codex-file={change.kind}>
               <p className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs">
                 <span className="border px-1 text-muted-foreground">{t(kindKeys[change.kind])}</span>
-                <span className="min-w-0 font-mono break-all">{change.path}</span>
-                {change.movePath && (
-                  <span className="min-w-0 text-muted-foreground break-all">
-                    {t("session.codex.fileChange.movedTo", { path: change.movePath })}
-                  </span>
-                )}
+                <ChangedPath path={change.path} />
+                {change.movePath && <MovedTo path={change.movePath} />}
                 <span className="ml-auto shrink-0 font-mono tabular-nums">
                   <span className="text-emerald-700 dark:text-emerald-400">+{added}</span>{" "}
                   <span className="text-destructive">-{removed}</span>
@@ -268,6 +271,20 @@ export function FileChangeBody({ changes }: { changes: readonly CodexFileChange[
       </ul>
     </>
   )
+}
+
+/** A changed file's path, which opens the file in the tab panel where it can. */
+function ChangedPath({ path }: { path: string }) {
+  const open = useOpenFile(path)
+  return <span className="min-w-0 font-mono break-all">{open ? <FileName text={path} open={open} /> : path}</span>
+}
+
+/** Where a moved file went, which opens it in the tab panel where it can. */
+function MovedTo({ path }: { path: string }) {
+  const { t } = useTranslation()
+  const text = t("session.codex.fileChange.movedTo", { path })
+  const rich = useFileTitle(text, path, path)
+  return <span className="min-w-0 text-muted-foreground break-all">{rich ?? text}</span>
 }
 
 /** An MCP call: its arguments, then its result or error. */

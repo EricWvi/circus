@@ -538,6 +538,65 @@ describe("the tree", () => {
   })
 })
 
+describe("Collapse all", () => {
+  const collapse = () => within(panel()).getByRole("button", { name: "Collapse all" })
+  const refresh = () => within(panel()).getByRole("button", { name: "Refresh" })
+  const kept = () => JSON.parse(localStorage.getItem(TAB_PANEL_STORAGE_KEY)!)["web-vite"].tabs[0].tree
+
+  it("stands left of Refresh, always, disabled while nothing is expanded", async () => {
+    await renderPage()
+    await openFiles()
+    const buttons = [...panel().querySelectorAll<HTMLElement>("[data-files-header] button")]
+    expect(buttons.indexOf(collapse())).toBe(buttons.indexOf(refresh()) - 1)
+    expect(collapse()).toHaveProperty("disabled", true)
+    fireEvent.click(item("src"))
+    await advance(50)
+    expect(collapse()).toHaveProperty("disabled", false)
+  })
+
+  it("collapses every expanded directory, the top's listing staying; the row with focus goes to its top-level directory", async () => {
+    await renderPage()
+    await openFiles()
+    fireEvent.click(item("src"))
+    await advance(50)
+    fireEvent.click(item("src/lib"))
+    await advance(50)
+    fireEvent.click(item("docs"))
+    await advance(50)
+    await key(item("src/lib"), "ArrowDown")
+    expect(item("src/lib/deep").tabIndex).toBe(0)
+    collapse().focus()
+    fireEvent.click(collapse())
+    await advance(500)
+    expect(names()).toEqual(TOP)
+    expect(item("src").getAttribute("aria-expanded")).toBe("false")
+    expect(item("src").tabIndex).toBe(0)
+    expect(collapse()).toHaveProperty("disabled", true)
+    // The button disabled itself: focus is on the tree's current row.
+    expect(document.activeElement).toBe(item("src"))
+    // What the tab keeps follows: nothing expanded, the focus on src.
+    expect(kept()).toMatchObject({ expanded: [], active: "src" })
+    // Expanding src again doesn't bring src/lib back expanded.
+    fireEvent.click(item("src"))
+    await advance(50)
+    expect(item("src/lib").getAttribute("aria-expanded")).toBe("false")
+  })
+
+  it("leaves a top-level row with focus where it is", async () => {
+    await renderPage()
+    await openFiles()
+    fireEvent.click(item("docs"))
+    await advance(50)
+    fireEvent.focus(item("empty"))
+    await advance(50)
+    expect(item("empty").tabIndex).toBe(0)
+    fireEvent.click(collapse())
+    await advance(500)
+    expect(item("empty").tabIndex).toBe(0)
+    expect(kept()).toMatchObject({ expanded: [], active: "empty" })
+  })
+})
+
 describe("a file's tab", () => {
   async function openFile(path: string) {
     const parts = path.split("/")
@@ -552,6 +611,27 @@ describe("a file's tab", () => {
     await advance(50)
   }
   const header = () => content().querySelector<HTMLElement>("[data-preview-header]")!
+
+  it("shows text unwrapped with Wrap lines in its header, whose setting stays with the tab across a reload; none for an image", async () => {
+    await renderPage()
+    await openFiles()
+    await openFile("src/server/handler.go")
+    const wrapButton = () => header().querySelector<HTMLButtonElement>("[data-preview-wrap]")
+    expect(wrapButton()!.getAttribute("aria-pressed")).toBe("false")
+    expect(content().querySelector<HTMLElement>("[data-code-preview]")!.dataset.wrap).toBe("false")
+    // Right of Refresh's left neighbour, beside the actions at the row's end.
+    expect(wrapButton()!.closest("[data-preview-header] > *")!.nextElementSibling!.contains(header().querySelector("[data-files-refresh]"))).toBe(true)
+    fireEvent.click(wrapButton()!)
+    await advance(500)
+    cleanup()
+    await renderPage()
+    expect(content().querySelector<HTMLElement>("[data-code-preview]")!.dataset.wrap).toBe("true")
+    expect(wrapButton()!.getAttribute("aria-pressed")).toBe("true")
+    fireEvent.click(within(panel()).getByRole("tab", { name: "Files" }))
+    await advance(50)
+    await openFile("assets/logo.png")
+    expect(wrapButton()).toBeNull()
+  })
 
   it("opens at the end of the row, titled by its name, with its size and directory, Refresh and no Download; again, it selects its tab", async () => {
     await renderPage()
@@ -610,7 +690,7 @@ describe("a file's tab", () => {
     fireEvent.click(within(panel()).getByRole("tab", { name: "Files" }))
     await advance(50)
     await openFile("tmp/scratch.txt")
-    expect(content().querySelector("[data-panel-message]")!.textContent).toBe("This file is no longer in the session's folder.")
+    expect(content().querySelector("[data-panel-message]")!.textContent).toBe("This file isn't there.")
     expect(header().className).toContain("h-11")
   })
 
@@ -626,16 +706,16 @@ describe("a file's tab", () => {
     await openFiles()
     await openFile("tmp/scratch.txt")
     const message = () => content().querySelector("[data-panel-message]")?.textContent
-    expect(message()).toBe("This file is no longer in the session's folder.")
+    expect(message()).toBe("This file isn't there.")
     hold = new Promise<void>((resolve) => (release = resolve))
     fireEvent.click(within(header()).getByRole("button", { name: "Refresh" }))
     await advance(50)
-    expect(message()).toBe("This file is no longer in the session's folder.")
+    expect(message()).toBe("This file isn't there.")
     expect(content().querySelector("[aria-busy]")).toBeNull()
     expect(header().querySelector("[data-panel-size]")).toBeNull()
     release()
     await advance(50)
-    expect(message()).toBe("This file is no longer in the session's folder.")
+    expect(message()).toBe("This file isn't there.")
   })
 
   it("reads its file again on Refresh, keeping what it shows until the new text is there", async () => {

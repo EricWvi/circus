@@ -1,6 +1,6 @@
 // The Files tab: the session's working directory on its device as a tree,
 // read only. A top row with the directory's name (its whole path in the
-// tooltip) and Refresh; under it the tree, directories first, hidden
+// tooltip), Collapse all and Refresh; under it the tree, directories first, hidden
 // entries shown, a directory read when it is first expanded (its spinner
 // in its own row, so nothing above it moves). A directory that failed says
 // why on a row under it, with "Try again"; an empty one says "Empty"; a cut
@@ -12,7 +12,7 @@
 // doesn't scroll sideways). Which directories are expanded, the row with
 // focus and the scroll are kept with the tab.
 
-import { ChevronRightIcon, FolderIcon, FolderOpenIcon, FolderTreeIcon, Link2Icon, RefreshCwIcon } from "lucide-react"
+import { ChevronRightIcon, ChevronsDownUpIcon, FolderIcon, FolderOpenIcon, FolderTreeIcon, Link2Icon, RefreshCwIcon } from "lucide-react"
 import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react"
 import { useTranslation } from "react-i18next"
 
@@ -174,6 +174,16 @@ function FilesTree({
     setExpanded((list) => (list.includes(path) ? list.filter((p) => p !== path) : [...list, path]))
     schedule()
   }
+  // Collapse all: the row with the tree's focus goes to its top-level
+  // directory; the tree scrolls (to that row) only as far as it has to.
+  const collapsed = useRef(false)
+  const collapseAll = () => {
+    setExpanded([])
+    if (active?.includes("/")) setActive(active.slice(0, active.indexOf("/")))
+    restore.current = null
+    collapsed.current = true
+    schedule()
+  }
 
   const dirs = useMemo(() => shownDirectories(expanded), [expanded])
   const queries = useDirectories(sessionId, dirs)
@@ -211,6 +221,25 @@ function FilesTree({
   const scroller = useRef<HTMLDivElement>(null)
   const restore = useRef<number | null>(tab.tree.scrollTop > 0 ? tab.tree.scrollTop : null)
   const settled = queries.every((q) => !q.loading)
+  useLayoutEffect(() => {
+    const box = scroller.current
+    if (!box || !collapsed.current) return
+    collapsed.current = false
+    const row = focusable === undefined ? null : document.getElementById(rowId(focusable))
+    if (row) {
+      const at = row.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop
+      if (at < box.scrollTop) box.scrollTop = at
+      else if (at + row.offsetHeight > box.scrollTop + box.clientHeight) box.scrollTop = at + row.offsetHeight - box.clientHeight
+    }
+    // The button disables itself: focus goes on to the tree's current row.
+    const focused = document.activeElement
+    if (row && (!focused || focused === document.body || (focused instanceof HTMLElement && focused.hasAttribute("data-files-collapse")))) {
+      row.focus({ preventScroll: true })
+    }
+    // What the browser took off a scroll past the shorter tree's end is kept too.
+    scrollTop.current = box.scrollTop
+    latest.current = { ...latest.current, scrollTop: Math.round(box.scrollTop) }
+  })
   useLayoutEffect(() => {
     const box = scroller.current
     if (!box || restore.current === null) return
@@ -291,6 +320,19 @@ function FilesTree({
           {name}
         </h2>
         {line && <UnavailableLine cause={line} />}
+        {/* Always there, disabled while nothing is expanded: Refresh doesn't move. */}
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          className={previewActionClass}
+          aria-label={t("files.collapseAll")}
+          title={t("files.collapseAll")}
+          disabled={expanded.length === 0}
+          onClick={collapseAll}
+          data-files-collapse
+        >
+          <ChevronsDownUpIcon />
+        </Button>
         <Button
           variant="ghost"
           size="icon-sm"

@@ -155,6 +155,11 @@ export function createConnectTerminals(transport: Transport, origin: Pick<Locati
         const res = await client.createTerminal(req)
         return toTerminal(res.terminal, "CreateTerminal")
       }),
+    checkTerminalBusy: (req) =>
+      call(async () => {
+        const res = await client.checkTerminalBusy({ sessionId: req.sessionId, terminalIds: [...req.terminalIds] })
+        return { busy: res.busyTerminalIds, unknown: res.unknownTerminalIds }
+      }),
     closeTerminal: (req) =>
       call(async () => {
         await client.closeTerminal(req)

@@ -40,6 +40,7 @@ agent 没有自己的提供方：列表里写的是 agent 当前租约所用的�
 - `question`：Codex 的两个问题（一个带“其他”选项，一个不带）；`question text`：一个没有选项、只能用文字回答的问题；
 - `async question`：Codex 的异步问题（request_user_input_async，一个带建议答案，一个不带），在轮次进行中提出，和 worker 为那条不写入 transcript 的 agentMessage 注册问题的方式一样；它们不会顶替其他问题，其他问题也不会顶替它们，所以可以同时有好几个在等待，各自单独回答或关闭；在轮次进行中给出的回答会送达这一轮（回复会说明这一点），轮次结束后给出的回答会开始下一轮；`async question text`：只提出不带建议答案的那个；
 - `circus tools`：调用 circus 自己的工具（usage、agent_create、agent_send、agent_list、team、session_send、issue_create，以及一次失败的 attachment_read），显示在 Claude Code 会话里对应的卡片上；
+- `file cards`：两次文件修改，路径都是 mock 设备上有的文件（[文件](files.zh.md)）：一次修改 `src/server/handler.go`（相对路径）和 `README.md`（绝对路径），一次把 `notes.txt` 移到 `docs/architecture.md`；每个路径都会在标签页中打开这个文件；
 - `usage limit`：Codex 以一个不重试的错误结束这一轮，它的 `codexErrorInfo` 是 `usageLimitExceeded`，失败行用 UI 自己的话说明原因；
 - `retry error`：Codex 遇到一个会重试的错误（流断开），然后回复；
 - `worker lost`：回复的开头以流式传来（`KIND_CODEX_DELTA`），随后 worker 丢失：这一轮像控制面记录的那样以中断结束，已传来的文字留下，标为未保存；下一轮的租约先送达一条 `previous_turn_interrupted` 备注，和 Codex worker 发布的一样。

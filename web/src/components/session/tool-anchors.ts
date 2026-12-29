@@ -14,7 +14,20 @@ export const THINKING_ATTRIBUTE = "data-thinking"
 /** Marks a tool group's root with the event ids of its items, space separated. */
 export const TOOL_GROUP_ITEMS_ATTRIBUTE = "data-tool-group-items"
 
-const TRIGGER = ':scope > [data-slot="collapsible-trigger"]'
+/**
+ * A card's or a group's own toggle: a child of its root, or of its title
+ * row where the row has something pressable beside the toggle (a file's
+ * name, `data-tool-header`).
+ */
+export const OWN_TRIGGER = ':scope > [data-slot="collapsible-trigger"], :scope > [data-tool-header] > [data-slot="collapsible-trigger"]'
+const TRIGGER = OWN_TRIGGER
+
+/** The card or group root whose own toggle `toggle` is, if it is one. */
+function rootOfToggle(toggle: Element): Element | null {
+  if (!toggle.matches('[data-slot="collapsible-trigger"]')) return null
+  const parent = toggle.parentElement
+  return parent?.hasAttribute("data-tool-header") ? parent.parentElement : parent
+}
 
 /** The card of a tool call, while it is shown. */
 export function toolCardElement(id: string, root: ParentNode = document): HTMLElement | null {
@@ -133,9 +146,9 @@ export function restingPlace(seen: readonly Seen[], content: Element): Place | n
  * such as a note's): what was in view decides then (`restingPlace`).
  */
 export function heldPlace(held: Place, content: Element): Place | null {
-  const root = held.element.parentElement
+  const root = rootOfToggle(held.element)
   const id = root?.getAttribute(TOOL_CALL_ATTRIBUTE) ?? root?.getAttribute(THINKING_ATTRIBUTE)
-  if (!id || !held.element.matches('[data-slot="collapsible-trigger"]')) return null
+  if (!id) return null
   const item = toolItemElement(id, content)
   const toggle = item?.querySelector(TRIGGER)
   if (toggle) return { element: toggle, top: held.top }

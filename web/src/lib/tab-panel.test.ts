@@ -7,6 +7,7 @@ import {
   chooseFiles,
   chooseTerminal,
   closeTab,
+  closeTabs,
   EMPTY_PANEL,
   forgetSupplied,
   loadPanel,
@@ -276,6 +277,83 @@ describe("the session's files", () => {
       { id: "i", kind: "file", path: "a.md" },
       { id: "j", kind: "files", tree: { expanded: [], scrollTop: 0 } },
     ])
+  })
+})
+
+describe("file tabs of absolute paths", () => {
+  it("open as the others do, one tab per path, and the tree's relative path is another file's", () => {
+    let state = openSessionFile(EMPTY_PANEL, "/etc/hosts")
+    state = openSessionFile(state, "README.md")
+    state = openSessionFile(state, "/etc/hosts")
+    expect(titles(state)).toEqual(["/etc/hosts", "README.md"])
+    expect(state.selected).toBe(state.order[0])
+  })
+
+  it("open only by a lexically clean absolute path no longer than the server takes", () => {
+    const base = openFiles(EMPTY_PANEL)
+    for (const path of ["/", "//etc/hosts", "/etc//hosts", "/etc/./hosts", "/etc/../hosts", "/etc/hosts/", "/a\0b"]) {
+      expect(openSessionFile(base, path)).toBe(base)
+    }
+    const longest = `/${"é".repeat(2047)}`
+    expect(new TextEncoder().encode(longest).length).toBe(MAX_FILE_PATH_BYTES - 1)
+    expect(titles(openSessionFile(base, longest))).toEqual(["files", longest])
+    expect(openSessionFile(base, `/${"é".repeat(2048)}`)).toBe(base)
+  })
+
+  it("are kept and read back across a reload, bounded the same way", () => {
+    let state = openSessionFile(EMPTY_PANEL, "/home/dev/.gitconfig")
+    state = openSessionFile(state, "src/a.ts", 3)
+    savePanel("s1", state)
+    expect(loadPanel("s1")).toEqual(state)
+    localStorage.setItem(
+      TAB_PANEL_STORAGE_KEY,
+      JSON.stringify({
+        s1: {
+          shown: true,
+          tabs: [
+            { id: "a", kind: "file", path: "/etc/hosts", sizeBytes: 108 },
+            { id: "b", kind: "file", path: "/" },
+            { id: "c", kind: "file", path: "/etc/../shadow" },
+            { id: "d", kind: "file", path: "//etc/hosts" },
+            { id: "e", kind: "file", path: `/${"x".repeat(MAX_FILE_PATH_BYTES)}` },
+          ],
+          order: ["a", "b", "c", "d", "e"],
+          selected: "a",
+        },
+      }),
+    )
+    expect(loadPanel("s1").tabs).toEqual([{ id: "a", kind: "file", path: "/etc/hosts", sizeBytes: 108 }])
+  })
+})
+
+describe("closing several tabs", () => {
+  const four = () => ["a.md", "b.md", "c.md", "d.md"].reduce((state, path) => openSessionFile(state, path), EMPTY_PANEL)
+  const ids = (state: TabPanelState) => state.order
+
+  it("selects the tab asked for when it stays (the others closed)", () => {
+    const state = four()
+    const [a, b, c, d] = ids(state)
+    const next = closeTabs(state, rowOf(state, []), [a!, c!, d!], { select: b })
+    expect(titles(next)).toEqual(["b.md"])
+    expect(next.selected).toBe(b)
+    // One of the others stayed (a terminal that didn't close), the selected one: still the tab asked for.
+    expect(closeTabs(state, rowOf(state, []), [a!, c!], { select: b }).selected).toBe(b)
+  })
+
+  it("keeps the selection while it stays, else the fallback, else where closing it alone would go", () => {
+    const state = four() // d selected
+    const [a, b, c, d] = ids(state)
+    expect(closeTabs(state, rowOf(state, []), [b!], { fallback: a }).selected).toBe(d)
+    expect(closeTabs(state, rowOf(state, []), [c!, d!], { fallback: b }).selected).toBe(b)
+    expect(closeTabs(state, rowOf(state, []), [c!, d!]).selected).toBe(b)
+    const onB = { ...state, selected: b! }
+    expect(closeTabs(onB, rowOf(onB, []), [b!, c!]).selected).toBe(d)
+  })
+
+  it("hides the panel when every tab closes, supplied ones too", () => {
+    const state = adoptRow(four(), [{ id: "term-1", kind: "terminal" }])
+    const next = closeTabs(state, rowOf(state, [{ id: "term-1", kind: "terminal" }]), [...state.order])
+    expect(next).toMatchObject({ shown: false, selected: null, tabs: [], order: [] })
   })
 })
 

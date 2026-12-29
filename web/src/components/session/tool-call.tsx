@@ -31,7 +31,8 @@ import { NoteDisclosure } from "./note-disclosure"
 import { TOOL_CALL_ATTRIBUTE, toolCallTrigger } from "./tool-anchors"
 import { SessionName } from "./agent-note"
 import { PeerMarkdown } from "./peer-note"
-import { agentToolLabel, agentToolTarget, toolCallSummary } from "./tool-labels"
+import { useFileTitle } from "./tool-file-title"
+import { agentToolLabel, agentToolTarget, fileToolPath, toolCallSummary } from "./tool-labels"
 import { Section } from "./tool-section"
 import { toToolPartState } from "./tool-state"
 
@@ -476,6 +477,10 @@ export function ToolCall({
   const interruption = event.status === "interrupted" ? (event.interruption ?? "cut_off") : undefined
   // A Bash call that started a background task shows the task.
   const task = bgtasks && event.tool === "Bash" ? taskOf(bgtasks.tasks, event) : undefined
+  const title = agentLabel ?? (target ? `${event.tool}  ${target}` : event.tool)
+  // The file it names opens in the tab panel from its path in the title.
+  const file = knownFromApproval(event) ? "" : fileToolPath(event)
+  const richTitle = useFileTitle(title, file, file)
 
   return (
     <Tool
@@ -490,7 +495,8 @@ export function ToolCall({
         type="dynamic-tool"
         toolName={event.tool}
         state={toToolPartState(event.status)}
-        title={agentLabel ?? (target ? `${event.tool}  ${target}` : event.tool)}
+        title={title}
+        richTitle={richTitle ?? undefined}
         className="whitespace-pre"
         badge={task && <BgTaskBadge task={task} />}
       />

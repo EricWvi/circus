@@ -2,6 +2,7 @@ import { afterEach, beforeEach } from "vitest"
 
 import { initI18n } from "@/i18n/i18n"
 import { resetServerClock } from "@/lib/server-clock"
+import { resetPanelSidebar } from "@/components/library/panel-sidebar"
 import { TAB_PANEL_STORAGE_KEY } from "@/lib/tab-panel"
 import { DRAFTS_STORAGE_KEY } from "@/state/composer-drafts"
 import { sessionWatches } from "@/state/session-watch-cache"
@@ -28,6 +29,7 @@ afterEach(() => {
   if (typeof localStorage === "undefined") return
   localStorage.removeItem(DRAFTS_STORAGE_KEY)
   localStorage.removeItem(TAB_PANEL_STORAGE_KEY)
+  resetPanelSidebar()
 })
 
 // A test that times out in the middle of `advance` stops its fake clock,

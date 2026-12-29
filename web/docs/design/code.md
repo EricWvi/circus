@@ -268,6 +268,17 @@ it is done. Until the new end is colored, the lines before it keep their
 colors and the new text shows plain. A line that comes out the same keeps
 its pieces, so React redraws only the lines that changed.
 
+### A preview's text
+
+A file's text in the tab panel (a file's tab, a Library file's or an
+attachment's preview, Markdown's Source) is a `CodeBlockBody` with line
+numbers, and its `wrap` follows the tab's Wrap lines toggle (see [A
+preview's header](tab-panel.md#a-previews-header)). Unwrapped, the default,
+the block is as wide as its longest line and the preview's body scrolls
+sideways, the line numbers going with their lines; wrapped, a line goes on
+under its own text, not under its number. Switching keeps the first line
+in view first in view.
+
 ### A command's output
 
 A command's output on a tool card, a Codex command's or a Claude Code Bash

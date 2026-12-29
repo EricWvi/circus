@@ -26,7 +26,9 @@ sessions pages) starts its content column with its title, from
   nothing.
 - **Mobile sidebar toggle**: on a phone the drawer's toggle stands before
   the title; on a wide screen the sidebar has its own button and the toggle
-  is hidden. `PageTitle` includes it: don't add another.
+  is hidden. `PageTitle` includes it: don't add another. On a session's
+  page the sidebar also collapses while the session's tab panel shows (see
+  [The sidebar](tab-panel.md#the-sidebar)).
 - **Column**: the page's own (`max-w-3xl` for a list, `max-w-190` for
   [settings](settings.md)), with `px-4 py-8`, and `gap-10` between the title
   and the sections under it.

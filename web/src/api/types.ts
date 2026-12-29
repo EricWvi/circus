@@ -1397,8 +1397,11 @@ export interface SessionFileListing {
  * (SessionFileService of proto/circus/v1/session_file.proto; the preview is
  * plain HTTP, as the Library's). Paths are relative to the working
  * directory, `/`-separated, without a leading `/` and without `.` or `..`;
- * `""` is the working directory itself. Refusals name their reason in
- * `ApiError.reason` (`SESSION_FILE_REASONS` in `session-files.ts`).
+ * `""` is the working directory itself. A preview also takes an absolute
+ * path (lexically clean): a file anywhere on the device; it isn't confined
+ * to the working directory, and follows links wherever they lead. A
+ * listing is. Refusals name their reason in `ApiError.reason`
+ * (`SESSION_FILE_REASONS` in `session-files.ts`).
  */
 export interface SessionFilesService {
   list(req: { sessionId: string; path: string; signal?: AbortSignal }): Promise<SessionFileListing>

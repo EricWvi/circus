@@ -6,11 +6,12 @@ Part of [Design rules](../design.md).
 
 A main session's page can show the session's working directory on its
 device as a tree, and its files read only, as tabs of the session's
-[tab panel](tab-panel.md): the Files tab and a tab per file opened from
-it. Nothing watches the device: what a tab shows is read when it is
-shown, and again on the occasions below. An agent's page has no Files
-tab. Editing, searching by name, opening paths from the conversation, git
-status and downloading a device's file are not part of it.
+[tab panel](tab-panel.md): the Files tab and a tab per file, opened from
+it or from a tool card that names the file. Nothing watches the device:
+what a tab shows is read when it is shown, and again on the occasions
+below. An agent's page has no Files tab and no file tabs. Editing,
+searching by name, opening paths written in prose, git status and
+downloading a device's file are not part of it.
 
 The interface is `SessionFileService.ListSessionFiles` of
 `proto/circus/v1/session_file.proto` for a directory's listing, and
@@ -20,9 +21,15 @@ for text cut at 1 MiB, 415 for a type without a preview, 413 for an image
 too large), with the file's whole size in `X-Circus-File-Size` on a
 preview, a 413 and a 415 for a regular file (not on the 415 for anything
 else). The backend's side is in
-[docs/features/files.md](../../../docs/features/files.md). Paths are relative to the working
+[docs/features/files.md](../../../docs/features/files.md). A listing's paths are relative to the working
 directory, `/`-separated, without a leading `/` and without `.` or `..`;
-`""` is the working directory. In the Web UI:
+`""` is the working directory. A preview takes such a path, or an
+absolute one (lexically clean: no `.` or `..` component, no repeated
+slash): a file anywhere on the session's device. A preview isn't confined
+to the working directory, by either form: it follows symbolic links
+wherever they lead, as opening the file in a shell would. A listing stays
+confined: a link out of the working directory is listed as "other", and
+listing through it is refused (`FILES_OUTSIDE_ROOT`). In the Web UI:
 
 - [src/api/session-files.ts](../../src/api/session-files.ts): the
   refusals' reasons and path helpers; `SessionFilesService` in
@@ -35,10 +42,12 @@ directory, `/`-separated, without a leading `/` and without `.` or `..`;
   mock (see [Files in the mock](../mock/files.md)).
 - [src/components/files/](../../src/components/files/): the tree
   (`files-tab.tsx`), a file's tab (`file-tab.tsx`), the reads
-  (`use-session-files.ts`), the words for failures (`files-text.ts`) and
+  (`use-session-files.ts`), the words for failures (`files-text.ts`),
   what the session page tells the tabs (`files-context.tsx`: the session,
   its directory's path, what keeps its files out of reach, and its turns'
-  ends).
+  ends), and how a tool card opens its file (`open-file.ts`).
+- [src/components/session/tool-file.tsx](../../src/components/session/tool-file.tsx):
+  a file's name in a tool card, which opens it.
 
 ## The Files tab
 
@@ -48,8 +57,15 @@ directory, `/`-separated, without a leading `/` and without `.` or `..`;
   its folder isn't ready, or its device is offline; the line under the
   cards says why (see [Kinds of tab](tab-panel.md#kinds-of-tab)).
 - **The top row**: the working directory's name (its last component), the
-  whole path in its tooltip and only there, and Refresh. It is as high as
-  a preview's header. While the top is first read, its icon is a spinner.
+  whole path in its tooltip and only there, Collapse all and Refresh. It
+  is as high as a preview's header. While the top is first read, its icon
+  is a spinner.
+- **Collapse all** collapses every expanded directory (the top's own
+  listing stays), and what the tab keeps follows. It is always there, so
+  Refresh never moves, and is disabled while nothing is expanded (so focus
+  on it goes on to the tree's current row). The row that had the tree's
+  focus goes to its top-level directory when it goes away; the tree scrolls only as far as it has to (to that row, or what
+  the browser takes off past the shorter tree's end).
 - **The tree**: the working directory's entries, directories first, then
   by name (the server sorts them), hidden entries included. A directory's
   children are read when it is first expanded; meanwhile the spinner
@@ -98,10 +114,57 @@ are rows enough to take it.
 
 ## A file's tab
 
+### What opens one
+
+- **The tree**: pressing a file.
+- **A tool card**, on a main session's page: the file's name in the title
+  row of Claude's Read, Edit, Write and NotebookEdit cards (`file_path`,
+  `notebook_path`: in a card's own title the path as the title shows it,
+  in a group's row of one call the name, "Read main.go", with the whole
+  path on hover), and each path of a Codex file change (the title of a
+  change of one file, each changed file's path in the card, and the file
+  a move went to). Not Grep, Glob or Bash, not paths in prose, and not a
+  Windows path (`C:\x\y.ts`, `\\host\share`, a relative path with a
+  backslash). An agent's page has no file tabs: its cards are as they were.
+- Pressing it opens the file's tab at the end of the row, or selects the
+  tab it has, and shows the panel when it is hidden. Whether the files
+  can be read now doesn't matter: while the session is archived, its
+  device offline or its folder not ready, the name is still pressed and
+  the tab says why, as a file's tab does. A file that doesn't exist (a
+  Write not run yet, a deleted file) opens its tab, which says so.
+
+In a card, the name is never inside the card's toggle, and pressing it
+doesn't open or close the card. The title row is a row with the toggle
+under it: the toggle covers the whole row (as the header's button did)
+and is named by the title and the state, as before; what the row shows
+lets the pointer through, but for the name, which lies above the toggle.
+In a group's row the whole path is the row's own tooltip, so pointing
+anywhere on it shows it, and the toggle is named by the row's text and
+its badges.
+The name is a button for the keyboard and screen readers (Enter, Space),
+named "Open <name> in a tab", and comes after the toggle in the Tab
+order. It is inline in the title's text, so a cut title still ends in an
+ellipsis (the title clips what doesn't fit rather than hiding it, so
+focusing a name cut short doesn't scroll the title's text), and looks like the rest of the title until it is pointed at or
+focused (underlined then, with the focus ring when focused): the row
+doesn't change height and nothing moves.
+
+### One tab per file
+
+A file has one tab however it was reached. A path lexically inside the
+session's working directory (after `.`, `..` and repeated slashes are
+taken out) is kept as its path relative to it, as the tree has it, so
+the tree and a card select the same tab; any other is kept as its clean
+absolute path. A Codex path that is relative is relative to the working
+directory. Each is read through the same preview.
+
+### What it shows
+
 A preview with the [header](tab-panel.md#a-previews-header) of every
-preview: the file's name, its size and its directory relative to the
-working directory (none at the top); Markdown's switch; Refresh. No
-Download and no Library action.
+preview: the file's name, its size and its directory (relative to the
+working directory for a file inside it, none at the top; the absolute
+directory for a file outside it); Markdown's switch; Refresh. No Download
+and no Library action.
 
 - **Text** shows colored through the code view, by the name's language,
   cut at the preview's limit (1 MiB), which the tip after the name says.
@@ -110,12 +173,17 @@ Download and no Library action.
 - **An image** shows as the Library's do, only through `<img>`.
 - **Anything else** says its size and that it can't be previewed (or that
   the image is too large).
-- **A file that is gone** says it is no longer in the session's folder.
+- **A file that isn't there** (gone, or not written yet) says so.
 - **Another failure** says why by the server's reason, with "Try again".
-- Until the file is read, the size is the one the tree listed.
-- A file's tab opens for any path the server takes (up to 4096 bytes), and
-  this browser keeps that path, so a tab that opens is there after a
-  reload; a longer one doesn't open.
+- Until the file is read, the size is the one the tree listed. A
+  preview is never taken from a cache (the server answers it
+  `Cache-Control: no-store`, and the page reads it with `no-store`), so
+  each read shows the file as it is. Linux's virtual files (`/proc`,
+  `/sys`) preview too; their size is what the device read of them.
+- A file's tab opens for any path the server takes (up to 4096 bytes),
+  relative or absolute, and this browser keeps that path, bounded the
+  same way, so a tab that opens is there after a reload; a longer one
+  doesn't open (its name in a card isn't pressable).
 
 ## Reads
 
@@ -181,9 +249,9 @@ the tab's content says that the files (or the file) can't be read now.
 
 | Reason | Said |
 | --- | --- |
-| `FILES_PATH_NOT_FOUND` | A folder: "It's no longer there."; a file: "This file is no longer in the session's folder." |
+| `FILES_PATH_NOT_FOUND` | A folder: "It's no longer there."; a file: "This file isn't there." (also a preview's path through a file, such as `README.md/x`) |
 | `FILES_NOT_DIRECTORY` | "It's no longer a folder." |
-| `FILES_OUTSIDE_ROOT` | "It leads out of the session's folder." |
+| `FILES_OUTSIDE_ROOT` | A listing only: "It leads out of the session's folder." |
 | `FILES_INVALID_PATH` | "Its path is too long, or not one the server accepts." (a path over 4,096 bytes) |
 | `FILES_NOT_REGULAR` | "It isn't a regular file." (the preview answers it as 415: no preview) |
 | `FILES_PERMISSION_DENIED` | "The device's user isn't allowed to read it." |
@@ -200,8 +268,9 @@ said.
 
 
 Paths are content: the tree's names and a file's directory show to
-everyone. The working directory's absolute path shows only in the top
-row's tooltip. A failure is said by its reason in the UI's own words
+everyone, the absolute directory of a file outside the working directory
+too (the user asked for that file). The working directory's absolute path
+shows only in the top row's tooltip. A failure is said by its reason in the UI's own words
 (`files.reasons.*`); the server's message shows only in developer mode
 (`DevOnly`).
 
@@ -211,8 +280,13 @@ row's tooltip. A failure is said by its reason in the UI's own words
   it is disabled, the tree's names and marks, its keys and one tab stop,
   lazy reads and the spinner in a directory's own row, notes, reads again
   that keep the tree as it is, out of reach while open, what is kept,
-  and each kind of file's tab), `src/lib/tab-panel.test.ts` (the tabs and
-  their storage, a file's path bound), `src/components/files/files-text.test.ts` (each reason's
+  Collapse all, and each kind of file's tab),
+  `src/components/session/tool-file.test.tsx` (a card's name opens or
+  selects the tab without toggling the card, the keyboard, a group's row,
+  Codex's paths, an agent's page unchanged), `src/api/session-files.test.ts`
+  (one tab per file: inside relative, outside absolute, `..` and repeated
+  slashes), `src/lib/tab-panel.test.ts` (the tabs and their storage,
+  absolute paths, a file's path bound), `src/components/files/files-text.test.ts` (each reason's
   words), `src/components/files/use-session-files.test.ts` (the queue of
   reads, a canceled one giving its place back), `src/api/connect/session-files.test.ts` (the listing over
   Connect), `src/api/mock/session-files.test.ts` (the mock) and
@@ -221,10 +295,13 @@ row's tooltip. A failure is said by its reason in the UI's own words
   expanded deep, a directory that fails, one cut short, an empty one, each
   kind of file's tab (Markdown, code, cut text, image, no preview, gone),
   the card disabled for each reason, the device going offline while open,
+  a file opened from a tool card, a file outside the working directory,
   long names, and a phone (open it 390px wide).
 - **Nothing jumps**: at 1280 and 390 wide, with the slow network switch,
   measure with `boundingBox()` a file's header row (its height, Refresh,
   the top of the content) before and after the file loads, the rows above
   a directory and its own row while it is first read, Refresh while the
-  out-of-reach line comes, and the new tab's cards and the line under them
-  with each reason and with none.
+  out-of-reach line comes, the new tab's cards and the line under them
+  with each reason and with none, and a tool card's title row (and a
+  group's row of one call) before and after its name is pointed at and
+  focused.

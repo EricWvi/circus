@@ -4,7 +4,7 @@ import { ApiError } from "../errors"
 import { SESSION_FILE_REASONS as R } from "../session-files"
 import type { SessionFilesService } from "../types"
 import { createMockSessionFiles, MAX_DEVICE_READS, MAX_LISTED, type MockSessionFiles } from "./session-files"
-import { LONG_DIRECTORY } from "./session-files-demo"
+import { ETC_FILE, HOME_FILE, homeOf, LONG_DIRECTORY, SHARED_FILE, UNREADABLE_FILE } from "./session-files-demo"
 import { SEED_OWNER_ID, seedState, type MockState } from "./state"
 
 let state: MockState
@@ -92,6 +92,40 @@ describe("the mock's session files", () => {
     expect(await service.preview({ sessionId: "web-vite", path: "src" })).toEqual({ kind: "unsupported", sizeBytes: -1 })
     files.setOffline(true)
     expect(await refusal(service.preview({ sessionId: "web-vite", path: "README.md" }))).toEqual({ code: "unavailable", reason: R.deviceOffline })
+  })
+
+  it("previews by an absolute path, inside the working directory and out of it, following links wherever they lead", async () => {
+    const cwd = state.sessions.find((s) => s.sessionId === "web-vite")!.cwd
+    const preview = (path: string) => service.preview({ sessionId: "web-vite", path })
+    expect(await preview(`${cwd}/README.md`)).toEqual(await preview("README.md"))
+    const gitconfig = await preview(`${homeOf(cwd)}/${HOME_FILE}`)
+    expect(gitconfig.kind === "text" && gitconfig.text).toContain("[user]")
+    expect((await preview(ETC_FILE)).kind).toBe("text")
+    // The link out of the working directory is followed by a preview, not by a listing.
+    expect((await preview(SHARED_FILE)).kind).toBe("text")
+    expect(await preview("shared/notes.txt")).toEqual(await preview(SHARED_FILE))
+    expect(await preview("shared")).toEqual({ kind: "unsupported", sizeBytes: -1 })
+    expect(await preview("/etc")).toEqual({ kind: "unsupported", sizeBytes: -1 })
+    expect(await refusal(preview(UNREADABLE_FILE))).toEqual({ code: "permission_denied", reason: R.permissionDenied })
+    expect(await refusal(preview(`${homeOf(cwd)}/.config/missing.toml`))).toEqual({ code: "not_found", reason: R.pathNotFound })
+    expect(await refusal(preview("dangling-link"))).toEqual({ code: "not_found", reason: R.pathNotFound })
+    // A file in the middle of the path: not found for a preview, not a directory for a listing.
+    expect(await refusal(preview("README.md/x"))).toEqual({ code: "not_found", reason: R.pathNotFound })
+    expect(await refusal(service.list({ sessionId: "web-vite", path: "README.md/x" }))).toEqual({ code: "invalid_argument", reason: R.notDirectory })
+    expect(await refusal(service.list({ sessionId: "web-vite", path: "shared" }))).toEqual({ code: "invalid_argument", reason: R.outsideRoot })
+    expect(await refusal(service.list({ sessionId: "web-vite", path: "/etc" }))).toEqual({ code: "invalid_argument", reason: R.invalidPath })
+  })
+
+  it("refuses an absolute path that isn't lexically clean, and the same session conditions for both forms", async () => {
+    for (const path of ["//etc/hosts", "/etc/../hosts", "/etc/./hosts", "/etc/hosts/", `/${"a".repeat(4096)}`]) {
+      expect(await refusal(service.preview({ sessionId: "web-vite", path }))).toEqual({ code: "invalid_argument", reason: R.invalidPath })
+    }
+    files.setOffline(true)
+    expect(await refusal(service.preview({ sessionId: "web-vite", path: ETC_FILE }))).toEqual({ code: "unavailable", reason: R.deviceOffline })
+    files.setOffline(false)
+    state.sessions.find((s) => s.sessionId === "web-vite")!.archivedAtUnixMs = 1
+    // Over HTTP (409): the reason says what it is.
+    expect((await refusal(service.preview({ sessionId: "web-vite", path: ETC_FILE }))).reason).toBe(R.sessionArchived)
   })
 
   it("refuses the ninth device read in flight, as the server does", async () => {

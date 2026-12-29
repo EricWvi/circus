@@ -7,8 +7,8 @@ Part of [Design rules](../design.md).
 A session's page has a panel of tabs on its right, beside the conversation.
 A tab shows a file from the Library or an attachment that the user opened
 from a message or the composer, the session's attachments, a terminal (see
-[Terminals](terminal.md)), the session's files on its device or one of
-them (see [Files](files.md)), or a new tab that offers what to open. The panel is in
+[Terminals](terminal.md)), the session's files on its device or a file of
+the device (see [Files](files.md)), or a new tab that offers what to open. The panel is in
 [src/components/library/tab-panel.tsx](../../src/components/library/tab-panel.tsx),
 its state in [src/lib/tab-panel.ts](../../src/lib/tab-panel.ts), and the
 kinds of tab in
@@ -72,7 +72,53 @@ right arrow keys, Home and End move between them and select the tab they
 reach; Delete closes the focused tab. Only the selected tab is in the Tab
 order, followed by its close button, then "+" and the buttons at the end.
 Pressing a close button again while its tab asks before closing does
-nothing.
+nothing. Each tab has a menu (see [A tab's menu](#a-tabs-menu)).
+
+## A tab's menu
+
+A right click on a tab, a long press on a touch screen, or the
+context-menu key or Shift+F10 on the focused tab opens the tab's menu,
+with the app's menu component and look:
+
+- "Pin to sidebar", with a pin icon: not there yet. It looks like any item
+  and pressing it only closes the menu.
+- A separator, then four items, each with the close icon: "Close", "Close
+  other tabs", "Close tabs to the right", "Close all tabs".
+
+There are no keyboard shortcuts for them, and no shortcut hints in the
+menu. An item that would close nothing is disabled ("Close other tabs"
+with one tab, "Close tabs to the right" on the last tab).
+
+- **Whose menu**: the tab it was opened on, which need not be the selected
+  one; opening it doesn't select that tab, and a right click doesn't focus
+  it either (the browser would scroll a tab half out of sight into view).
+  While its menu is open, the tab looks pointed at. Opening the menu moves
+  nothing in the row. The keyboard opens it under the tab.
+- **Closing goes the close button's way**, so each kind's rules hold: a new
+  tab gives up the terminal it waits for, closing the last tab hides the
+  panel, and focus goes where closing a tab sends it (the tab selected
+  next, or the title row's toggle once the panel hides).
+- **After it**: "Close other tabs" selects the tab the menu was opened on;
+  "Close tabs to the right" keeps the selection unless the selected tab
+  closed, and then selects the tab the menu was opened on; "Close all
+  tabs" hides the panel.
+- **Terminals with a program running**: "Close" on one asks as its close
+  button does. Closing several tabs first asks the server which of their
+  terminals run a program and which it couldn't check (their device
+  offline), closing none (`CheckTerminalBusy`), and asks once about those
+  together: one dialog says how many terminals have a program running
+  ("Close 2 terminals with programs running?"), and how many couldn't be
+  checked ("Close a terminal that couldn't be checked?" when only those).
+  Canceling closes nothing at all, idle terminals included, and sends no
+  close. Confirming closes everything asked for: with `force` the
+  terminals the user confirmed, plainly the others; one that started a
+  program since the check is asked about on its own, as its close button
+  does, and stays open on Cancel. When the check itself fails, nothing
+  closes and a notice says so, where a failed close is said.
+- **Focus**: a choice runs once the menu has gone, with focus first on the
+  tab the menu was opened on: a dialog it asks with gives focus back
+  there on Cancel, and closing sends focus where closing a tab does.
+- An agent's page has the same menu.
 
 ## Kinds of tab
 
@@ -96,10 +142,13 @@ nothing.
   program runs asks first.
 - **Files**: the session's working directory on its device, as a tree
   (see [Files](files.md)). There is at most one such tab, titled "Files".
-- **File**: a file of the working directory, opened from the Files tab,
-  titled by its name. Pressing the same file again selects its tab. It is
-  a preview with the header below, read only: no Download and no Library
-  action, and a Refresh button.
+- **File**: a file on the session's device, opened from the Files tab or
+  from its name in a tool card (see [Files](files.md#a-files-tab)), titled
+  by its name. A file has one tab however it was reached: a file of the
+  working directory by its relative path, any other by its absolute path.
+  Pressing the same file again selects its tab. It is a preview with the
+  header below, read only: no Download and no Library action, and a
+  Refresh button.
 - **New tab**: opened by "+", titled "New tab". It shows a group titled
   "Open" with cards: "Terminal", "Files" and "Attachments". There is no
   search box. Choosing a card turns that same tab into what it opens; where
@@ -126,7 +175,7 @@ button. Their titles and other controls stay.
 ## A preview's header
 
 Every preview (a Library file or folder, an attachment, a file of the
-working directory) starts with one row
+session's device) starts with one row
 ([src/components/library/preview-parts.tsx](../../src/components/library/preview-parts.tsx)):
 
 `[Back] icon  name · folder (· version) · size (i)      [state] [Rendered|Source] [actions]`
@@ -151,13 +200,26 @@ working directory) starts with one row
   renders. Its room is kept, unseen, from the start for a Markdown name,
   so the name's line doesn't give way when it comes; it goes when the
   file turns out too long to render, or doesn't load.
+- **Wrap lines** stands between the switch and the actions: an icon button
+  with a tooltip ("Wrap lines"), pressed (highlighted, `aria-pressed`)
+  while long lines wrap. A text preview shows long lines unwrapped by
+  default, scrolling sideways (the line numbers scroll with their lines),
+  in a file's tab, a Library file's or an attachment's preview, and
+  Markdown's Source. Its room is kept, unseen, from the start for any file
+  but an image or an archive by its name, so nothing moves when it comes;
+  it goes for a file that turns out not to be text (only the name's line
+  gets that room back). It is disabled, in its place, while Markdown shows
+  rendered. The setting is the tab's: kept with it (across a reload and
+  switching tabs), kept while the preview navigates inside the tab (a
+  folder's file, Back, another version), and unwrapped in every new tab.
+  Switching keeps the first line in view first in view.
 - **The actions**: an attachment's Save to Library, which comes with the
   attachment, stands left of Download, which is there from the start; a
   Library item's Show in Library stands right of Download.
 - **What comes after the file has loaded moves nothing that was there**:
   the tip comes at the end of the name's line (after the version menu and
   the size, so they don't move), the switch in the room it had, left of
-  the actions, which stand at the row's end. A file of the working directory says there too why it can't
+  the actions, which stand at the row's end. A file of the session's device says there too why it can't
   be read again now (see [Files](files.md)).
 - A folder's listing keeps its own line of counts under the row; an
   image keeps its own row with Fit and Actual size.
@@ -165,6 +227,43 @@ working directory) starts with one row
 Pressing a reference or the attachments button while the panel is hidden
 shows the panel with that tab selected. A new preview tab goes at the end
 of the row.
+
+## The sidebar
+
+On a wide screen, the sidebar beside the rail (a phone's is a sheet, and
+nothing changes there) depends on three things: the user's own setting
+(shown or collapsed, what the sidebar's button and ⌘B change, kept as
+always), whether this session's panel is shown, and a flag of the
+session: "don't collapse for the panel".
+
+- **The rule**: on a session's page the sidebar is collapsed when the
+  user's setting says so, or when the session's panel is shown and the
+  session's flag isn't set; otherwise it is shown. Showing the panel
+  collapses a shown sidebar, and hiding it shows the sidebar again; a
+  sidebar the user collapsed stays collapsed whatever the panel does.
+- **The flag**: opening the sidebar (its button, ⌘B, keeping the floating
+  sidebar open) while only the panel collapses it sets the session's flag:
+  from then on the session's panel leaves the sidebar alone. The user's
+  setting stays "shown". Collapsing the sidebar then is the user's own
+  setting changing, as on any page; the flag stays.
+- **Per session**: going to another session, by the sidebar, the floating
+  list, a link, back or forward, applies that session's panel and flag at
+  once, without the sidebar's animation; pages that aren't a session's
+  follow the user's setting alone. An agent's page follows the same rule,
+  and maximizing the panel doesn't change it.
+- **No flash**: a session's page whose panel is shown has the sidebar
+  collapsed from the first frame (what this browser keeps is read before
+  the page renders), and switching sessions shows no sidebar in between.
+  Showing or hiding the panel runs the sidebar's own animation.
+- The floating sidebar shows over the page while the sidebar is collapsed,
+  whatever collapsed it.
+- **Where**: the flag is kept with the session's panel
+  (`keepSidebar` in `lib/tab-panel.ts`, the same 200 sessions); a session
+  whose panel has no tabs and no flag is still not kept. The panel tells
+  the shell its state through `components/library/panel-sidebar.ts`; the
+  shell (`routes/app-shell.tsx`) controls the sidebar, and the automatic
+  collapse never writes the user's setting (its cookie keeps what the user
+  chose).
 
 ## An agent's page
 
@@ -185,8 +284,9 @@ was. This browser keeps it (`localStorage`, under `circus.tabPanel`) for the
 recently is dropped. A panel with nothing in it is not kept. A kept preview
 whose item is gone shows the failure that the preview shows for it. A Files
 tab keeps which directories are expanded (the 200 expanded last), the row
-that has its focus and its scroll; a file's tab keeps its path and the
-size the tree listed (shown until the file is read).
+that has its focus and its scroll; a file's tab keeps its path (relative,
+or absolute for a file outside the working directory) and the size the
+tree listed (shown until the file is read).
 
 The mock (a scenario of the states panel, or `?mock=reset`) clears the kept
 panels when it rebuilds its data, and the tests clear them after each test.
@@ -220,8 +320,10 @@ Every kind is an entry of `TAB_KINDS` in `tab-kinds.ts`, which gives its
 icon, its title, its content component (in `tab-contents.tsx`), whether its
 content stays mounted (`keepMounted`), optionally `fixedWidth`, optionally `confirmClose`, which
 can keep the tab open until the user confirms (a terminal with a program
-running asks), and optionally `closed`, told once the tab closed (a new tab
-gives up the terminal it waits for).
+running asks), optionally `confirmCloseMany`, which asks once for several
+of its tabs closed together from a tab's menu (and says which closed and
+whether the user went on), and optionally `closed`, told once the tab
+closed (a new tab gives up the terminal it waits for).
 
 - **A tab this browser keeps** gets a member in `StoredTab`
   (`lib/tab-panel.ts`), with a way to open it there and a reader in
@@ -271,14 +373,19 @@ confirm-before-closing paths with a made-up kind.
 
 - The tests: `src/components/library/tab-panel.test.tsx` (the panel and
   the preview's header row in each state),
+  `tab-panel-menu.test.tsx` (a tab's menu: its items, disabled ones, the
+  keyboard, each way to close with kept and supplied tabs, asked once,
+  confirmed and canceled),
   `tab-panel-kinds.test.tsx` (the room for new kinds),
   `src/lib/tab-panel.test.ts` (the state and its storage), for
   terminals `src/components/terminal/terminal-tabs.test.tsx`, and for
   files `src/components/files/files-tab.test.tsx`.
 - The states panel's entry `tabs.panel`: a new tab, one preview,
-  several tabs, many tabs (scrolling), maximized, attachments, and a phone
-  (open it 390px wide); terminals have the entry `tabs.terminal`, files
-  `tabs.files`.
+  several tabs, many tabs (scrolling), a tab's menu open, the sidebar
+  collapsed by the panel and kept open for the session, maximized,
+  attachments, and a phone (open it 390px wide); terminals have the entry
+  `tabs.terminal` (closing several while a program runs: `busySeveral`),
+  files `tabs.files`.
 - Nothing jumps: at 1280 and 390 wide, measure with `boundingBox()` the
   title row's buttons before and after showing the panel (they may move
   left by the panel's width, never up or down), and the tab row's buttons
@@ -287,4 +394,4 @@ confirm-before-closing paths with a made-up kind.
   toggle was. A preview's header row: its height, its actions and the top
   of its content before and after the file loads (with the slow network
   switch). The new tab's cards and the line under them with each reason
-  and with none.
+  and with none. The tab row's tabs before and after a tab's menu opens.

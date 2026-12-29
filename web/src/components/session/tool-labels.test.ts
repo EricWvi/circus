@@ -43,6 +43,7 @@ describe("singleCallLabel", () => {
     expect(label("NotebookEdit", { notebook_path: "/w/a.ipynb", new_source: "" })).toEqual({
       text: "NotebookEdit  a.ipynb",
       full: "/w/a.ipynb",
+      file: { name: "a.ipynb", path: "/w/a.ipynb" },
     })
     expect(label("NotebookEdit", {})).toEqual({ text: "NotebookEdit", full: "NotebookEdit" })
   })

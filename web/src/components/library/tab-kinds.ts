@@ -18,7 +18,7 @@ import {
 } from "@/components/terminal/terminal-context"
 import { TerminalTabContent, TerminalTabIcon } from "@/components/terminal/terminal-tab"
 import type { RowTab, StoredTab } from "@/lib/tab-panel"
-import { abandonTerminalRequest, closeTerminalTab } from "@/state/terminal-close"
+import { abandonTerminalRequest, closeTerminalTab, closeTerminalTabs } from "@/state/terminal-close"
 import { useSessionTerminals, useTerminalManager, useTerminals } from "@/state/use-terminals"
 
 import { fileName } from "@/api/session-files"
@@ -74,6 +74,13 @@ export interface TabKind<T extends RowTab> {
   keepMounted: boolean
   /** Asks before the tab closes; resolving false keeps it open. */
   confirmClose?: (tab: T) => Promise<boolean>
+  /**
+   * Closes several of its tabs closed together (a tab's menu), asking once
+   * for all where `confirmClose` would ask for each: resolves the ids of
+   * those that closed, and whether the user went on (false: the other tabs
+   * asked for stay open too).
+   */
+  confirmCloseMany?: (tabs: T[]) => Promise<{ closed: string[]; proceed: boolean }>
   /** After the tab closed. */
   closed?: (tab: T) => void
   /**
@@ -139,6 +146,12 @@ const TAB_KINDS: Kinds = {
     fixedWidth: () => true,
     // CloseTerminal, asking first while a program runs; it closes there.
     confirmClose: (tab) => closeTerminalTab(tab.terminal.terminalId, terminalTitle(tab.terminal, "")),
+    confirmCloseMany: async (tabs) => {
+      const { closed, proceed } = await closeTerminalTabs(
+        tabs.map((tab) => ({ terminalId: tab.terminal.terminalId, title: terminalTitle(tab.terminal, "") })),
+      )
+      return { closed: closed.map(terminalTabId), proceed }
+    },
   },
 }
 

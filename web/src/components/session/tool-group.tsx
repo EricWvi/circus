@@ -1,4 +1,5 @@
 import { ChevronDownIcon, WrenchIcon } from "lucide-react"
+import { useId } from "react"
 import { useTranslation } from "react-i18next"
 
 import type { AgentKind } from "@/api/types"
@@ -15,6 +16,7 @@ import { CodexItemCard, ReviewBadge } from "./codex-item"
 import { ThinkingBlock } from "./thinking-block"
 import { TOOL_GROUP_ITEMS_ATTRIBUTE } from "./tool-anchors"
 import { ToolCall } from "./tool-call"
+import { useFileTitle } from "./tool-file-title"
 import { singleCallLabel } from "./tool-labels"
 
 /**
@@ -57,6 +59,40 @@ export function ToolGroup({
   const running =
     bgtasks !== null &&
     items.some((item) => item.kind === "tool_call" && taskOf(bgtasks.tasks, item)?.status === "running")
+  // A single call's file opens in the tab panel from its name in the row.
+  const richLabel = useFileTitle(label?.text ?? "", label?.file?.name ?? "", label?.file?.path ?? "")
+  const rowClass = "flex w-full items-center gap-2 text-sm text-muted-foreground transition-colors hover:text-foreground"
+  const labelId = useId()
+  const badgesId = useId()
+  const row = (
+    <>
+      <WrenchIcon className="size-4 shrink-0" aria-hidden />
+      {label ? (
+        <span
+          className={cn("min-w-0 text-ellipsis whitespace-pre", richLabel ? "overflow-clip [overflow-clip-margin:4px]" : "overflow-hidden")}
+          title={label.full}
+          data-tool-group-label="single"
+        >
+          {richLabel ?? label.text}
+        </span>
+      ) : (
+        <span>{t("session.tool.group", { count: toolCalls })}</span>
+      )}
+      <span id={badgesId} className="contents">
+        {review && <ReviewBadge review={review} />}
+        {running && (
+          <Badge variant="secondary" className="gap-1.5 rounded-full text-xs" data-bgtask-running>
+            <LiveDot />
+            {t("session.bgtask.groupBadge")}
+          </Badge>
+        )}
+      </span>
+      <ChevronDownIcon
+        className={cn("size-4 shrink-0 transition-transform", open ? "rotate-180" : "rotate-0")}
+        aria-hidden
+      />
+    </>
+  )
   return (
     <Collapsible
       open={open}
@@ -65,31 +101,21 @@ export function ToolGroup({
       data-tool-group={id}
       {...{ [TOOL_GROUP_ITEMS_ATTRIBUTE]: items.map((item) => item.id).join(" ") }}
     >
-      <CollapsibleTrigger className="flex w-full items-center gap-2 text-sm text-muted-foreground transition-colors hover:text-foreground">
-        <WrenchIcon className="size-4 shrink-0" aria-hidden />
-        {label ? (
-          <span
-            className="min-w-0 overflow-hidden text-ellipsis whitespace-pre"
-            title={label.full}
-            data-tool-group-label="single"
-          >
+      {richLabel && label ? (
+        // The file's name is pressable: the toggle lies under the row,
+        // beside what it shows rather than around it, named by the row's
+        // text and badges as its own content names it otherwise. The whole
+        // path is the tooltip wherever the row is pointed at.
+        <div className={cn("relative", rowClass)} title={label.full} data-tool-header>
+          <CollapsibleTrigger className="absolute inset-0" aria-labelledby={`${labelId} ${badgesId}`} />
+          <span id={labelId} hidden>
             {label.text}
           </span>
-        ) : (
-          <span>{t("session.tool.group", { count: toolCalls })}</span>
-        )}
-        {review && <ReviewBadge review={review} />}
-        {running && (
-          <Badge variant="secondary" className="gap-1.5 rounded-full text-xs" data-bgtask-running>
-            <LiveDot />
-            {t("session.bgtask.groupBadge")}
-          </Badge>
-        )}
-        <ChevronDownIcon
-          className={cn("size-4 shrink-0 transition-transform", open ? "rotate-180" : "rotate-0")}
-          aria-hidden
-        />
-      </CollapsibleTrigger>
+          <span className="pointer-events-none contents">{row}</span>
+        </div>
+      ) : (
+        <CollapsibleTrigger className={rowClass}>{row}</CollapsibleTrigger>
+      )}
       <CollapsibleContent className="mt-3 ml-2 flex flex-col gap-3 border-l pl-4">
         {items.map((item) =>
           item.kind === "reasoning" ? (

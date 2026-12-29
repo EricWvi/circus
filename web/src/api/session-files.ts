@@ -16,9 +16,9 @@ export const SESSION_FILE_REASONS = {
   mainSessionOnly: "FILES_MAIN_SESSION_ONLY",
   /** INVALID_ARGUMENT: a listing of something that isn't a directory. */
   notDirectory: "FILES_NOT_DIRECTORY",
-  /** INVALID_ARGUMENT: the path resolves outside the working directory. */
+  /** INVALID_ARGUMENT: a listing's path resolves outside the working directory (a preview isn't confined). */
   outsideRoot: "FILES_OUTSIDE_ROOT",
-  /** INVALID_ARGUMENT: a malformed path, or one over 4096 bytes. */
+  /** INVALID_ARGUMENT: a malformed path (not lexically clean), or one over 4096 bytes. */
   invalidPath: "FILES_INVALID_PATH",
   /** INVALID_ARGUMENT: not a regular file (a socket, a device, a FIFO). The preview answers it as 415. */
   notRegular: "FILES_NOT_REGULAR",
@@ -36,7 +36,7 @@ export const SESSION_FILE_REASONS = {
   timeout: "FILES_TIMEOUT",
 } as const
 
-/** The most bytes a relative path has. */
+/** The most bytes a path has. */
 export const MAX_PATH_BYTES = 4096
 
 /** The most entries a listing has; past it (or past the device's scan of 20,000) it is cut. */
@@ -49,13 +49,55 @@ export const MAX_LISTED_ENTRIES = 5000
  */
 export const FILE_SIZE_HEADER = "X-Circus-File-Size"
 
-/** The last component of a relative path (the path itself at the top). */
+/** The last component of a path, relative or absolute (the path itself at the top). */
 export const fileName = (path: string) => path.slice(path.lastIndexOf("/") + 1)
 
-/** The directory of a relative path: `""` at the top. */
+/** The directory of a relative path (`""` at the top), or of an absolute one (`/` at the top). */
 export const fileDirectory = (path: string) => {
   const at = path.lastIndexOf("/")
-  return at < 0 ? "" : path.slice(0, at)
+  if (at < 0) return ""
+  return at === 0 ? "/" : path.slice(0, at)
+}
+
+/**
+ * An absolute `/`-separated path, lexically clean: one slash between
+ * components, no `.`, and each `..` taking the component before it away
+ * (none above the top), as Go's `path.Clean` does.
+ */
+export function cleanAbsolutePath(path: string): string {
+  const parts: string[] = []
+  for (const part of path.split("/")) {
+    if (part === "" || part === ".") continue
+    if (part === "..") parts.pop()
+    else parts.push(part)
+  }
+  return `/${parts.join("/")}`
+}
+
+/**
+ * The path a file's tab knows a file by, from a path as a tool names it
+ * (absolute, or relative to the working directory `cwd`): a file lexically
+ * inside the working directory by its relative path, as the tree has it
+ * (so the tree and a tool card open the same tab), any other by its clean
+ * absolute path. Null for a path that names no file of its own (empty, the
+ * top, the working directory itself) or that isn't `/`-separated: a
+ * Windows path (`C:\x\y.ts`, `\\host\share`, or relative with a
+ * backslash), or a relative path without a working directory to join it to.
+ */
+export function fileTabPath(cwd: string, path: string): string | null {
+  if (path === "" || path.includes("\0")) return null
+  if (/^[A-Za-z]:/.test(path) || path.startsWith("\\") || (!path.startsWith("/") && path.includes("\\"))) return null
+  const root = cwd.startsWith("/") ? cleanAbsolutePath(cwd) : null
+  let absolute: string
+  if (path.startsWith("/")) absolute = cleanAbsolutePath(path)
+  else if (root !== null) absolute = cleanAbsolutePath(`${root}/${path}`)
+  else return null
+  if (absolute === "/" || absolute === root) return null
+  if (root !== null) {
+    const prefix = root === "/" ? "/" : `${root}/`
+    if (absolute.startsWith(prefix)) return absolute.slice(prefix.length)
+  }
+  return absolute
 }
 
 /** A child's path in a directory. */

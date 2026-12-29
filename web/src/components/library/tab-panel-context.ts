@@ -11,6 +11,11 @@ export interface TabPanelControl {
   open(ref: LibraryRef): void
   /** Opens or selects the session's attachments; null where the page has none (an agent's). */
   openAttachments: (() => void) | null
+  /**
+   * Opens or selects a file's tab, by its path as a file's tab keeps it
+   * (`fileTabPath`); null where the page has no file tabs (an agent's).
+   */
+  openFile: ((path: string) => void) | null
   /** The reference whose tab is selected while the panel shows; null otherwise. */
   current: LibraryTarget | null
   /** The attachments' tab is selected while the panel shows. */

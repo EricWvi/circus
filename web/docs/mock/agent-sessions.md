@@ -136,6 +136,10 @@ RESULT. Words in a message:
 - `circus tools`: calls of circus's own tools (usage, agent_create,
   agent_send, agent_list, team, session_send, issue_create and a failed
   attachment_read), drawn on the cards a Claude Code session has for them;
+- `file cards`: two file changes whose paths the mock's device has
+  ([Files](files.md)): one of `src/server/handler.go` (relative) and
+  `README.md` (absolute), and one that moves `notes.txt` to
+  `docs/architecture.md`; each path opens the file in a tab;
 - `usage limit`: Codex fails the turn with an error it doesn't retry whose
   `codexErrorInfo` is `usageLimitExceeded`, which the failure line says in
   the UI's words;

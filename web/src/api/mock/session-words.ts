@@ -1,5 +1,7 @@
 // More words in a message that make the mock's reply play a behavior (see
 // sessions.ts for the first ones): every native tool card and its states,
+// cards that name files of the mock's device (inside the working directory
+// and out of it),
 // a Markdown showcase, the thinking time, the SDK notices' variants, a
 // session deleted while open, and the corners of questions and approvals.
 // `sessionWord` looks at a message before the words of sessions.ts, so a
@@ -10,6 +12,7 @@ import { nanoid } from "nanoid"
 
 // Types only: sessions.ts imports this module, and hands over its payload builders in the context.
 import { makeRoomForApproval } from "./approval-limit"
+import { ETC_FILE, HOME_FILE, homeOf } from "./session-files-demo"
 import type { MockQuestionInput, MockSession, MockSessionTiming, Recorder, WordPayloads } from "./sessions"
 
 type Step = () => number | void
@@ -67,6 +70,7 @@ export function sessionWord(c: WordContext): Step[] | null {
   const text = c.text
   const has = (word: RegExp) => word.test(text)
   if (has(/\ball tools\b/i)) return allTools(c)
+  if (has(/\bfile cards\b/i)) return fileCards(c)
   if (has(/\btool running\b/i)) return toolRunning(c)
   const output = /\btool output(?: (long|done))?\b/i.exec(text)
   if (output) return toolOutput(c, (output[1]?.toLowerCase() ?? "running") as "running" | "long" | "done")
@@ -163,6 +167,31 @@ function allTools(c: WordContext): Step[] {
     ...c.content("Read", { file_path: `${dir}/docs/screenshots/banner.png` }, [{ type: "image", source: { type: "base64", media_type: "image/png", data: c.payloads.samplePng() } }]),
     ...c.stream("That's every tool: one fetch failed and the cache clean-up was denied."),
     c.finish("Every tool ran once."),
+  ]
+}
+
+/**
+ * Read, Edit and Write cards whose files the mock's device has (see
+ * `session-files-demo.ts`): three reads together (a file of the working
+ * directory, one in the home directory, one under /etc), then an edit and
+ * a write, each alone between texts.
+ */
+function fileCards(c: WordContext): Step[] {
+  const dir = c.s.cwd
+  const home = homeOf(dir)
+  const numbered = (text: string) => text.split("\n").map((line, i) => `${i + 1}\t${line}`).join("\n")
+  return [
+    c.start,
+    ...c.stream("I'll read the handler, your git config and the hosts file."),
+    ...c.call("Read", { file_path: `${dir}/src/server/handler.go` }, numbered("package server\n\nimport (\n\t\"encoding/json\"\n\t\"net/http\"\n)")),
+    ...c.call("Read", { file_path: `${home}/${HOME_FILE}` }, numbered("[user]\n\tname = Demo User\n\temail = demo@example.com")),
+    ...c.call("Read", { file_path: ETC_FILE }, numbered("127.0.0.1\tlocalhost\n127.0.0.1\tpreview.circus.test")),
+    ...c.stream("Then the README's layout section."),
+    ...c.call("Edit", { file_path: `${dir}/README.md`, old_string: "- `logs/`: build logs (long)", new_string: "- `logs/`: build logs (cut in previews)" }, `The file ${dir}/README.md has been updated successfully.`),
+    ...c.stream("And the design notes."),
+    ...c.call("Write", { file_path: `${dir}/docs/design.md`, content: "# Design notes\n\nThumbnails are made with libvips.\n" }, `The file ${dir}/docs/design.md has been updated successfully.`),
+    ...c.stream("Each card's file name opens the file in a tab."),
+    c.finish("Read three files, edited one and wrote one."),
   ]
 }
 

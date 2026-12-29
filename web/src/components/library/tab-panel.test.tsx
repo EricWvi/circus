@@ -733,6 +733,52 @@ describe("previews", () => {
     expect(tabTitles()).toEqual(["project-archive"])
   })
 
+  it("shows text unwrapped, and its tab's Wrap lines wraps it; a new tab starts unwrapped, a folder's file keeps its tab's", async () => {
+    await renderPanel()
+    const wrapButton = () => content()!.querySelector<HTMLButtonElement>("[data-preview-wrap]")
+    const code = () => content()!.querySelector<HTMLElement>("[data-code-preview]")!
+    await openRef("auth.ts")
+    expect(wrapButton()!.getAttribute("aria-pressed")).toBe("false")
+    expect(wrapButton()!.getAttribute("aria-label")).toBe("Wrap lines")
+    expect(code().dataset.wrap).toBe("false")
+    expect(code().querySelector("pre")!.className).not.toContain("whitespace-pre-wrap")
+    fireEvent.click(wrapButton()!)
+    await advance(50)
+    expect(wrapButton()!.getAttribute("aria-pressed")).toBe("true")
+    expect(code().dataset.wrap).toBe("true")
+    expect(code().querySelector("pre")!.className).toContain("whitespace-pre-wrap")
+    const kept = () => JSON.parse(localStorage.getItem(TAB_PANEL_STORAGE_KEY)!)["web-vite"].tabs
+    expect(kept()[0].wrap).toBe(true)
+    // Markdown, a tab of its own: unwrapped, and the toggle disabled while it shows rendered.
+    await openRef("notes.md")
+    expect(wrapButton()!.disabled).toBe(true)
+    fireEvent.click(within(content()!).getByRole("button", { name: "Source" }))
+    await advance(50)
+    expect(wrapButton()!.disabled).toBe(false)
+    expect(wrapButton()!.getAttribute("aria-pressed")).toBe("false")
+    // A folder's file, then Back and another: the tab's setting goes with it.
+    await openRef("project-archive")
+    fireEvent.click(within(panel()!).getByRole("button", { name: /^docs/ }))
+    await advance(50)
+    fireEvent.click(within(panel()!).getByRole("button", { name: /^guide-01\.md/ }))
+    await advance(50)
+    fireEvent.click(within(content()!).getByRole("button", { name: "Source" }))
+    await advance(50)
+    fireEvent.click(wrapButton()!)
+    await advance(50)
+    fireEvent.click(within(panel()!).getByRole("button", { name: "Back" }))
+    await advance(50)
+    fireEvent.click(within(panel()!).getByRole("button", { name: /^guide-02\.md/ }))
+    await advance(50)
+    fireEvent.click(within(content()!).getByRole("button", { name: "Source" }))
+    await advance(50)
+    expect(wrapButton()!.getAttribute("aria-pressed")).toBe("true")
+    // Back to the first tab: still wrapped.
+    fireEvent.click(within(panel()!).getByRole("tab", { name: "auth.ts" }))
+    await advance(50)
+    expect(code().dataset.wrap).toBe("true")
+  })
+
   it("offers to try again when a folder file's directory can't be listed", async () => {
     let fail = true
     await renderPanel({
@@ -803,7 +849,11 @@ describe("previews", () => {
     const reserved = rowOf().querySelector<HTMLElement>("[data-preview-view-reserved]")!
     expect(reserved.className).toContain("invisible")
     expect(reserved.getAttribute("aria-hidden")).toBe("true")
-    expect(reserved.nextElementSibling).toBe(within(rowOf()).getByRole("link", { name: "Show in Library" }).parentElement)
+    // Then Wrap lines' room, unseen too, and the actions.
+    const wrapRoom = reserved.nextElementSibling as HTMLElement
+    expect(wrapRoom.dataset.previewWrap).toBe("reserved")
+    expect(wrapRoom.className).toContain("invisible")
+    expect(wrapRoom.nextElementSibling).toBe(within(rowOf()).getByRole("link", { name: "Show in Library" }).parentElement)
     answer!()
     await advance(50)
     // Loaded: the switch in the same row, before the actions, which stay last.
@@ -812,7 +862,11 @@ describe("previews", () => {
     expect(row.querySelector("[data-preview-view-reserved]")).toBeNull()
     const view = within(row).getByRole("group", { name: "View" })
     const actions = within(row).getByRole("link", { name: "Download notes.md" }).parentElement!
-    expect(view.nextElementSibling).toBe(actions)
+    // Disabled while the Markdown shows rendered, in the room it had.
+    const wrap = view.nextElementSibling!.querySelector<HTMLButtonElement>("[data-preview-wrap]")!
+    expect(wrap.dataset.previewWrap).toBe("disabled")
+    expect(wrap.disabled).toBe(true)
+    expect(view.nextElementSibling!.nextElementSibling).toBe(actions)
     expect(row.lastElementChild).toBe(actions)
     expect(panel()!.querySelector("[data-panel-body] [role=group]")).toBeNull()
     // A folder: the same row; its counts stay a line of the body.

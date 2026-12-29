@@ -39,6 +39,7 @@ import {
   previewActionClass as actionClass,
   TextPreview,
 } from "./preview-parts"
+import { wrapControl } from "./preview-wrap"
 import { textView, usePreviewRead } from "./preview-read"
 
 const FILE = "file"
@@ -134,6 +135,12 @@ export function LibraryPreviewPane({ view, onNavigate }: { view: PanelView; onNa
               ? "reserved"
               : null
         }
+        wrap={wrapControl(name, {
+          text: textShown !== null,
+          // Its room while the item and its file load, as the Markdown switch's.
+          loading: !gone && !cleared && !folder && !item.isError && preview.data === undefined && preview.error === undefined,
+          markdownRendered: !!textShown?.markdown && sourceOf !== fileKey,
+        })}
         actions={
           <>
             {/* Save to Library comes with the attachment, so it stands left of Download, which is there from the start. */}

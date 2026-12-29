@@ -51,7 +51,11 @@ const findTrigger = (content: Element, item: string | null) =>
     ? null
     : (content
         .querySelector(`[${ITEM_ATTRIBUTE}="${CSS.escape(item)}"]`)
-        ?.querySelector(`:scope > ${CARD_TRIGGER}`) ?? null);
+        // Its own toggle: a child of the card, or of its title row when
+        // that has a file's name beside the toggle.
+        ?.querySelector(
+          `:scope > ${CARD_TRIGGER}, :scope > [data-tool-header] > ${CARD_TRIGGER}`
+        ) ?? null);
 
 /**
  * The room to leave after the content so a view whose top is at `scrollTop`
@@ -338,7 +342,12 @@ export const ConversationContent = ({
           const scroll = scrollRef.current;
           const content = contentRef.current;
           if (scroll && content) {
-            const item = trigger.parentElement?.getAttribute(ITEM_ATTRIBUTE) ?? null;
+            // The card: the toggle's parent, or its title row's.
+            const parent = trigger.parentElement;
+            const card = parent?.hasAttribute("data-tool-header")
+              ? parent.parentElement
+              : parent;
+            const item = card?.getAttribute(ITEM_ATTRIBUTE) ?? null;
             hold.holdPlace(trigger, topIn(scroll, trigger), {
               following: state.isAtBottom && !opening,
               findAgain: () => findTrigger(content, item),

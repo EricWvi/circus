@@ -2,7 +2,7 @@
 // terminals and its files.
 
 import { MAX_LISTED, setMockFilesOffline } from "@/api/mock/session-files"
-import { DEEP_PATH, LONG_DIRECTORY, LONG_FILE_NAME } from "@/api/mock/session-files-demo"
+import { DEEP_PATH, ETC_FILE, LONG_DIRECTORY, LONG_FILE_NAME } from "@/api/mock/session-files-demo"
 import { LONG_TERMINAL_TITLE } from "@/api/mock/terminals-demo"
 import { isMacPlatform } from "@/lib/terminal-keys"
 
@@ -45,6 +45,12 @@ async function openTabs(p: Play, names: string[]) {
       await p.until("the sheet to close", () => !p.has("dialog", p.t("tabPanel.label")))
     }
   }
+}
+
+/** Waits for the sidebar beside the rail to be in `state` (a wide window; a phone has none beside the page). */
+async function sidebarState(p: Play, state: "collapsed" | "expanded") {
+  if (window.innerWidth < 768) return
+  await p.until(`the sidebar ${state}`, () => document.querySelector("[data-slot=sidebar]")?.getAttribute("data-state") === state)
 }
 
 /** Opens a new tab from the panel's "+" and turns it into the attachments. */
@@ -95,6 +101,19 @@ async function filesTab(p: Play) {
   await p.find("treeitem", "src")
 }
 
+/**
+ * Sends "file cards" (Read, Edit and Write cards whose files the mock's
+ * device has) and opens `path` from its name in a card, pressing it as a
+ * user would; a path among the three reads first opens their group.
+ */
+async function openFromCard(p: Play, path: string, title: string) {
+  await p.send("file cards")
+  const name = p.t("session.tool.openFile", { name: path })
+  if (!p.has("button", name)) await p.click("button", p.t("session.tool.group", { count: 3 }))
+  await p.click("button", name)
+  await p.find("tab", title)
+}
+
 /** Expands each directory on the way to `path` (and `path` itself when it is one), in the tree. */
 async function expand(p: Play, path: string) {
   const parts = path.split("/")
@@ -139,6 +158,11 @@ export const tabsEntries: Entry[] = [
       "tabPanel.restore",
       "tabPanel.open",
       "tabPanel.terminal",
+      "tabPanel.menu.pin",
+      "tabPanel.menu.close",
+      "tabPanel.menu.closeOthers",
+      "tabPanel.menu.closeRight",
+      "tabPanel.menu.closeAll",
     ],
     subStates: [
       {
@@ -164,6 +188,36 @@ export const tabsEntries: Entry[] = [
           await p.click("button", p.t("tabPanel.newTab"))
           await p.click("tab", "notes.md")
           await p.find("group", p.t("library.panel.view"))
+        },
+      },
+      {
+        id: "menu",
+        title: { en: "A tab's menu open", zh: "打开标签页的菜单" },
+        play: async (p) => {
+          await openTabs(p, ["notes.md", "auth.ts", "build.log"])
+          // On a tab that isn't the selected one: the menu doesn't select it.
+          await p.rightClick("tab", "auth.ts")
+          await p.find("menu", p.t("tabPanel.menu.label", { name: "auth.ts" }))
+        },
+      },
+      {
+        id: "sidebar",
+        title: { en: "Shown: the sidebar collapses (view it 1280 px wide)", zh: "显示时侧边栏收起（以 1280 px 宽查看）" },
+        play: async (p) => {
+          await openTabs(p, ["notes.md"])
+          await sidebarState(p, "collapsed")
+        },
+      },
+      {
+        id: "sidebarKept",
+        title: { en: "Sidebar opened beside the panel: kept for the session", zh: "在面板旁打开侧边栏：这个会话保留它" },
+        play: async (p) => {
+          await openTabs(p, ["notes.md"])
+          await sidebarState(p, "collapsed")
+          await p.step("press Ctrl+B", async () => {
+            window.dispatchEvent(new KeyboardEvent("keydown", { key: "b", code: "KeyB", ctrlKey: true, bubbles: true, cancelable: true }))
+          })
+          await sidebarState(p, "expanded")
         },
       },
       {
@@ -220,6 +274,8 @@ export const tabsEntries: Entry[] = [
       "terminal.offline",
       "terminal.reconnecting",
       "terminal.closeBusy.title",
+      "terminal.closeBusyMany.title_other",
+      "terminal.closeBusyMany.unknownTitle_other",
       "terminal.closeBusy.description",
       "terminal.closeBusy.confirm",
       "terminal.search.label",
@@ -338,6 +394,31 @@ export const tabsEntries: Entry[] = [
         },
       },
       {
+        id: "busySeveral",
+        title: { en: "Close several while a program runs", zh: "程序运行时关闭多个" },
+        presets: ["terminalbusy"],
+        play: async (p) => {
+          await showTerminal(p)
+          await p.click("button", p.t("tabPanel.newTab"))
+          await p.rightClick("tab", "zsh")
+          await p.click("menuitem", p.t("tabPanel.menu.closeAll"))
+          await p.find("dialog", p.t("terminal.closeBusyMany.title", { count: 1 }))
+        },
+      },
+      {
+        id: "unknownSeveral",
+        title: { en: "Close several on an offline device", zh: "设备离线时关闭多个" },
+        presets: ["terminal"],
+        route: "/p/toolbox/s/dotfiles-go",
+        play: async (p) => {
+          await showTerminal(p)
+          await p.click("button", p.t("tabPanel.newTab"))
+          await p.rightClick("tab", "zsh")
+          await p.click("menuitem", p.t("tabPanel.menu.closeAll"))
+          await p.find("dialog", p.t("terminal.closeBusyMany.unknownTitle", { count: 1 }))
+        },
+      },
+      {
         id: "search",
         title: { en: "Search open", zh: "打开查找" },
         presets: ["terminal"],
@@ -371,6 +452,9 @@ export const tabsEntries: Entry[] = [
       "tabPanel.blocked.offline",
       "files.tree",
       "files.refresh",
+      "files.collapseAll",
+      "library.panel.wrap",
+      "session.tool.openFile",
       "files.empty",
       "files.truncated_other",
       "files.symlink",
@@ -432,6 +516,15 @@ export const tabsEntries: Entry[] = [
         play: (p) => openFile(p, "src/server/handler.go"),
       },
       {
+        id: "wrapped",
+        title: { en: "File: long lines wrapped", zh: "文件：长行自动换行" },
+        play: async (p) => {
+          await openFile(p, "logs/thumbnails.log")
+          await p.click("button", p.t("library.panel.wrap"))
+          await p.until("the lines to wrap", () => document.querySelector("[data-code-preview]")?.getAttribute("data-wrap") === "true")
+        },
+      },
+      {
         id: "cut",
         title: { en: "File: text cut at 1 MB", zh: "文件：截断到 1 MB 的文本" },
         play: async (p) => {
@@ -490,6 +583,19 @@ export const tabsEntries: Entry[] = [
           await p.step("take the device's files offline", async () => setMockFilesOffline(true))
           await p.click("button", p.t("files.refresh"))
           await p.findText(p.t("files.state.offline"))
+        },
+      },
+      {
+        id: "fromCard",
+        title: { en: "File: opened from a tool card", zh: "文件：从工具卡片打开" },
+        play: (p) => openFromCard(p, "README.md", "README.md"),
+      },
+      {
+        id: "outside",
+        title: { en: "File: outside the working directory", zh: "文件：工作目录之外" },
+        play: async (p) => {
+          await openFromCard(p, ETC_FILE, "hosts")
+          await p.findText("/etc")
         },
       },
       {

@@ -12,20 +12,49 @@ import type { CodexItem, ToolCallEvent } from "@/lib/types"
 const str = (v: unknown): string => (typeof v === "string" ? v : "")
 
 /**
+ * The file a Read, Edit, Write or NotebookEdit call names, as its input has
+ * it; empty for any other tool, and for one without it.
+ */
+export function fileToolPath(event: Pick<ToolCallEvent, "tool" | "input">): string {
+  switch (event.tool) {
+    case "Read":
+    case "Edit":
+    case "Write":
+      return str(event.input.file_path)
+    case "NotebookEdit":
+      return str(event.input.notebook_path)
+    default:
+      return ""
+  }
+}
+
+/**
+ * A group's row for one call: its text, the full text for its tooltip, and
+ * the file it names (`name` as the text has it, `path` as the call does),
+ * which the row offers to open.
+ */
+export interface SingleCallLabel {
+  text: string
+  full: string
+  file?: { name: string; path: string }
+}
+
+/**
  * The row's text for a group of one call, with the full text for its
  * tooltip: a Bash call's description (else its command's first line); for
  * Read, Edit and Write the verb and the file's name; a notebook's name; for
  * other tools, and when those have nothing to say, what the call's card
  * header shows.
  */
-export function singleCallLabel(item: ToolGroupItem, t: TFunction): { text: string; full: string } | null {
+export function singleCallLabel(item: ToolGroupItem, t: TFunction): SingleCallLabel | null {
   if (item.kind === "codex_item") {
     // A call of circus's own tools is labelled as a Claude Code session's.
     const circus = circusToolCall(item)
     if (circus) return singleCallLabel(circus, t)
     const text = codexItemTitle(item.item, t)
     const full = item.item.type === "commandExecution" && item.item.command ? item.item.command : text
-    return { text, full }
+    const change = item.item.type === "fileChange" && item.item.changes.length === 1 ? item.item.changes[0] : undefined
+    return change ? { text, full, file: { name: change.path, path: change.path } } : { text, full }
   }
   if (item.kind !== "tool_call") return null
   const { tool, input } = item
@@ -40,13 +69,13 @@ export function singleCallLabel(item: ToolGroupItem, t: TFunction): { text: stri
   if (tool === "Read" || tool === "Edit" || tool === "Write") {
     const path = str(input.file_path)
     const name = path.split(/[\\/]/).filter(Boolean).at(-1)
-    if (name) return { text: t(verb[tool], { file: name }), full: path }
+    if (name) return { text: t(verb[tool], { file: name }), full: path, file: { name, path } }
     return { text: tool, full: tool }
   }
   if (tool === "NotebookEdit") {
     const path = str(input.notebook_path)
     const name = path.split(/[\\/]/).filter(Boolean).at(-1)
-    return name ? { text: `${tool}  ${name}`, full: path } : { text: tool, full: tool }
+    return name ? { text: `${tool}  ${name}`, full: path, file: { name, path } } : { text: tool, full: tool }
   }
   const target = toolCallSummary(item)
   const text = target ? `${tool}  ${target}` : tool

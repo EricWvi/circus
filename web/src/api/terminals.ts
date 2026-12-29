@@ -101,6 +101,12 @@ export interface TerminalChannel {
   close(): void
 }
 
+/** What `checkTerminalBusy` answered. */
+export interface TerminalBusyCheck {
+  busy: string[]
+  unknown: string[]
+}
+
 export interface TerminalService {
   /**
    * Starts a terminal in a main session; resolves once the device started
@@ -108,6 +114,14 @@ export interface TerminalService {
    * `clientRequestId` returns the terminal the first request created.
    */
   createTerminal(req: { sessionId: string; cols: number; rows: number; clientRequestId: string }): Promise<TerminalInfo>
+  /**
+   * Which of a main session's terminals run a program in the foreground
+   * (`busy`: a close without `force` would be refused) and which couldn't
+   * be checked (`unknown`: the device is offline or went away meanwhile),
+   * without closing any; each in the order asked, ids gone or of another
+   * session left out. A snapshot: a close afterwards checks again.
+   */
+  checkTerminalBusy(req: { sessionId: string; terminalIds: readonly string[] }): Promise<TerminalBusyCheck>
   /**
    * Ends a terminal and removes it; closing one that is gone succeeds.
    * Without `force`, a terminal running a program in the foreground is

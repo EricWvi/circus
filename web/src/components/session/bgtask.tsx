@@ -22,6 +22,7 @@ import { useBgTasks } from "./bgtask-context"
 import { taskStateText, useOpenTaskPreview } from "./bgtask-state"
 import { useHeldFocus } from "./held-focus"
 import { NoteDisclosure } from "./note-disclosure"
+import { OWN_TRIGGER } from "./tool-anchors"
 
 /**
  * A dot: the task runs. It doesn't move. Drawn in the system's text color
@@ -101,7 +102,7 @@ export function StopTaskButton({ task, className }: { task: BgTask; className?: 
         if (active !== null && active !== document.body && active !== at) return
         if (!at.isConnected) return
         const target =
-          at.querySelector<HTMLElement>(':scope > [data-slot="collapsible-trigger"]') ??
+          at.querySelector<HTMLElement>(OWN_TRIGGER) ??
           at.querySelector<HTMLElement>(`[data-bgtask-item="${CSS.escape(taskId)}"]`) ??
           at.querySelector<HTMLElement>("[data-code-preview-body]")
         target?.focus({ preventScroll: true })

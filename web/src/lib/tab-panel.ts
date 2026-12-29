@@ -56,12 +56,15 @@ export const MAX_FILE_PATH_BYTES = 4096
 
 export const EMPTY_TREE: FilesTreeState = { expanded: [], scrollTop: 0 }
 
-/** A tab this browser keeps. */
+/**
+ * A tab this browser keeps. `wrap` (a tab that previews files): its text
+ * previews wrap long lines; unset, they scroll sideways, as a new tab's do.
+ */
 export type StoredTab =
   /** A reference opened from a message or the composer; `origin` is what was pressed (and the title), `view` what it shows now. */
-  | { id: string; kind: "preview"; origin: LibraryRef; view: PanelView }
+  | { id: string; kind: "preview"; origin: LibraryRef; view: PanelView; wrap?: boolean }
   /** The session's attachments, or a file opened from them. One at most. */
-  | { id: string; kind: "attachments"; place: PanelPlace }
+  | { id: string; kind: "attachments"; place: PanelPlace; wrap?: boolean }
   /**
    * A tab that offers what to open in it. `terminalRequest`: its
    * "Terminal" card was chosen, and this is the CreateTerminal request
@@ -72,11 +75,13 @@ export type StoredTab =
   /** The session's working directory on its device, as a tree. One at most. */
   | { id: string; kind: "files"; tree: FilesTreeState }
   /**
-   * A file of the session's working directory, read only, by its relative
-   * path. `sizeBytes`: its size as the tree listed it, shown until the file
-   * is read.
+   * A file on the session's device, read only: one of the working
+   * directory by its relative path (as the tree has it), any other by its
+   * absolute path (see `fileTabPath` in `api/session-files.ts`).
+   * `sizeBytes`: its size as the tree listed it, shown until the file is
+   * read.
    */
-  | { id: string; kind: "file"; path: string; sizeBytes?: number }
+  | { id: string; kind: "file"; path: string; sizeBytes?: number; wrap?: boolean }
 
 /** Any tab of the row: kept here, or supplied from elsewhere. */
 export interface RowTab {
@@ -93,6 +98,11 @@ export interface TabPanelState {
   order: string[]
   /** The selected tab's id. */
   selected: string | null
+  /**
+   * Showing the panel doesn't collapse the sidebar on this session's page:
+   * the user opened the sidebar while the panel had collapsed it.
+   */
+  keepSidebar?: boolean
 }
 
 export const EMPTY_PANEL: TabPanelState = { shown: false, maximized: false, tabs: [], order: [], selected: null }
@@ -177,8 +187,8 @@ export function openFiles(state: TabPanelState): TabPanelState {
 }
 
 /**
- * Shows a file of the session's working directory: selects its tab, or
- * opens one at the end. `sizeBytes`: its size as listed.
+ * Shows a file on the session's device (`path` as a file's tab keeps it):
+ * selects its tab, or opens one at the end. `sizeBytes`: its size as listed.
  */
 export function openSessionFile(state: TabPanelState, path: string, sizeBytes?: number): TabPanelState {
   // Only a path this browser keeps (any the server accepts), so the tab is there after a reload too.
@@ -201,6 +211,21 @@ export function setTree(state: TabPanelState, id: string, tree: FilesTreeState):
   return {
     ...state,
     tabs: state.tabs.map((tab) => (tab.id === id && tab.kind === "files" ? { ...tab, tree: boundTree(tree) } : tab)),
+  }
+}
+
+/** Whether a tab's text previews wrap long lines. */
+export const wrapOf = (tab: { wrap?: boolean }) => tab.wrap === true
+
+/** Makes a tab's text previews wrap long lines, or scroll sideways (kept only when they wrap). */
+export function setWrap(state: TabPanelState, id: string, wrap: boolean): TabPanelState {
+  return {
+    ...state,
+    tabs: state.tabs.map((tab) => {
+      if (tab.id !== id || (tab.kind !== "preview" && tab.kind !== "attachments" && tab.kind !== "file")) return tab
+      const { wrap: _was, ...rest } = tab
+      return wrap ? { ...rest, wrap: true } : rest
+    }),
   }
 }
 
@@ -300,6 +325,34 @@ export function closeTab(state: TabPanelState, row: readonly RowTab[], id: strin
 }
 
 /**
+ * Closes several tabs of `row` at once (a tab's menu: the others, those to
+ * its right, all). After it, `select` is selected when it is still there;
+ * otherwise the selected tab stays selected, or when it closed, `fallback`
+ * is, else the tab closing it alone would send the selection to (the next
+ * one left, else the one before). Closing every tab hides the panel.
+ */
+export function closeTabs(
+  state: TabPanelState,
+  row: readonly RowTab[],
+  ids: readonly string[],
+  { select: chosenId, fallback }: { select?: string; fallback?: string } = {},
+): TabPanelState {
+  const closing = new Set(ids)
+  const rest = row.filter((tab) => !closing.has(tab.id))
+  let next = state
+  for (const id of closing) next = withoutTab(next, id)
+  if (rest.length === 0) return { ...next, shown: false, selected: null }
+  const left = (id: string | undefined) => id !== undefined && rest.some((tab) => tab.id === id)
+  const before = selectedOf(state, row) ?? undefined
+  const chosen = [chosenId, before, fallback].find(left)
+  if (chosen !== undefined) return { ...next, selected: chosen }
+  const at = row.findIndex((tab) => tab.id === before)
+  const after = row.slice(at + 1).find((tab) => !closing.has(tab.id))
+  const earlier = row.slice(0, Math.max(0, at)).findLast((tab) => !closing.has(tab.id))
+  return { ...next, selected: (after ?? earlier ?? rest[0])!.id }
+}
+
+/**
  * Forgets supplied tabs whose source no longer has them (a terminal that
  * ended): each leaves the order as a closed tab does, so the selection
  * moves to the next tab, and the panel hides with the last. `row` is the
@@ -369,18 +422,26 @@ function parseView(value: unknown, depth = 0): PanelView | null {
   }
 }
 
-/** A relative path as the server takes it: without empty, `.` or `..` components or NUL. */
-const wellFormedPath = (value: string) =>
-  value === "" || (!value.startsWith("/") && !value.includes("\0") && value.split("/").every((c) => c !== "" && c !== "." && c !== ".."))
+/** Components as the server takes them: none empty, `.` or `..`, and no NUL. */
+const cleanComponents = (value: string) => !value.includes("\0") && value.split("/").every((c) => c !== "" && c !== "." && c !== "..")
+
+/** A relative path as the server takes it (`""` the top). */
+const wellFormedPath = (value: string) => value === "" || (!value.startsWith("/") && cleanComponents(value))
 
 /** A path as a Files tab keeps it (an expanded directory, the row with focus): well formed, not too long. */
 function isTreePath(value: unknown): value is string {
   return typeof value === "string" && value.length <= MAX_TREE_PATH && wellFormedPath(value)
 }
 
-/** A file's path as its tab keeps it: well formed, not the top, and no longer than the server takes. */
-function isFilePath(value: unknown): value is string {
-  return typeof value === "string" && value !== "" && new TextEncoder().encode(value).length <= MAX_FILE_PATH_BYTES && wellFormedPath(value)
+/**
+ * A file's path as its tab keeps it: relative and well formed but not the
+ * top, or absolute and lexically clean but not `/`; no longer than the
+ * server takes.
+ */
+export function isFilePath(value: unknown): value is string {
+  if (typeof value !== "string" || value === "" || value === "/") return false
+  if (new TextEncoder().encode(value).length > MAX_FILE_PATH_BYTES) return false
+  return value.startsWith("/") ? cleanComponents(value.slice(1)) : wellFormedPath(value)
 }
 
 function parseTree(value: unknown): FilesTreeState {
@@ -398,16 +459,17 @@ const parsePlace = (value: unknown, depth = 0): PanelPlace | null =>
 function parseTab(value: unknown): StoredTab | null {
   if (!isObject(value) || typeof value.id !== "string" || value.id === "") return null
   const { id } = value
+  const wrapped = value.wrap === true ? { wrap: true } : {}
   switch (value.kind) {
     case "preview": {
       const origin = parseTarget(value.origin)
       const name = isObject(value.origin) ? value.origin.name : undefined
       const view = parseView(value.view)
-      return origin && typeof name === "string" && view ? { id, kind: "preview", origin: { ...origin, name }, view } : null
+      return origin && typeof name === "string" && view ? { id, kind: "preview", origin: { ...origin, name }, view, ...wrapped } : null
     }
     case "attachments": {
       const place = parsePlace(value.place)
-      return place === null ? null : { id, kind: "attachments", place }
+      return place === null ? null : { id, kind: "attachments", place, ...wrapped }
     }
     case "new":
       return typeof value.terminalRequest === "string" && TERMINAL_REQUEST.test(value.terminalRequest)
@@ -419,8 +481,8 @@ function parseTab(value: unknown): StoredTab | null {
       if (!isFilePath(value.path)) return null
       const size = value.sizeBytes
       return typeof size === "number" && Number.isSafeInteger(size) && size >= 0
-        ? { id, kind: "file", path: value.path, sizeBytes: size }
-        : { id, kind: "file", path: value.path }
+        ? { id, kind: "file", path: value.path, sizeBytes: size, ...wrapped }
+        : { id, kind: "file", path: value.path, ...wrapped }
     }
     default:
       return null
@@ -437,6 +499,7 @@ function parsePanel(value: unknown): StoredPanel | null {
     tabs,
     order: value.order.filter((id): id is string => typeof id === "string"),
     selected: typeof value.selected === "string" ? value.selected : null,
+    ...(value.keepSidebar === true ? { keepSidebar: true } : {}),
     at: typeof value.at === "number" ? value.at : 0,
   }
 }
@@ -459,7 +522,8 @@ function writeStore(store: Store) {
 }
 
 /** Whether a panel is as a session's page finds it with nothing kept. */
-const isEmpty = (state: TabPanelState) => !state.shown && !state.maximized && state.tabs.length === 0 && state.order.length === 0
+const isEmpty = (state: TabPanelState) =>
+  !state.shown && !state.maximized && state.tabs.length === 0 && state.order.length === 0 && !state.keepSidebar
 
 /** A session's panel as this browser keeps it (`EMPTY_PANEL` when it keeps none). */
 export function loadPanel(sessionId: string): TabPanelState {
@@ -477,8 +541,8 @@ export function loadPanel(sessionId: string): TabPanelState {
 export function savePanel(sessionId: string, state: TabPanelState, now = Date.now()) {
   const store = readStore()
   delete store[sessionId]
-  const { shown, maximized, tabs, order, selected } = state
-  if (!isEmpty(state)) store[sessionId] = { shown, maximized, tabs, order, selected, at: now }
+  const { shown, maximized, tabs, order, selected, keepSidebar } = state
+  if (!isEmpty(state)) store[sessionId] = { shown, maximized, tabs, order, selected, ...(keepSidebar ? { keepSidebar } : {}), at: now }
   const ids = Object.keys(store)
   if (ids.length > MAX_STORED_PANELS) {
     const byAge = ids.sort((a, b) => (Number(store[a]?.at) || 0) - (Number(store[b]?.at) || 0))

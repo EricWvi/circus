@@ -1,0 +1,77 @@
+// What the session pages' tab panels tell the sidebar beside them: whether
+// a session's panel is shown, and whether its session keeps the sidebar
+// when it is (`keepSidebar`). The shell reads it to collapse the sidebar
+// while a session's panel shows (see docs/design/tab-panel.md, "The
+// sidebar"); a session's panel publishes it as it changes, and before its
+// page has rendered it is read from what this browser keeps, so the first
+// frame is already right.
+
+import { useSyncExternalStore } from "react"
+
+import { loadPanel } from "@/lib/tab-panel"
+
+export interface PanelSidebar {
+  /** The session's panel is shown. */
+  shown: boolean
+  /** Showing it leaves the sidebar alone. */
+  keepSidebar: boolean
+}
+
+const NONE: PanelSidebar = { shown: false, keepSidebar: false }
+const known = new Map<string, PanelSidebar>()
+const listeners = new Set<() => void>()
+/** How each mounted panel takes the flag the shell sets. */
+const keepers = new Map<string, () => void>()
+
+const notify = () => listeners.forEach((listener) => listener())
+
+function read(sessionId: string): PanelSidebar {
+  let entry = known.get(sessionId)
+  if (!entry) {
+    const kept = loadPanel(sessionId)
+    entry = { shown: kept.shown && (kept.tabs.length > 0 || kept.order.length > 0), keepSidebar: kept.keepSidebar === true }
+    known.set(sessionId, entry)
+  }
+  return entry
+}
+
+/** A session's panel as it is now (called by the panel as it changes). */
+export function publishPanelSidebar(sessionId: string, next: PanelSidebar) {
+  const entry = known.get(sessionId)
+  if (entry && entry.shown === next.shown && entry.keepSidebar === next.keepSidebar) return
+  known.set(sessionId, { ...next })
+  notify()
+}
+
+/** Sets a session's flag: its panel no longer collapses the sidebar. */
+export function keepSidebarFor(sessionId: string) {
+  const entry = read(sessionId)
+  if (entry.keepSidebar) return
+  known.set(sessionId, { ...entry, keepSidebar: true })
+  keepers.get(sessionId)?.()
+  notify()
+}
+
+/** Registers how a mounted panel keeps the flag with its state; returns the function that removes it. */
+export function setSidebarKeeper(sessionId: string, keep: () => void): () => void {
+  keepers.set(sessionId, keep)
+  return () => {
+    if (keepers.get(sessionId) === keep) keepers.delete(sessionId)
+  }
+}
+
+const subscribe = (listener: () => void) => {
+  listeners.add(listener)
+  return () => listeners.delete(listener)
+}
+
+/** A session's panel as the sidebar needs it; nothing for a page that isn't a session's. */
+export function usePanelSidebar(sessionId: string | undefined): PanelSidebar {
+  return useSyncExternalStore(subscribe, () => (sessionId === undefined ? NONE : read(sessionId)))
+}
+
+/** Forgets what was read (the tests, and the mock rebuilding its data). */
+export function resetPanelSidebar() {
+  known.clear()
+  notify()
+}

@@ -137,6 +137,7 @@ function harness({
   const service: TerminalService = {
     createTerminal: vi.fn(),
     closeTerminal: vi.fn(async () => {}),
+    checkTerminalBusy: vi.fn(async () => ({ busy: [], unknown: [] })),
     openChannel: (handlers) => {
       const channel = new FakeChannel(handlers)
       channels.push(channel)

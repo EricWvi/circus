@@ -1,20 +1,23 @@
 // The mock's SessionFileService and file previews: a session's working
 // directory is the demo directory of `session-files-demo.ts`, under the
-// session's own path. It refuses as the server does, with its reasons and
-// in its order: a malformed path, a session not the user's, an agent's, an
-// archived one, one whose device is offline, one whose folder isn't ready,
-// a path not there, outside the working directory, not a directory, or not
-// readable by the device's user, and the ninth device read in flight. A
-// link inside the working directory is listed as what it points to; one
-// that points outside, or nowhere, is "other". A listing holds at most
-// `MAX_LISTED` entries; a preview of anything but a regular file is 415.
+// session's own path, with a few files of the device outside it. It
+// refuses as the server does, with its reasons and in its order: a
+// malformed path, a session not the user's, an agent's, an archived one,
+// one whose device is offline, one whose folder isn't ready, a path not
+// there, a listing that leads outside the working directory, not a
+// directory, or not readable by the device's user, and the ninth device
+// read in flight. A listing stays inside the working directory: a link
+// inside is listed as what it points to, one that points outside or
+// nowhere is "other". A preview takes an absolute path too, and follows
+// links wherever they lead. A listing holds at most `MAX_LISTED` entries;
+// a preview of anything but a regular file is 415.
 
 import { ApiError } from "../errors"
 import { httpError, readSessionFilePreviewResponse } from "../library-http"
 import { FILE_SIZE_HEADER, MAX_LISTED_ENTRIES, MAX_PATH_BYTES, SESSION_FILE_REASONS as R } from "../session-files"
 import type { LibraryPreview, SessionFileEntry, SessionFilesService } from "../types"
 import { previewResponse } from "./library-content"
-import { demoTree, type DemoNode } from "./session-files-demo"
+import { demoTree, outsideNode, type DemoNode } from "./session-files-demo"
 import type { MockSession } from "./sessions"
 import type { MockState } from "./state"
 
@@ -54,9 +57,14 @@ const sleep = (ms: number, signal?: AbortSignal) =>
 
 const encoder = new TextEncoder()
 
-/** A path as the contract has it: relative, `/`-separated, no empty, `.` or `..` component, no NUL. */
-const wellFormed = (path: string) =>
-  path === "" || (!path.startsWith("/") && !path.includes("\0") && path.split("/").every((c) => c !== "" && c !== "." && c !== ".."))
+/** Components as the contract has them: no empty, `.` or `..` one, no NUL. */
+const cleanComponents = (path: string) => !path.includes("\0") && path.split("/").every((c) => c !== "" && c !== "." && c !== "..")
+
+/** A path as a listing takes it: relative, `/`-separated (`""` the top). */
+const wellFormed = (path: string) => path === "" || (!path.startsWith("/") && cleanComponents(path))
+
+/** A path as a preview takes it: a listing's, or absolute and lexically clean. */
+const wellFormedPreview = (path: string) => wellFormed(path) || path === "/" || (path.startsWith("/") && cleanComponents(path.slice(1)))
 
 function refusal(code: ConstructorParameters<typeof ApiError>[0], message: string, reason?: string): ApiError {
   return new ApiError(code, message, undefined, reason ? { reason } : undefined)
@@ -83,6 +91,49 @@ function resolve(path: string, depth = 0): Resolved {
     return resolve(node.target, depth + 1)
   }
   return { node, path }
+}
+
+type Node = Exclude<DemoNode, { kind: "link" }>
+
+const notFound = (path: string) => refusal("not_found", `stat ${path}: no such file or directory`, R.pathNotFound)
+
+/** What a preview opens outside the working directory `cwd`, by its absolute path. */
+function outside(cwd: string, path: string): Node {
+  const node = outsideNode(cwd, path)
+  if (!node) throw notFound(path)
+  return node
+}
+
+/**
+ * What a preview of `path` (relative, inside the working directory `cwd`)
+ * opens: links are followed wherever they lead, out of it too.
+ */
+function previewed(cwd: string, path: string, depth = 0): Node {
+  if (depth > 8) throw refusal("invalid_argument", "too many levels of symbolic links", R.invalidPath)
+  let node: DemoNode = demoTree()
+  const parts = path === "" ? [] : path.split("/")
+  for (const [i, part] of parts.entries()) {
+    if (node.kind === "link") {
+      const rest = parts.slice(i).join("/")
+      return node.outside ? outside(cwd, `${node.target}/${rest}`) : previewed(cwd, `${node.target}/${rest}`, depth + 1)
+    }
+    // A file in the middle of the path: not found, as the server answers a preview.
+    if (node.kind !== "directory") throw notFound(path)
+    if (node.unreadable) throw refusal("permission_denied", `open ${parts.slice(0, i).join("/")}: permission denied`, R.permissionDenied)
+    const next: DemoNode | undefined = node.children[part]
+    if (!next) throw notFound(path)
+    node = next
+  }
+  if (node.kind === "link") return node.outside ? outside(cwd, node.target) : previewed(cwd, node.target, depth + 1)
+  return node
+}
+
+/** What a preview of `path` (relative to the working directory `cwd`, or absolute) opens. */
+function previewNode(cwd: string, path: string): Node {
+  if (!path.startsWith("/")) return previewed(cwd, path)
+  if (path === cwd) return previewed(cwd, "")
+  if (path.startsWith(`${cwd}/`)) return previewed(cwd, path.slice(cwd.length + 1))
+  return outside(cwd, path)
 }
 
 /** An entry as a listing has it: a link by what it points to, inside; else "other". */
@@ -115,8 +166,8 @@ export function createMockSessionFiles({ state, ownSession, latency }: MockSessi
   const folderReady = (s: MockSession) => !s.workspace || s.workspace.state === "ready" || s.workspace.state === "unspecified"
 
   /** The session, as far as it may be read: throws its refusal otherwise, checked in the server's order. */
-  function readable(sessionId: string, path: string): MockSession {
-    if (!wellFormed(path) || encoder.encode(path).length > MAX_PATH_BYTES) {
+  function readable(sessionId: string, path: string, preview = false): MockSession {
+    if (!(preview ? wellFormedPreview : wellFormed)(path) || encoder.encode(path).length > MAX_PATH_BYTES) {
       throw refusal("invalid_argument", `malformed path ${JSON.stringify(path.slice(0, 80))}`, R.invalidPath)
     }
     let session: MockSession
@@ -172,13 +223,14 @@ export function createMockSessionFiles({ state, ownSession, latency }: MockSessi
       try {
         await sleep(latency(), signal)
         if (signal?.aborted) throw new ApiError("canceled", "The preview was canceled.")
-        readable(sessionId, path)
-        const { node } = resolve(path)
+        const session = readable(sessionId, path, true)
+        const node = previewNode(session.cwd, path)
         // Not a regular file (the working directory and every directory too):
         // 415 without the file's size, as the server answers it.
         if (node.kind !== "file") return readSessionFilePreviewResponse(new Response("not a regular file", { status: 415 }))
         // Listed, then deleted before it was read.
-        if (node.gone) throw refusal("not_found", `open ${path}: no such file or directory`, R.pathNotFound)
+        if (node.gone) throw notFound(path)
+        if (node.unreadable) throw refusal("permission_denied", `open ${path}: permission denied`, R.permissionDenied)
         bytes = node.content()
       } catch (error) {
         if (!(error instanceof ApiError) || error.code === "canceled") throw error

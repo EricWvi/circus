@@ -4,13 +4,14 @@
 
 属于 [Web UI 的 API mock](../mock.zh.md)。
 
-mock 在和服务器相同的客户端接口后面提供会话的工作目录（`ListSessionFiles` 和文件预览），实现在 `src/api/mock/session-files.ts`；内容是一个虚构的项目，每个主会话都在自己的目录下拥有它（`src/api/mock/session-files-demo.ts`）。Web 界面怎样使用它，见[文件](../design/files.zh.md)。和 mock 的其他部分一样，服务器构建里没有它。
+mock 在和服务器相同的客户端接口后面提供会话的工作目录（`ListSessionFiles` 和文件预览），实现在 `src/api/mock/session-files.ts`；内容是一个虚构的项目，每个主会话都在自己的目录下拥有它（`src/api/mock/session-files-demo.ts`），以及设备上工作目录之外的几个文件。Web 界面怎样使用它，见[文件](../design/files.zh.md)。和 mock 的其他部分一样，服务器构建里没有它。
 
 ## 它像服务器一样做的事
 
 - 列表里目录在前，然后按名字的字节顺序排，包括隐藏的条目，和服务器一样最多 5,000 项；超过时说明列表被截断。它的 `root` 是会话的目录。
-- 指向工作目录之内的链接按它指向的东西列出，并设置 `symlink`；指向工作目录之外或指向不存在之处的链接是“其他”。经过指向外面的链接会被拒绝（`FILES_OUTSIDE_ROOT`）。
-- 它按服务器的顺序拒绝：格式不对或超过 4,096 字节的路径（`FILES_INVALID_PATH`）、不属于这个用户的会话（不存在，`NOT_FOUND`）、agent 的会话（`FILES_MAIN_SESSION_ONLY`）、已归档的会话（`FILES_SESSION_ARCHIVED`）、设备离线的会话（`FILES_DEVICE_OFFLINE`）、工作目录没有准备好的会话（`FILES_FOLDER_NOT_READY`）、不存在的路径（`FILES_PATH_NOT_FOUND`）、对文件的列出请求（`FILES_NOT_DIRECTORY`），以及设备用户读不了的目录（`FILES_PERMISSION_DENIED`）。同时进行的第九次设备读取会被立即拒绝（`FILES_BUSY`，预览为 HTTP 429），和服务器拒绝一个用户的第九次读取一样。
+- 列出目录限于工作目录之内：指向工作目录之内的链接按它指向的东西列出，并设置 `symlink`；指向工作目录之外或指向不存在之处的链接是“其他”，通过指向外面的链接列出目录会被拒绝（`FILES_OUTSIDE_ROOT`）。
+- 预览接受相对路径或绝对路径（按字面是干净的；位于会话目录之内的绝对路径和它的相对路径是同一个文件），不限于工作目录之内：链接指到哪里就跟到哪里（`shared/notes.txt` 读的是 `/srv/shared/notes.txt`）。工作目录之外它只知道下面列出的文件，其余的都不存在；预览的路径中间经过一个文件时也是不存在（`README.md/x`，列出目录时则按不是目录拒绝）。
+- 它按服务器的顺序拒绝：格式不对或超过 4,096 字节的路径（`FILES_INVALID_PATH`）、不属于这个用户的会话（不存在，`NOT_FOUND`）、agent 的会话（`FILES_MAIN_SESSION_ONLY`）、已归档的会话（`FILES_SESSION_ARCHIVED`）、设备离线的会话（`FILES_DEVICE_OFFLINE`）、工作目录没有准备好的会话（`FILES_FOLDER_NOT_READY`）、不存在的路径（`FILES_PATH_NOT_FOUND`）、对文件的列出请求（`FILES_NOT_DIRECTORY`），以及设备用户读不了的目录或文件（`FILES_PERMISSION_DENIED`）。同时进行的第九次设备读取会被立即拒绝（`FILES_BUSY`，预览为 HTTP 429），和服务器拒绝一个用户的第九次读取一样。
 - 预览的类型判断和资料空间的一样（最多 1 MiB 的文本、图片、415、413），并在 `X-Circus-File-Size` 里给出文件的完整大小；目录和特殊文件返回 415，不带这个头。拒绝和 HTTP 端点的一样，原因在 `Circus-Error-Reason` 里。
 - 状态面板的慢速网络开关会推迟它的调用，和所有调用一样。
 
@@ -34,6 +35,17 @@ mock 在和服务器相同的客户端接口后面提供会话的工作目录（
 | `shared` → `/srv/shared`、`dangling-link` | 指向外面和指向不存在之处的链接：“其他” |
 | `thumbnailer.sock` | 套接字：“其他” |
 
+## 工作目录之外
+
+| 路径 | 展示什么 |
+| --- | --- |
+| `<home>/.gitconfig`（`<home>`：会话目录里的 `/home/<用户>` 或 `/Users/<用户>`，否则是 `/root`） | 主目录里的文件 |
+| `/etc/hosts` | `/etc` 下的文件 |
+| `/etc/shadow` | 设备用户读不了的文件 |
+| `/srv/shared/notes.txt` | 链接 `shared` 指向的地方 |
+| `/`、`/etc`、`/srv`、`/srv/shared`、`<home>` | 目录：415 |
+| 其他任何路径，比如 `<home>/.config/missing.toml` | 不存在 |
+
 设备离线的会话（toolbox 的 `dotfiles-go`）、已归档的会话（使用 `archived` preset 的 `archived-1`）和工作目录没有准备好的会话（`workspaces` preset 的 `folders-slow-link`）会像服务器那样被拒绝。
 
 ## 让它离线
@@ -42,4 +54,4 @@ mock 在和服务器相同的客户端接口后面提供会话的工作目录（
 
 ## 状态面板
 
-条目 `tabs.files`（在“会话：标签页面板”分类里）展示折叠的树、深层展开、读取失败的目录、被截断的目录、空目录、每种文件的标签页（Markdown、代码、截断的文本、图片、无法预览、已不存在）、“文件”卡片因每种原因不可用、标签页打开时设备离线、很长的名字，以及手机。
+条目 `tabs.files`（在“会话：标签页面板”分类里）展示折叠的树、深层展开、读取失败的目录、被截断的目录、空目录、每种文件的标签页（Markdown、代码、截断的文本、图片、无法预览、已不存在）、“文件”卡片因每种原因不可用、标签页打开时设备离线、从工具卡片打开的文件（`fromCard`）和工作目录之外的文件（`outside`）、很长的名字，以及手机。这两个都会发送 `file cards`（见[会话](sessions.zh.md)），它的 Read、Edit 和 Write 卡片提到的都是 mock 里有的文件。

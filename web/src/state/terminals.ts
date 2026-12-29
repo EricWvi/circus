@@ -996,6 +996,11 @@ export class TerminalManager {
     return this.service.closeTerminal({ terminalId, force })
   }
 
+  /** Which of a session's terminals run a program, or couldn't be checked, closing none. */
+  checkBusy(sessionId: string, terminalIds: readonly string[]) {
+    return this.service.checkTerminalBusy({ sessionId, terminalIds })
+  }
+
   /** Removes a terminal closed by this page at once. */
   forget(terminalId: string) {
     this.remove(terminalId)

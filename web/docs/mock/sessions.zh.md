@@ -23,6 +23,7 @@
 消息中包含下面这些魔法词时，会展示 Claude Code 自带工具的卡片（`src/api/mock/session-words.ts`）：
 
 - `all tools`：Web 有卡片的每种原生工具各调用一次（Glob、Grep、WebSearch、WebFetch、TodoWrite、Agent、MultiEdit、Skill、ExitPlanMode、TaskStop、Bash、Read、Edit、Write、NotebookEdit），其中一次 WebFetch 失败，还有一次 Bash 调用被权限模式拒绝；然后是 Read、Edit、Write、NotebookEdit、Grep 和一次读取图片的 Read，各自单独夹在文字之间，这样它们所在的分组会显示调用自己的标签；
+- `file cards`：Read、Edit 和 Write 卡片，提到的都是 mock 设备上有的文件（[文件](files.zh.md)）：三次读取放在一起（工作目录里的 `src/server/handler.go`、主目录里的 `.gitconfig`、`/etc/hosts`），然后是对 `README.md` 的 Edit 和对 `docs/design.md` 的 Write，各自单独夹在文字之间；每张卡片的文件名都会在标签页中打开这个文件；
 - `tool running`：一次会运行十分钟（或直到被停止）的 Bash 调用；
 - `tool output`：一次 Bash 调用（`npm run build`），一次写一行，运行期间实时发布（`tool_output`），然后继续运行十分钟（或直到被停止）；
 - `tool output long`：同上，但换成一次测试运行，写出的内容远超发布的 8 KiB，所以只显示末尾（`truncated`）；

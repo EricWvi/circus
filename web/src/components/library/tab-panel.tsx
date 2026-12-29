@@ -8,7 +8,7 @@
 // it. Maximized it takes the whole page. On a phone it is a full-screen
 // sheet. What it holds is kept per session (`lib/tab-panel.ts`).
 
-import { Maximize2Icon, Minimize2Icon, PanelRightCloseIcon, PanelRightOpenIcon, PlusIcon, XIcon } from "lucide-react"
+import { Maximize2Icon, Minimize2Icon, PanelRightCloseIcon, PanelRightOpenIcon, PinIcon, PlusIcon, XIcon } from "lucide-react"
 import {
   useCallback,
   useEffect,
@@ -25,6 +25,7 @@ import { createPortal } from "react-dom"
 import { useTranslation } from "react-i18next"
 
 import { Button } from "@/components/ui/button"
+import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger } from "@/components/ui/context-menu"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet"
 import { useIsMobile } from "@/hooks/use-mobile"
@@ -36,6 +37,7 @@ import {
   chooseFiles,
   chooseTerminal,
   closeTab,
+  closeTabs,
   DEFAULT_PANEL_SHARE,
   forgetSupplied,
   hide,
@@ -55,14 +57,18 @@ import {
   selectedOf,
   setMaximized,
   setTree,
+  setWrap,
   show,
+  wrapOf,
   type FilesTreeState,
   type PanelPlace,
   type TabPanelState,
 } from "@/lib/tab-panel"
 import { cn } from "@/lib/utils"
 
-import { kindOf, useSuppliedTabs, type PanelTab } from "./tab-kinds"
+import { kindOf, useSuppliedTabs, type PanelTab, type TabKind } from "./tab-kinds"
+import { publishPanelSidebar, setSidebarKeeper } from "./panel-sidebar"
+import { PreviewWrapContext } from "./preview-wrap"
 import { TabPanelContext, useTabPanel, type TabPanelControl } from "./tab-panel-context"
 
 /** How far an arrow key moves the edge. */
@@ -103,6 +109,9 @@ function underModalDialog(element: Element | null, own: Element | null): boolean
 /** Ctrl and the key left of 1 (by its place, whatever it types), and no other modifier. */
 const isShortcut = (event: KeyboardEvent) =>
   event.code === "Backquote" && event.ctrlKey && !event.altKey && !event.metaKey && !event.shiftKey
+
+/** What a tab's menu closes: the tab, the others, those to its right, all of them. */
+type TabMenuAction = "close" | "closeOthers" | "closeRight" | "closeAll"
 
 /** Where focus goes after a change: what the selected tab shows, its tab, or back to the page. */
 type FocusTarget = "content" | "tab" | "back" | null
@@ -158,6 +167,15 @@ export function TabPanelLayout({
   }
   const shown = state.shown && (row.length > 0 || (awaitingList && loading))
   const maximized = shown && state.maximized && !mobile
+
+  // The sidebar beside the page collapses while the panel shows, unless the
+  // session keeps it (see `panel-sidebar.ts`): told before the frame is drawn.
+  const keepSidebar = state.keepSidebar === true
+  useLayoutEffect(() => publishPanelSidebar(sessionId, { shown, keepSidebar }), [sessionId, shown, keepSidebar])
+  useEffect(
+    () => setSidebarKeeper(sessionId, () => setState((s) => (s.keepSidebar ? s : { ...s, keepSidebar: true }))),
+    [sessionId],
+  )
 
   const [share, setShare] = useState(loadShare)
   const baseId = useId()
@@ -248,10 +266,87 @@ export function TabPanelLayout({
     [state.tabs, supplied, suppliedTabs, update, row.length],
   )
 
+  // Several tabs closed together (a tab's menu), each kind's way: kinds that
+  // ask before closing ask once for all of their tabs; canceling keeps
+  // every tab asked for open but those closed at their source already.
+  const latestRow = useRef(row)
+  useEffect(() => {
+    latestRow.current = row
+  })
+  const closeSeveral = useCallback(
+    async (tabs: readonly PanelTab[], options: { select?: string; fallback?: string }) => {
+      const targets = tabs.filter((tab) => !closing.current.has(tab.id))
+      if (targets.length === 0) return
+      for (const tab of targets) closing.current.add(tab.id)
+      let closingIds: string[]
+      let proceed = true
+      try {
+        const asking = new Map<TabKind<PanelTab>, PanelTab[]>()
+        for (const tab of targets) {
+          const kind = kindOf(tab)
+          if (kind.confirmCloseMany || kind.confirmClose) asking.set(kind, [...(asking.get(kind) ?? []), tab])
+        }
+        const asked = new Set<string>()
+        const closed = new Set<string>()
+        for (const [kind, ofKind] of asking) {
+          for (const tab of ofKind) asked.add(tab.id)
+          if (!proceed) continue
+          if (kind.confirmCloseMany) {
+            const outcome = await kind.confirmCloseMany(ofKind)
+            for (const id of outcome.closed) closed.add(id)
+            proceed = outcome.proceed
+          } else {
+            for (const tab of ofKind) if (await kind.confirmClose!(tab)) closed.add(tab.id)
+          }
+        }
+        closingIds = targets.filter((tab) => (asked.has(tab.id) ? closed.has(tab.id) : proceed)).map((tab) => tab.id)
+      } finally {
+        for (const tab of targets) closing.current.delete(tab.id)
+      }
+      if (closingIds.length === 0) return
+      // Focus goes to the tab selected next; closing every tab hides the panel.
+      const left = latestRow.current.some((tab) => !closingIds.includes(tab.id))
+      // Canceled, the selection goes as closing those tabs alone would send it.
+      update((s) => closeTabs(s, rowOf(s, suppliedTabs), closingIds, proceed ? options : {}), left ? "tab" : "back")
+      for (const tab of targets) {
+        if (!closingIds.includes(tab.id)) continue
+        if (!state.tabs.some((kept) => kept.id === tab.id)) supplied.close(tab as never)
+        kindOf(tab).closed?.(tab)
+      }
+    },
+    [state.tabs, supplied, suppliedTabs, update],
+  )
+  const onMenu = useCallback(
+    (action: TabMenuAction, tab: PanelTab) => {
+      const all = latestRow.current
+      const at = all.findIndex((other) => other.id === tab.id)
+      if (at < 0) return
+      switch (action) {
+        case "close":
+          void closeOne(tab)
+          break
+        case "closeOthers":
+          void closeSeveral(
+            all.filter((other) => other.id !== tab.id),
+            { select: tab.id },
+          )
+          break
+        case "closeRight":
+          void closeSeveral(all.slice(at + 1), { fallback: tab.id })
+          break
+        case "closeAll":
+          void closeSeveral(all, {})
+          break
+      }
+    },
+    [closeOne, closeSeveral],
+  )
+
   const control = useMemo<TabPanelControl>(
     () => ({
       open: (ref: LibraryRef) => update((s) => openPreview(s, ref)),
       openAttachments: agent ? null : () => update(openAttachments),
+      openFile: agent ? null : (path: string) => update((s) => openSessionFile(s, path)),
       current: shown && selected?.kind === "preview" ? selected.origin : null,
       listing: shown && selected?.kind === "attachments",
       sessionId: agent ? null : sessionId,
@@ -356,6 +451,19 @@ export function TabPanelLayout({
     visible: shown && tab.id === selectedId,
   })
 
+  // What a tab shows, with whether its text previews wrap (a setting of the tab, kept with it).
+  const contentOf = (tab: PanelTab, Content: ReturnType<typeof kindOf>["Content"]) => (
+    <PreviewWrapContext.Provider
+      value={{
+        wrap: "wrap" in tab && wrapOf(tab),
+        // Not through `update`, which would take over where focus goes next.
+        setWrap: (wrap: boolean) => setState((s) => setWrap(s, tab.id, wrap)),
+      }}
+    >
+      <Content {...contentProps(tab)} />
+    </PreviewWrapContext.Provider>
+  )
+
   const startResize = (event: React.PointerEvent) => {
     const box = container.current
     if (!box || event.button !== 0) return
@@ -396,6 +504,7 @@ export function TabPanelLayout({
         ids={ids}
         onSelect={(id, focus) => update((s) => select(s, id), focus)}
         onClose={(tab) => void closeOne(tab)}
+        onMenu={onMenu}
         onNew={newTabs ? () => update(openNewTab) : null}
         maximized={state.maximized}
         onMaximize={mobile ? null : () => update((s) => setMaximized(s, !s.maximized), null)}
@@ -419,7 +528,7 @@ export function TabPanelLayout({
               className="h-full min-h-0 outline-none"
               data-tab-content={tab.kind}
             >
-              {kept ? isSelected && <KeptSlot node={nodeFor(tab.id)} holder={holder} /> : <Content {...contentProps(tab)} />}
+              {kept ? isSelected && <KeptSlot node={nodeFor(tab.id)} holder={holder} /> : contentOf(tab, Content)}
             </div>
           )
         })}
@@ -508,7 +617,7 @@ export function TabPanelLayout({
       )}
       {keptTabs.map((tab) => {
         const { Content } = kindOf(tab)
-        return createPortal(<Content {...contentProps(tab)} />, nodeFor(tab.id), tab.id)
+        return createPortal(contentOf(tab, Content), nodeFor(tab.id), tab.id)
       })}
     </TabPanelContext.Provider>
   )
@@ -547,7 +656,8 @@ function KeptSlot({ node, holder }: { node: HTMLDivElement; holder: React.RefObj
  * Maximize and the button that hides the panel. The tabs follow the
  * WAI-ARIA tabs pattern: the arrow keys, Home and End move between them
  * and select, Delete closes one; the selected tab's close button is next
- * in the Tab order.
+ * in the Tab order. A tab's menu (a right click, a long press, the
+ * context-menu key or Shift+F10) closes it or others, without selecting it.
  */
 function TabRow({
   row,
@@ -555,6 +665,7 @@ function TabRow({
   ids,
   onSelect,
   onClose,
+  onMenu,
   onNew,
   maximized,
   onMaximize,
@@ -566,6 +677,7 @@ function TabRow({
   ids: { tab: (id: string) => string; content: (id: string) => string }
   onSelect: (id: string, focus: FocusTarget) => void
   onClose: (tab: PanelTab) => void
+  onMenu: (action: TabMenuAction, tab: PanelTab) => void
   /** Opens a new tab; null where there are none (an agent's page). */
   onNew: (() => void) | null
   maximized: boolean
@@ -610,9 +722,57 @@ function TabRow({
     }
   }, [selectedId])
 
+  // The keyboard opens a tab's menu as a right click would, under the tab;
+  // the browser's own event for the key (where it sends one) is let go.
+  const keyMenu = useRef({ at: -Infinity, opening: false })
+  const openMenu = (element: HTMLElement) => {
+    const box = element.getBoundingClientRect()
+    keyMenu.current = { at: performance.now(), opening: true }
+    try {
+      element.dispatchEvent(
+        new MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2, clientX: box.left, clientY: box.bottom }),
+      )
+    } finally {
+      keyMenu.current.opening = false
+    }
+  }
+  const onContextMenu = (event: React.MouseEvent) => {
+    if (!keyMenu.current.opening && performance.now() - keyMenu.current.at < 1000) event.preventDefault()
+  }
+  // A menu's choice runs once the menu has gone (its focus scope with it),
+  // focus first on the tab the menu was opened on: a dialog the choice asks
+  // with gives focus back there on Cancel, and closing tabs then sends focus
+  // where closing a tab does.
+  const chosen = useRef<{ action: TabMenuAction; tab: PanelTab } | null>(null)
+  const menuAction = (action: TabMenuAction, tab: PanelTab) => {
+    chosen.current = { action, tab }
+  }
+  const onCloseAutoFocus = (event: Event, tab: PanelTab) => {
+    event.preventDefault()
+    document.getElementById(ids.tab(tab.id))?.focus({ preventScroll: true })
+    const choice = chosen.current
+    chosen.current = null
+    if (choice) onMenu(choice.action, choice.tab)
+  }
+  // A pointer's own menu (a right click, a long press) comes after it is pressed.
+  const onPointerDown = () => {
+    keyMenu.current.at = -Infinity
+  }
+  // A right click doesn't focus the tab: the browser would scroll a tab
+  // half out of sight into view, and the row would move under the menu.
+  const onMouseDown = (event: React.MouseEvent) => {
+    if (event.button === 2 || (event.button === 0 && event.ctrlKey)) event.preventDefault()
+  }
+
   const onKeyDown = (event: ReactKeyboardEvent) => {
-    const at = row.findIndex((tab) => tab.id === (event.target as HTMLElement).closest<HTMLElement>("[data-tab]")?.dataset.tab)
-    if (at < 0) return
+    const element = (event.target as HTMLElement).closest<HTMLElement>("[data-tab]")
+    const at = row.findIndex((tab) => tab.id === element?.dataset.tab)
+    if (at < 0 || !element) return
+    if (event.key === "ContextMenu" || (event.key === "F10" && event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey)) {
+      event.preventDefault()
+      openMenu(element)
+      return
+    }
     let to: number
     switch (event.key) {
       case "ArrowRight":
@@ -664,59 +824,102 @@ function TabRow({
         }
         onScroll={measureEdges}
         onKeyDown={onKeyDown}
+        onPointerDown={onPointerDown}
+        onMouseDown={onMouseDown}
         // A wheel scrolls the row sideways.
         onWheel={(e) => {
           if (e.deltaX === 0 && e.deltaY !== 0) e.currentTarget.scrollLeft += e.deltaY
         }}
       >
-        {row.map((tab) => {
+        {row.map((tab, index) => {
           const kind = kindOf(tab)
           const title = kind.title(tab, t)
           const selected = tab.id === selectedId
+          const closeLabel = t("tabPanel.close", { name: title })
           return (
-            <div
-              key={tab.id}
-              role="presentation"
-              data-tab={tab.id}
-              data-kind={tab.kind}
-              className={cn(
-                // Relative: a kind's icon may mark the whole tab (a terminal with focus).
-                // A kind whose title changes by itself (a terminal's) has one width, so nothing after it moves.
-                "group/tab relative flex h-8 shrink-0 items-center rounded-md text-sm",
-                kind.fixedWidth?.(tab) ? "w-40" : "max-w-40",
-                selected ? "bg-muted text-foreground" : "text-muted-foreground hover:bg-muted/60 hover:text-foreground",
-              )}
-            >
-              <button
-                type="button"
-                role="tab"
-                id={ids.tab(tab.id)}
-                aria-selected={selected}
-                aria-controls={selected || kind.keepMounted ? ids.content(tab.id) : undefined}
-                tabIndex={selected ? 0 : -1}
-                title={title}
-                // It takes the room a fixed-width tab has left, so the close button stays at the tab's end whatever the title.
-                className="flex h-full min-w-0 flex-1 cursor-pointer items-center gap-1.5 rounded-md pr-1 pl-2.5 outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset"
-                onClick={() => onSelect(tab.id, "content")}
+            <ContextMenu key={tab.id}>
+              <ContextMenuTrigger asChild onContextMenu={onContextMenu}>
+                <div
+                  role="presentation"
+                  data-tab={tab.id}
+                  data-kind={tab.kind}
+                  className={cn(
+                    // Relative: a kind's icon may mark the whole tab (a terminal with focus).
+                    // A kind whose title changes by itself (a terminal's) has one width, so nothing after it moves.
+                    "group/tab relative flex h-8 shrink-0 items-center rounded-md text-sm",
+                    kind.fixedWidth?.(tab) ? "w-40" : "max-w-40",
+                    selected
+                      ? "bg-muted text-foreground"
+                      : // Its menu open, it looks pointed at.
+                        "text-muted-foreground hover:bg-muted/60 hover:text-foreground data-[state=open]:bg-muted/60 data-[state=open]:text-foreground",
+                  )}
+                >
+                  <button
+                    type="button"
+                    role="tab"
+                    id={ids.tab(tab.id)}
+                    aria-selected={selected}
+                    aria-controls={selected || kind.keepMounted ? ids.content(tab.id) : undefined}
+                    tabIndex={selected ? 0 : -1}
+                    title={title}
+                    // It takes the room a fixed-width tab has left, so the close button stays at the tab's end whatever the title.
+                    className="flex h-full min-w-0 flex-1 cursor-pointer items-center gap-1.5 rounded-md pr-1 pl-2.5 outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset"
+                    onClick={() => onSelect(tab.id, "content")}
+                  >
+                    <kind.Icon tab={tab} />
+                    <span className="min-w-0 truncate">{title}</span>
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={closeLabel}
+                    title={closeLabel}
+                    tabIndex={selected ? 0 : -1}
+                    className={cn(
+                      "mr-1 flex size-5 shrink-0 cursor-pointer items-center justify-center rounded-sm text-muted-foreground outline-none hover:bg-foreground/10 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset",
+                      // Always there, seen on the selected tab or pointed at: the title doesn't move.
+                      !selected &&
+                        "opacity-0 group-hover/tab:opacity-100 group-data-[state=open]/tab:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100",
+                    )}
+                    onClick={() => onClose(tab)}
+                  >
+                    <XIcon className="size-3.5" aria-hidden />
+                  </button>
+                </div>
+              </ContextMenuTrigger>
+              <ContextMenuContent
+                className="w-auto min-w-48"
+                aria-label={t("tabPanel.menu.label", { name: title })}
+                onCloseAutoFocus={(event) => onCloseAutoFocus(event, tab)}
+                data-tab-menu={tab.id}
               >
-                <kind.Icon tab={tab} />
-                <span className="min-w-0 truncate">{title}</span>
-              </button>
-              <button
-                type="button"
-                aria-label={t("tabPanel.close", { name: title })}
-                title={t("tabPanel.close", { name: title })}
-                tabIndex={selected ? 0 : -1}
-                className={cn(
-                  "mr-1 flex size-5 shrink-0 cursor-pointer items-center justify-center rounded-sm text-muted-foreground outline-none hover:bg-foreground/10 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset",
-                  // Always there, seen on the selected tab or pointed at: the title doesn't move.
-                  !selected && "opacity-0 group-hover/tab:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100",
-                )}
-                onClick={() => onClose(tab)}
-              >
-                <XIcon className="size-3.5" aria-hidden />
-              </button>
-            </div>
+                {/* Not there yet: choosing it only closes the menu. */}
+                <ContextMenuItem data-tab-menu-item="pin">
+                  <PinIcon />
+                  {t("tabPanel.menu.pin")}
+                </ContextMenuItem>
+                <ContextMenuSeparator />
+                <ContextMenuItem onSelect={() => menuAction("close", tab)} data-tab-menu-item="close">
+                  <XIcon />
+                  {t("tabPanel.menu.close")}
+                </ContextMenuItem>
+                <ContextMenuItem disabled={row.length < 2} onSelect={() => menuAction("closeOthers", tab)} data-tab-menu-item="closeOthers">
+                  <XIcon />
+                  {t("tabPanel.menu.closeOthers")}
+                </ContextMenuItem>
+                <ContextMenuItem
+                  disabled={index === row.length - 1}
+                  onSelect={() => menuAction("closeRight", tab)}
+                  data-tab-menu-item="closeRight"
+                >
+                  <XIcon />
+                  {t("tabPanel.menu.closeRight")}
+                </ContextMenuItem>
+                <ContextMenuItem onSelect={() => menuAction("closeAll", tab)} data-tab-menu-item="closeAll">
+                  <XIcon />
+                  {t("tabPanel.menu.closeAll")}
+                </ContextMenuItem>
+              </ContextMenuContent>
+            </ContextMenu>
           )
         })}
       </div>

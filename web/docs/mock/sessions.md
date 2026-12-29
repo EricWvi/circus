@@ -199,6 +199,12 @@ These words in a message play the cards of Claude Code's own tools
   WebFetch failing and a Bash call the permission mode denied; then Read,
   Edit, Write, NotebookEdit, Grep and an image Read, each alone between
   texts, so its group shows the call's own label;
+- `file cards`: Read, Edit and Write cards whose files the mock's device
+  has ([Files](files.md)): three reads together (`src/server/handler.go`
+  of the working directory, `.gitconfig` in the home directory,
+  `/etc/hosts`), then an Edit of `README.md` and a Write of
+  `docs/design.md`, each alone between texts; each card's file name opens
+  the file in a tab;
 - `tool running`: a Bash call that runs for ten minutes (until stopped);
 - `tool output`: a Bash call (`npm run build`) that writes a line at a
   time, published live (`tool_output`) as it runs, then runs on for ten

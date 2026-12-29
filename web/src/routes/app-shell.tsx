@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 
 import { matchPath, Outlet, useLocation, useMatch, useSearchParams } from "react-router"
 
 import { useCurrentUser, useSessionList } from "@/api/hooks"
+import { keepSidebarFor, usePanelSidebar } from "@/components/library/panel-sidebar"
 import { useLibraryItem } from "@/api/library-hooks"
 import { FolderTree } from "@/components/library/folder-tree"
 import { NavDrawer } from "@/components/nav/nav-drawer"
@@ -14,6 +15,7 @@ import { NotificationSheet } from "@/components/notification-center"
 import { NoticeProvider, NoticeStrip } from "@/components/notices"
 import { NewProjectDialogProvider } from "@/components/projects/new-project-dialog"
 import { Sidebar, SidebarInset, SidebarProvider, useSidebar } from "@/components/ui/sidebar"
+import { useIsMobile } from "@/hooks/use-mobile"
 import { LibraryUploadsProvider } from "@/state/library-uploads-provider"
 import { OutboxProvider } from "@/state/outbox-provider"
 
@@ -26,6 +28,7 @@ export function AppShell() {
   const { user } = useCurrentUser()
   const sidebar = useSectionSidebar()
   const sidebarWidth = useSidebarWidth()
+  const sidebarOpen = useSidebarOpen()
 
   // Keyed by user, so nothing of the previous user's messages or uploads survives.
   return (
@@ -37,6 +40,9 @@ export function AppShell() {
             style={{ "--sidebar-width": `${sidebarWidth.width}px`, "--sidebar-left": `${RAIL_WIDTH}px` } as CSSProperties}
             // Where there is no sidebar, its toggle and shortcut leave the Sessions sidebar's state alone.
             desktopToggle={sidebar !== undefined}
+            open={sidebarOpen.open}
+            onOpenChange={sidebarOpen.change}
+            data-instant={sidebarOpen.instant || undefined}
           >
             <NewProjectDialogProvider>
               <Navigation sidebar={sidebar} width={sidebarWidth}>
@@ -53,6 +59,43 @@ export function AppShell() {
       </LibraryUploadsProvider>
     </OutboxProvider>
   )
+}
+
+/**
+ * Whether the sidebar is shown on a wide screen: the user's own setting
+ * (its button, ⌘B, keeping the floating sidebar open), and on a session's
+ * page collapsed too while the session's tab panel shows, unless the
+ * session keeps it. Opening it while only the panel collapses it sets the
+ * session's flag, and leaves the user's setting as it is ("shown"): the
+ * automatic collapse never writes the user's setting. `instant`: the page
+ * changed to another session or page, so the sidebar takes its state at
+ * once, without its animation.
+ */
+function useSidebarOpen() {
+  const sessionId = useMatch("/p/:projectId/s/:sessionId")?.params.sessionId
+  const isMobile = useIsMobile()
+  const [userOpen, setUserOpen] = useState(true)
+  const panel = usePanelSidebar(sessionId)
+  const byPanel = !isMobile && panel.shown && !panel.keepSidebar
+  const [page, setPage] = useState(sessionId)
+  const [instant, setInstant] = useState(false)
+  if (page !== sessionId) {
+    setPage(sessionId)
+    setInstant(true)
+  }
+  useEffect(() => {
+    if (!instant) return
+    const frame = requestAnimationFrame(() => setInstant(false))
+    return () => cancelAnimationFrame(frame)
+  }, [instant])
+  return {
+    open: userOpen && !byPanel,
+    instant,
+    change: (open: boolean) => {
+      setUserOpen(open)
+      if (open && byPanel && sessionId !== undefined) keepSidebarFor(sessionId)
+    },
+  }
 }
 
 /**

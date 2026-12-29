@@ -7,6 +7,7 @@ import { act, cleanup, fireEvent, screen, within } from "@testing-library/react"
 import { MemoryRouter } from "react-router"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
+import { ApiError } from "@/api/errors"
 import { seedState } from "@/api/mock/state"
 import { busyTerminal, fullTerminals, oneTerminal, severalTerminals } from "@/api/mock/terminals-demo"
 import type { MockTerminalSeed, MockTerminalStart } from "@/api/mock/terminals"
@@ -205,6 +206,122 @@ describe("closing a terminal", () => {
     await advance(500)
     // The last tab closed: the panel hides.
     expect(document.querySelector("[data-tab-panel]")).toBeNull()
+  })
+})
+
+describe("closing several terminals from a tab's menu", () => {
+  const seeds = () => [
+    { sessionId: "web-vite", commands: ["ls"] },
+    { sessionId: "web-vite", commands: ["sleep 86400"], title: "build" },
+    { sessionId: "web-vite", commands: ["sleep 86400"], title: "serve" },
+  ]
+  async function closeAllFrom(title: string) {
+    const tab = within(panel()).getByRole("tab", { name: title }).closest<HTMLElement>("[data-tab]")!
+    fireEvent.contextMenu(tab, { clientX: 20, clientY: 20 })
+    await advance(50)
+    fireEvent.click(within(screen.getByRole("menu")).getByRole("menuitem", { name: "Close all tabs" }))
+    await advance(500)
+  }
+
+  /** The session with an idle terminal, two running a program and a new tab, the row shown. */
+  async function four(options: Parameters<typeof renderSession>[0] = {}) {
+    await renderSession({ seeds: seeds(), ...options })
+    await showNewTab()
+    fireEvent.click(within(panel()).getByRole("button", { name: "New tab" }))
+    await advance(300)
+    expect(tabTitles()).toEqual(["zsh", "build", "serve", "New tab"])
+  }
+  // The row by the DOM: behind a dialog it is hidden from the accessibility tree.
+  const rowTitles = () => [...panel().querySelectorAll("[role=tab]")].map((tab) => tab.textContent)
+
+  it("asks once, before closing any, naming how many run a program; confirmed, every tab closes", async () => {
+    const closes: { terminalId: string; force: boolean }[] = []
+    await four({
+      wrapClient: (c) => ({
+        ...c,
+        terminals: {
+          ...c.terminals,
+          closeTerminal: (req) => {
+            closes.push(req)
+            return c.terminals.closeTerminal(req)
+          },
+        },
+      }),
+    })
+    await closeAllFrom("New tab")
+    const dialogs = screen.getAllByRole("dialog")
+    expect(dialogs).toHaveLength(1)
+    expect(dialogs[0]!.textContent).toContain("Close 2 terminals with programs running?")
+    expect(dialogs[0]!.textContent).toContain("Programs are still running in 2 of the terminals.")
+    // Nothing closed while it asks, the idle terminal neither.
+    expect(closes).toEqual([])
+    expect(rowTitles()).toEqual(["zsh", "build", "serve", "New tab"])
+    fireEvent.click(within(dialogs[0]!).getByRole("button", { name: "Close tabs" }))
+    await advance(500)
+    expect(document.querySelector("[data-tab-panel]")).toBeNull()
+    // `force` only for the two the user confirmed.
+    expect(closes.map((close) => close.force)).toEqual([false, true, true])
+  })
+
+  it("canceled, closes nothing at all and sends no close; focus goes back to the tab the menu was on", async () => {
+    const closes: unknown[] = []
+    await four({
+      wrapClient: (c) => ({ ...c, terminals: { ...c.terminals, closeTerminal: (req) => (closes.push(req), c.terminals.closeTerminal(req)) } }),
+    })
+    await closeAllFrom("build")
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Cancel" }))
+
+    await advance(500)
+    expect(tabTitles()).toEqual(["zsh", "build", "serve", "New tab"])
+    expect(closes).toEqual([])
+    expect(document.activeElement).toBe(within(panel()).getByRole("tab", { name: "build" }))
+  })
+
+  it("asks about terminals it couldn't check, their device offline, in words that hold for them", async () => {
+    const state = seedState()
+    await renderSession({ seeds: [{ sessionId: "web-vite", commands: ["ls"] }], state })
+    await showNewTab()
+    fireEvent.click(within(panel()).getByRole("button", { name: "New tab" }))
+    await advance(300)
+    act(() => {
+      state.devices.find((d) => d.name === "devbox")!.online = false
+    })
+    await closeAllFrom("zsh")
+    const dialog = screen.getByRole("dialog")
+    expect(dialog.textContent).toContain("Close a terminal that couldn't be checked?")
+    expect(dialog.textContent).toContain("One terminal's device is offline, so whether a program runs in it couldn't be checked.")
+    expect(dialog.textContent).not.toContain("still running")
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }))
+    await advance(500)
+    expect(tabTitles()).toEqual(["zsh", "New tab"])
+  })
+
+  it("closes nothing, and says so, when the check fails", async () => {
+    await four({
+      wrapClient: (c) => ({
+        ...c,
+        terminals: { ...c.terminals, checkTerminalBusy: async () => Promise.reject(new ApiError("unavailable", "Failed to fetch")) },
+      }),
+    })
+    await closeAllFrom("zsh")
+    expect(screen.queryByRole("dialog")).toBeNull()
+    expect(tabTitles()).toEqual(["zsh", "build", "serve", "New tab"])
+    expect(screen.getByText("Couldn't check the terminals, so no tab was closed")).toBeTruthy()
+  })
+
+  it("asks on its own about a terminal that started a program since the check, leaving its tab open on Cancel", async () => {
+    // The check found nothing running; the plain close is refused all the same.
+    await four({
+      wrapClient: (c) => ({ ...c, terminals: { ...c.terminals, checkTerminalBusy: async () => ({ busy: [], unknown: [] }) } }),
+    })
+    await closeAllFrom("zsh")
+    const first = screen.getByRole("dialog", { name: "Close build?" })
+    fireEvent.click(within(first).getByRole("button", { name: "Cancel" }))
+    await advance(500)
+    const second = screen.getByRole("dialog", { name: "Close serve?" })
+    fireEvent.click(within(second).getByRole("button", { name: "Close" }))
+    await advance(500)
+    expect(tabTitles()).toEqual(["build"])
   })
 })
 

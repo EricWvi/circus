@@ -1,6 +1,7 @@
-// A file of the session's working directory, opened from the Files tab in
-// a tab of its own: the preview's one-row header (its name, size and
-// directory relative to the working directory; the Markdown switch;
+// A file on the session's device, opened from the Files tab or a tool card
+// in a tab of its own: the preview's one-row header (its name, size and
+// directory: relative to the working directory for a file inside it, the
+// absolute one for any other; the Markdown switch;
 // Refresh, no Download and no Library), and its content read only: text
 // colored through the code view (cut at the preview's limit, which the tip
 // after the name says), Markdown rendered, an image, or its size and that
@@ -27,6 +28,7 @@ import {
   previewActionClass,
   TextPreview,
 } from "@/components/library/preview-parts"
+import { wrapControl } from "@/components/library/preview-wrap"
 import { textView } from "@/components/library/preview-read"
 import { Button } from "@/components/ui/button"
 import { formatSize } from "@/lib/library"
@@ -51,6 +53,7 @@ function SessionFile({ sessionId, tab }: { sessionId: string; tab: FileTab }) {
   const info = useSessionFilesInfo()
   const { path } = tab
   const name = fileName(path)
+  // `""` at the working directory's top; `/` at the device's.
   const folder = fileDirectory(path)
   const read = useSessionFile(sessionId, path)
   const { value, error } = read
@@ -113,6 +116,11 @@ function SessionFile({ sessionId, tab }: { sessionId: string; tab: FileTab }) {
         tip={text && view ? <PreviewNotes truncated={text.truncated} tooLong={view.tooLong} /> : undefined}
         state={line ? <UnavailableLine cause={line} /> : undefined}
         view={view?.markdown ? { source, onChange: setSource } : isMarkdownName(name) && !gone && value === undefined && error === undefined ? "reserved" : null}
+        wrap={wrapControl(name, {
+          text: text !== null,
+          loading: !gone && value === undefined && error === undefined,
+          markdownRendered: !!view?.markdown && !source,
+        })}
         actions={
           <Button
             variant="ghost"

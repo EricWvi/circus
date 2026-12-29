@@ -3,7 +3,7 @@
 // one row of one height in every state (loading, failed, gone, cleared, a
 // folder, a file):
 //
-//   [Back] icon  name · size · folder (· version) (i)   [state] [Rendered|Source] [actions]
+//   [Back] icon  name · size · folder (· version) (i)   [state] [Rendered|Source] [Wrap] [actions]
 //
 // The folder gives way first when the row is short, then the name; the
 // notes about what is shown ("only the first part", "too long to render")
@@ -15,8 +15,8 @@
 // (only ever through <img> from a blob: URL), a file without a preview,
 // loading, failures.
 
-import { ArrowLeftIcon, DownloadIcon, InfoIcon, TriangleAlertIcon } from "lucide-react"
-import { useCallback, useState, type ReactNode } from "react"
+import { ArrowLeftIcon, DownloadIcon, InfoIcon, TextWrapIcon, TriangleAlertIcon } from "lucide-react"
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react"
 import { Trans, useTranslation } from "react-i18next"
 
 import { CodeBlockBody, CodeBlockContainer } from "@/components/ai-elements/code-block"
@@ -25,10 +25,12 @@ import { useCodeLines } from "@/components/code/use-code-lines"
 import { InfoTip } from "@/components/info-tip"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { cn } from "@/lib/utils"
 
 import { PreviewMarkdown } from "./preview-markdown"
 import type { TextView } from "./preview-read"
+import { usePreviewWrap, type WrapControl } from "./preview-wrap"
 
 export const previewActionClass = "text-muted-foreground hover:text-foreground"
 
@@ -39,7 +41,8 @@ export const PREVIEW_HEADER_HEIGHT = "h-11"
  * The one row at a preview's top. `size`, `folder` and `extra` (an
  * attachment's version menu) follow the name, muted; `tip` ends that line;
  * `state` (why the file can't be read again now), `view` (the Markdown
- * switch) and `actions` stand at the row's end.
+ * switch), `wrap` (Wrap lines, see `WrapControl`) and `actions` stand at
+ * the row's end.
  */
 export function PreviewHeader({
   onBack,
@@ -51,6 +54,7 @@ export function PreviewHeader({
   tip,
   state,
   view,
+  wrap = null,
   actions,
 }: {
   onBack?: () => void
@@ -63,6 +67,7 @@ export function PreviewHeader({
   state?: ReactNode
   /** The Markdown switch; `reserved`: its room is kept, unseen, while the file loads (a Markdown name). */
   view?: { source: boolean; onChange: (source: boolean) => void } | "reserved" | null
+  wrap?: WrapControl
   actions?: ReactNode
 }) {
   const { t } = useTranslation()
@@ -125,8 +130,44 @@ export function PreviewHeader({
       ) : (
         view && <ViewSwitch source={view.source} onChange={view.onChange} />
       )}
+      {wrap && <WrapButton control={wrap} />}
       {actions && <div className="flex shrink-0 items-center gap-0.5">{actions}</div>}
     </header>
+  )
+}
+
+/**
+ * Wrap lines: an icon toggle, pressed while long lines wrap (the tab's
+ * setting). Reserved: its room only, unseen and out of reach.
+ */
+function WrapButton({ control }: { control: Exclude<WrapControl, null> }) {
+  const { t } = useTranslation()
+  const { wrap, setWrap } = usePreviewWrap()
+  const label = t("library.panel.wrap")
+  const reserved = control === "reserved"
+  const button = (
+    <Button
+      variant="ghost"
+      size="icon-sm"
+      className={cn(previewActionClass, "aria-pressed:bg-foreground/10 aria-pressed:text-foreground", reserved && "invisible")}
+      aria-label={reserved ? undefined : label}
+      aria-pressed={reserved ? undefined : wrap}
+      aria-hidden={reserved || undefined}
+      inert={reserved}
+      disabled={control === "disabled"}
+      onClick={() => setWrap(!wrap)}
+      data-preview-wrap={control}
+    >
+      <TextWrapIcon />
+    </Button>
+  )
+  if (reserved) return button
+  return (
+    <Tooltip>
+      {/* A disabled button takes no pointer: its tooltip comes from around it. */}
+      <TooltipTrigger asChild>{control === "disabled" ? <span className="flex shrink-0">{button}</span> : button}</TooltipTrigger>
+      <TooltipContent>{label}</TooltipContent>
+    </Tooltip>
   )
 }
 
@@ -313,16 +354,69 @@ export function TextPreview({ name, text, view, source }: { name: string; text: 
 /**
  * A file's text, colored by its name's language once that has loaded. Not
  * through the shared cache: a preview is seldom shown again as it is, and
- * would stay in memory. Past `HIGHLIGHT_MAX_CHARS`, plain only.
+ * would stay in memory. Past `HIGHLIGHT_MAX_CHARS`, plain only. Long lines
+ * scroll sideways unless the tab wraps them; switching keeps the first line
+ * in view first in view.
  */
 function CodePreview({ text, name }: { text: string; name: string }) {
   const language = fileLanguage(name)
   const lines = useCodeLines(text, language, { cache: false })
+  const { wrap } = usePreviewWrap()
+  const box = useRef<HTMLDivElement>(null)
+  // The line first in view, as of the last scroll (none: the top).
+  const firstLine = useRef(0)
+  useEffect(() => {
+    const scroller = scrollerOf(box.current)
+    const code = box.current?.querySelector("code")
+    if (!scroller || !code) return
+    let lastTop = scroller.scrollTop
+    const onScroll = () => {
+      if (scroller.scrollTop === lastTop) return
+      lastTop = scroller.scrollTop
+      firstLine.current = firstLineInView(scroller, code)
+    }
+    scroller.addEventListener("scroll", onScroll, { passive: true })
+    return () => scroller.removeEventListener("scroll", onScroll)
+  }, [])
+  const shownWrap = useRef(wrap)
+  useLayoutEffect(() => {
+    if (shownWrap.current === wrap) return
+    shownWrap.current = wrap
+    const scroller = scrollerOf(box.current)
+    const line = box.current?.querySelector("code")?.children[firstLine.current]
+    if (!scroller || !line) return
+    scroller.scrollTop = line.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop
+  }, [wrap])
   return (
-    <CodeBlockContainer language={language} className="rounded-none border-0 select-text" data-code-preview>
-      <CodeBlockBody lines={lines} showLineNumbers wrap className="min-h-full bg-transparent" />
-    </CodeBlockContainer>
+    <div ref={box} className="contents">
+      <CodeBlockContainer
+        language={language}
+        // Unwrapped, as wide as its longest line: the body scrolls sideways.
+        className={cn("rounded-none border-0 select-text", !wrap && "w-max min-w-full overflow-visible")}
+        data-code-preview
+        data-wrap={wrap}
+      >
+        <CodeBlockBody lines={lines} showLineNumbers wrap={wrap} className="min-h-full bg-transparent" />
+      </CodeBlockContainer>
+    </div>
   )
+}
+
+/** The box a preview's body scrolls in. */
+const scrollerOf = (element: Element | null) => element?.closest<HTMLElement>("[data-panel-body]") ?? null
+
+/** The index of the first line whose bottom is below the top of `scroller`'s view. */
+function firstLineInView(scroller: HTMLElement, code: Element): number {
+  const top = scroller.getBoundingClientRect().top
+  const lines = code.children
+  let low = 0
+  let high = lines.length - 1
+  while (low < high) {
+    const middle = (low + high) >> 1
+    if (lines[middle]!.getBoundingClientRect().bottom <= top) low = middle + 1
+    else high = middle
+  }
+  return Math.max(0, low)
 }
 
 /**

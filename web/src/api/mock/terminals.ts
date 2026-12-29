@@ -428,6 +428,24 @@ export function createMockTerminals(options: MockTerminalsOptions): TerminalServ
       return copy(terminal)
     },
 
+    async checkTerminalBusy(req) {
+      await sleep(latency())
+      const owner = currentUser()
+      const session = ownSession(req.sessionId)
+      if (session.parentSessionId) {
+        throw new ApiError("invalid_argument", "Terminals are for main sessions.", undefined, { reason: TERMINAL_REASONS.mainSessionOnly })
+      }
+      const busy: string[] = []
+      const unknown: string[] = []
+      for (const id of new Set(req.terminalIds)) {
+        const terminal = terminals.get(id)
+        if (!terminal || terminal.owner !== owner || terminal.info.sessionId !== session.sessionId) continue
+        if (!deviceOnline(owner, session.device)) unknown.push(id)
+        else if (terminal.shell.busy()) busy.push(id)
+      }
+      return { busy, unknown }
+    },
+
     async closeTerminal(req) {
       await sleep(latency())
       const owner = currentUser()

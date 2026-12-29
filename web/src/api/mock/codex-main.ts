@@ -248,7 +248,8 @@ const noteEvent = (s: MockSession, kind: string, body: string) => ({
  * questions, `question text` one without options; `async question`
  * Codex's async questions, asked while the turn goes on (`async question
  * text`: only the one without options); `circus tools` calls of circus's
- * own tools; `worker lost` streams the start of a reply and loses its
+ * own tools; `file cards` file changes that name files of the mock's
+ * device (relative, absolute, a move); `worker lost` streams the start of a reply and loses its
  * worker, so the turn ends interrupted with the streamed text unsaved, and
  * the next turn tells Codex so first. Anything else reads the repository
  * and answers.
@@ -504,6 +505,27 @@ export function codexMainSteps(t: CodexMainTurn): Step[] {
         })
       },
       wait(2),
+      context,
+      () => void text(r, reply),
+      t.finish(reply),
+    ]
+  }
+
+  if (/\bfile cards\b/.test(words)) {
+    // Paths of the demo working directory (session-files-demo.ts): relative,
+    // absolute, and a move to a file it has.
+    const reply = "I tightened the handler and the README, and moved the notes into docs."
+    const update = (path: string) => ({ path, kind: { type: "update", move_path: null }, diff: "@@ -1,2 +1,2 @@\n-// Handler serves the thumbnails API.\n+// Handler serves the thumbnail API.\n" })
+    return [
+      start,
+      () => void item(r, { type: "fileChange", status: "completed", changes: [update("src/server/handler.go"), update(`${cwd}/README.md`)] }),
+      () => void text(r, "Then the notes.", "commentary"),
+      () =>
+        void item(r, {
+          type: "fileChange",
+          status: "completed",
+          changes: [{ path: `${cwd}/notes.txt`, kind: { type: "update", move_path: `${cwd}/docs/architecture.md` }, diff: "" }],
+        }),
       context,
       () => void text(r, reply),
       t.finish(reply),

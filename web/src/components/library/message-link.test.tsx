@@ -23,6 +23,7 @@ const MARKDOWN = [
 const control = (open: TabPanelControl["open"], sessionId: string | null): TabPanelControl => ({
   open,
   openAttachments: null,
+  openFile: null,
   current: null,
   listing: false,
   sessionId,

@@ -97,6 +97,31 @@ describe("the mock's terminals", () => {
     await failed
   })
 
+  it("says which terminals run a program, or couldn't be checked, closing none", async () => {
+    const make = async (id: string) => {
+      const p = service.createTerminal({ sessionId: "web-vite", cols: 80, rows: 24, clientRequestId: id })
+      await vi.advanceTimersByTimeAsync(400)
+      return p
+    }
+    const idle = await make("idle")
+    const busy = await make("busy")
+    const ch = service.openChannel({ onOpen: () => {}, onMessage: () => {}, onClose: () => {} })
+    await vi.advanceTimersByTimeAsync(10)
+    ch.send({ kind: "input", terminalId: busy.terminalId, data: new TextEncoder().encode("sleep 600\r") })
+    await vi.advanceTimersByTimeAsync(10)
+    const check = (ids: string[]) => {
+      const p = service.checkTerminalBusy({ sessionId: "web-vite", terminalIds: ids })
+      void vi.advanceTimersByTimeAsync(10)
+      return p
+    }
+    // In the order asked, once each; ids gone or of another session left out.
+    expect(await check([busy.terminalId, idle.terminalId, busy.terminalId, "term_gone"])).toEqual({ busy: [busy.terminalId], unknown: [] })
+    state.devices.find((d) => d.name === "devbox")!.online = false
+    expect(await check([idle.terminalId, busy.terminalId])).toEqual({ busy: [], unknown: [idle.terminalId, busy.terminalId] })
+    // Nothing closed.
+    expect(await check([idle.terminalId])).toEqual({ busy: [], unknown: [idle.terminalId] })
+  })
+
   it("is unreachable on an offline device, and refuses to start one there", async () => {
     const failed = expect(service.createTerminal({ sessionId: "dotfiles-go", cols: 80, rows: 24, clientRequestId: "" })).rejects.toMatchObject({
       code: "unavailable",

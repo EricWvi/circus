@@ -17,7 +17,7 @@ import {
   XCircleIcon,
 } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
-import { isValidElement } from "react";
+import { isValidElement, useId } from "react";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 
@@ -43,6 +43,11 @@ export type ToolState = Exclude<ToolPart["state"], "input-streaming"> | "output-
 
 export type ToolHeaderProps = {
   title?: string;
+  // The title with something pressable in it (a file's name), shown in
+  // place of `title`, which still names the toggle. The toggle then lies
+  // under the whole row beside what the row shows, so that nothing
+  // interactive is nested in it.
+  richTitle?: ReactNode;
   className?: string;
   // False for a card that is always open: the header is no toggle.
   collapsible?: boolean;
@@ -84,9 +89,18 @@ export const getStatusBadge = (status: ToolState, t: TFunction) => (
   </Badge>
 );
 
+/**
+ * A title with a pressable name in it, cut with an ellipsis: clipped, not
+ * hidden, so that focusing the name doesn't scroll the text (a hidden
+ * overflow scrolls to what takes focus), with room for its focus ring.
+ */
+const fileTitleClass =
+  "min-w-0 overflow-clip text-ellipsis whitespace-nowrap [overflow-clip-margin:4px]";
+
 export const ToolHeader = ({
   className,
   title,
+  richTitle,
   type,
   state,
   toolName,
@@ -95,17 +109,61 @@ export const ToolHeader = ({
   ...props
 }: ToolHeaderProps) => {
   const { t } = useTranslation();
+  const baseId = useId();
   const derivedName =
     type === "dynamic-tool" ? toolName : type.split("-").slice(1).join("-");
+  const badgeId = `${baseId}badge`;
   const heading = (
-    <div className="flex min-w-0 items-center gap-2">
+    <div
+      className={cn(
+        "flex min-w-0 items-center gap-2",
+        richTitle !== undefined && collapsible && "pointer-events-none"
+      )}
+    >
       <WrenchIcon className="size-4 shrink-0 text-muted-foreground" />
-      <span className="truncate font-medium text-sm">
-        {title ?? derivedName}
+      {/* With a pressable name the title clips rather than hides what
+          doesn't fit: focusing the name must not scroll the title's text. */}
+      <span
+        className={cn(
+          "font-medium text-sm",
+          richTitle !== undefined ? fileTitleClass : "truncate"
+        )}
+      >
+        {richTitle ?? title ?? derivedName}
       </span>
-      {badge ?? getStatusBadge(state, t)}
+      <span id={badgeId} className="contents">
+        {badge ?? getStatusBadge(state, t)}
+      </span>
     </div>
   );
+
+  if (richTitle !== undefined && collapsible) {
+    // The toggle covers the row from under it; what the row shows lets the
+    // pointer through, but for the pressable part of the title above it.
+    // The toggle is named by the plain title and the badge, as its own
+    // content names it otherwise.
+    const nameId = `${baseId}name`;
+    return (
+      <div
+        className={cn(
+          "relative flex w-full items-center justify-between gap-4 p-3",
+          className
+        )}
+        data-tool-header
+      >
+        <CollapsibleTrigger
+          className="absolute inset-0"
+          aria-labelledby={`${nameId} ${badgeId}`}
+          {...props}
+        />
+        <span id={nameId} hidden>
+          {title ?? derivedName}
+        </span>
+        {heading}
+        <ChevronDownIcon className="pointer-events-none size-4 shrink-0 text-muted-foreground transition-transform group-data-[state=open]:rotate-180" />
+      </div>
+    );
+  }
 
   if (!collapsible) {
     return (
