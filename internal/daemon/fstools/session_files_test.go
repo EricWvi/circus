@@ -20,7 +20,11 @@ import (
 )
 
 func TestSessionFiles(t *testing.T) {
-	dir := t.TempDir()
+	// Resolved: an absolute link counts as inside the root only when it
+	// spells the resolved root, and macOS's temporary directory is reached
+	// through a symbolic link.
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	rawFixture(t, err)
 	root := filepath.Join(dir, "root")
 	rawFixture(t, os.MkdirAll(root+"/z", 0700))
 	rawFixture(t, os.WriteFile(root+"/z/file", []byte("inside"), 0600))
