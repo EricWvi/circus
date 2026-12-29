@@ -69,7 +69,7 @@
 - 所有调用挂起，每个条目一次，用于加载状态；
 - 打开开发者模式，每个会话路由一次，没有会话路由的条目各一次。
 
-play 在英文或中文下失败，扫描就失败；在制造失败的开关下，大多数 play 会提前停止，这在预期之中。随后它把收集到的 key 与 `src/i18n/locales/en.ts` 中的全部 key 对比（同一个复数的各种形式算一个 key），写出 `.tmp/states/coverage.md` 和 `coverage.json`：各项计数、按命名空间列出的未渲染 key、每个 key 由哪些场景渲染，以及遇到的页面错误。任何场景都渲染不出来的 key 放进 `src/dev/states/coverage-allowlist.ts`，按原因分组（只有真实服务器或竞态才会出现、服务器不会发送的枚举值、由浏览器决定、只有屏幕阅读器能读到、等待状态、没有 play 去做的操作失败，或 mock 尚未持有的数据）。以下情况扫描失败：某个 key 既没被渲染也不在允许列表里；允许列表中的 key 实际上被渲染了；允许列表里写了文案目录中没有的 key。
+play 在英文或中文下失败，扫描就失败；在制造失败的开关下，大多数 play 会提前停止，这在预期之中。随后它把收集到的 key 与 `src/i18n/locales/en.ts` 中的全部 key 对比（同一个复数的各种形式算一个 key），写出 `.tmp/states/coverage.md` 和 `coverage.json`：各项计数、按命名空间列出的未渲染 key、每个 key 由哪些场景渲染，以及遇到的页面错误。任何场景都渲染不出来的 key 放进 `src/dev/states/coverage-allowlist.ts`，按原因分组（只有真实服务器或竞态才会出现、服务器不会发送的枚举值、由浏览器决定、只有屏幕阅读器能读到、等待状态、没有 play 去做的操作失败、mock 尚未持有的数据，或某个场景摆出来让人逐个打开看的文字，例如 Ledger 抽屉的各种快照错误：每种一个会话，没有 play 去打开它们）。以下情况扫描失败：某个 key 既没被渲染也不在允许列表里；允许列表中的 key 实际上被渲染了；允许列表里写了文案目录中没有的 key。
 
 ```sh
 task web:states                     # the whole scan, about nine minutes with 12 cores

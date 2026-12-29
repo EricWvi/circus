@@ -179,7 +179,9 @@ key, and the page errors seen. A key no scenario can render goes into
 `src/dev/states/coverage-allowlist.ts`, in a group with its reason (only
 the server or a race shows it, an enum value the server doesn't send, the
 browser decides, only screen readers get it, a pending state, an action's
-failure no play does, or data the mock doesn't hold yet). The scan fails
+failure no play does, data the mock doesn't hold yet, or texts a scenario
+lays out for a person to open one by one, such as the Ledger panel's
+snapshot errors, each a session of its own that no play opens). The scan fails
 when a key is neither rendered nor allowlisted, when an allowlisted key
 rendered after all, or when the allowlist names a key the catalog doesn't
 have.

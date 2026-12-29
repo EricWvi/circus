@@ -11,15 +11,39 @@ export interface AllowGroup {
    * only screen readers get it (`aria`); it shows while a call is in
    * flight, which "Hang" holds by hand (`pending`); the API failure switch
    * shows it when the action is done by hand, which no play does
-   * (`switch`); the mock has no data for it yet (`gap`).
+   * (`switch`); the mock has no data for it yet (`gap`); a scenario lays
+   * it out for a person to open, one of many alike, and no play opens
+   * each (`manual`).
    */
-  group: "server" | "race" | "enum" | "browser" | "aria" | "pending" | "switch" | "gap"
+  group: "server" | "race" | "enum" | "browser" | "aria" | "pending" | "switch" | "gap" | "manual"
   /** One line: why the scan can't reach these. */
   reason: string
   keys: string[]
 }
 
 export const COVERAGE_ALLOWLIST: AllowGroup[] = [
+  // Laid out for a person to open.
+  {
+    group: "manual",
+    reason:
+      "The snapshot errors of the session's Ledger panel: the entry session.ledger's \"errors\" variant lists one session per error for a person to open; its play opens none (opening each in turn showed each for a moment only).",
+    keys: [
+      "unspecified",
+      "invalid_request",
+      "state_dir_unknown",
+      "unsupported_os",
+      "path_conflict",
+      "no_space",
+      "absent",
+      "stale",
+      "busy",
+      "io",
+      "not_owned",
+      "cross_device",
+      "work_root_missing",
+      "timeout",
+    ].map((code) => `sessionLedger.error.${code}`),
+  },
   // Only the server says it.
   {
     group: "server",

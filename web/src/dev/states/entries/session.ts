@@ -1041,7 +1041,6 @@ export const sessionEntries: Entry[] = [
       "sessionLedger.mergeError.CHANGESET_CHANGED",
       "sessionLedger.mergeError.NOT_FAST_FORWARD",
       "sessionLedger.mergeError.NO_CHANGES",
-      ...LEDGER_ERRORS.map((code) => `sessionLedger.error.${code}`),
     ],
     subStates: [
       {
@@ -1151,15 +1150,15 @@ export const sessionEntries: Entry[] = [
       {
         id: "errors",
         title: { en: "Every snapshot error", zh: "每种快照错误" },
-        presets: ["ledgerstates"],
-        route: "/p/circus/s/ledger-error-unspecified",
+        // Only a session per error, every one in the sidebar, for a person to
+        // open one by one: a play that opened each in turn showed each for a
+        // moment only. So it opens none.
+        presets: ["ledgererrors"],
+        route: "/p/circus/new",
         play: async (p) => {
-          for (const code of LEDGER_ERRORS) {
-            await p.navigate(`/p/circus/s/ledger-error-${code.replaceAll("_", "-")}`)
-            await openAnyLedger(p)
-            await p.findText(p.t("sessionLedger.state.failed", { reason: p.t(`sessionLedger.error.${code}`) }))
-            if (code !== LEDGER_ERRORS.at(-1)) await p.press("Escape")
-          }
+          await p.until("the sessions of the snapshot errors", () =>
+            LEDGER_ERRORS.every((code) => document.querySelector(`a[href$="/s/ledger-error-${code.replaceAll("_", "-")}"]`) !== null),
+          )
         },
       },
     ],

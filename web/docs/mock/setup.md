@@ -66,6 +66,7 @@ panel writes these parameters for its scenarios, with the switches'
 | `?mock=updatefail` | Machine updates started from a card fail after 4 seconds, without output |
 | `?mock=stress` | Ledger decisions at the size limits ([Ledgers](project-features.md#ledgers)) |
 | `?mock=ledgerstates` | Sessions whose Ledger snapshot is in each state the session page shows: preparing, applying, collection due, every kind of change, big diffs, lost merge races, each error ([Ledgers](project-features.md#ledgers)) |
+| `?mock=ledgererrors` | Only a session per Ledger snapshot error, spread over the three projects so the sidebar lists every one, each titled by its error; nothing else. For opening them one by one ([Ledgers](project-features.md#ledgers)) |
 | `?mock=notes` | `Notes demo: every note Claude gets` in circus, with every note the view shows as a row ([Sessions](sessions.md#sessions)) |
 | `?mock=viewfull` | `View full demo: the session's history filled` in circus, whose durable view is full ([Sessions](sessions.md#sessions)) |
 | `?mock=approvals` | `Approvals demo: decided approval cards` in circus, with an approved, a denied and a pushed-out Bash approval ([Sessions](sessions.md#sessions)) |

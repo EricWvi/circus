@@ -18,7 +18,7 @@ import {
   leaseCodexAgent,
   unansweredCodexLogins,
 } from "./devices-demo"
-import { addLedgerStatesDemo } from "./ledger-states"
+import { addLedgerStatesDemo, showLedgerErrorsOnly } from "./ledger-states"
 import { addNotificationsDemo, laterNotification } from "./notifications-demo"
 import { seededItemCount } from "./library"
 import { addLongTextDemo, addSharedDemo, turnLedgerOff } from "./projects-demo"
@@ -94,6 +94,7 @@ export const MOCK_PRESETS = {
   codexlogin: { options: () => ({ codexLoginsLeft: [MOCK_CODEX_CHATGPT_ID] }) },
   stress: { options: (now) => ({ ledgers: stressLedgers(now), largeSnapshotChange: true }) },
   ledgerstates: { apply: addLedgerStatesDemo },
+  ledgererrors: { apply: showLedgerErrorsOnly },
   storagehigh: { options: () => ({ storageFill: "high" }) },
   storagefull: { options: () => ({ storageFill: "full" }) },
   notes: { apply: addNotesDemo },

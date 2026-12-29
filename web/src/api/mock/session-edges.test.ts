@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest"
 
 import { createMockBackend } from "./backend"
-import { addLedgerStatesDemo } from "./ledger-states"
+import { addLedgerStatesDemo, showLedgerErrorsOnly } from "./ledger-states"
 import { addCacheEdges, addQueueEdges, DELETED_PROVIDER_ID } from "./session-edges"
-import { MAX_SESSION_DIFF_BYTES } from "./session-ledger"
+import { LEDGER_ERROR_DEMOS, MAX_SESSION_DIFF_BYTES } from "./session-ledger"
 import { addCacheDemo, addQueueDemo, SEED_OWNER_ID, seedState, type MockState } from "./state"
 
 function mock(add: (state: MockState, now: number) => void) {
@@ -14,6 +14,22 @@ function mock(add: (state: MockState, now: number) => void) {
 }
 
 const refusal = (type: string) => ({ code: "failed_precondition", preconditionType: type })
+
+describe("mock ledgererrors", () => {
+  it("holds only a session per snapshot error, at most ten a project so the sidebar lists every one", async () => {
+    const state = seedState()
+    showLedgerErrorsOnly(state)
+    expect(state.sessions.map((s) => s.sessionId).sort()).toEqual(
+      LEDGER_ERROR_DEMOS.map(([code]) => `ledger-error-${code.replaceAll("_", "-")}`).sort(),
+    )
+    const perProject = new Map<string, number>()
+    for (const s of state.sessions) perProject.set(s.projectId, (perProject.get(s.projectId) ?? 0) + 1)
+    expect(perProject.size).toBe(3)
+    expect(Math.max(...perProject.values())).toBeLessThanOrEqual(10)
+    const client = mock(showLedgerErrorsOnly)
+    expect((await client.sessions.getSession({ sessionId: "ledger-error-no-space" })).ledger).toMatchObject({ state: "failed", error: "no_space" })
+  })
+})
 
 describe("mock ledgerstates", () => {
   it("gives each demo session its snapshot state", async () => {

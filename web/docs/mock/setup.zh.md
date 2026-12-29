@@ -46,6 +46,7 @@
 | `?mock=updatefail` | 从卡片发起的机器更新在 4 秒后失败，没有输出 |
 | `?mock=stress` | 达到大小上限的 Ledger 决策（[Ledger](project-features.zh.md#ledger)） |
 | `?mock=ledgerstates` | 一组会话，其 Ledger 快照覆盖会话页面能显示的每种状态：准备中、应用中、待收集、各类改动、大 diff、合入时竞争失败、每种错误（[Ledger](project-features.zh.md#ledger)） |
+| `?mock=ledgererrors` | 只有每种 Ledger 快照错误各一个会话，分在三个项目里，侧栏能全部列出，标题以错误名开头；没有别的会话。用来逐个点开看（[Ledger](project-features.zh.md#ledger)） |
 | `?mock=notes` | circus 中的 `Notes demo: every note Claude gets`，包含视图中以一行显示的每一种备注（[会话](sessions.zh.md#会话)） |
 | `?mock=viewfull` | circus 中的 `View full demo: the session's history filled`，它的持久视图已满（[会话](sessions.zh.md#会话)） |
 | `?mock=approvals` | circus 中的 `Approvals demo: decided approval cards`，包含已批准、已拒绝和被挤掉的 Bash 审批（[会话](sessions.zh.md#会话)） |
