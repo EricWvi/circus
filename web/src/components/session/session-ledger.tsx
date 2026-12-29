@@ -527,38 +527,37 @@ function MergeFooter({
   if (state.kind === "none" && !settling && !merge.isError) return null
   return (
     <SheetFooter className="border-t" data-slot="ledger-merge">
-      {merge.isError && (
-        <p role="alert" className="text-sm text-destructive select-text">
-          {mergeErrorMessage(merge.error)}
-        </p>
-      )}
-      {state.kind === "waiting" && (
-        <div className="flex items-center gap-2" data-merge-state="waiting">
-          <span className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-dashed px-3 text-sm text-muted-foreground">
-            <HourglassIcon className="size-3.5" aria-hidden />
-            {t("sessionLedger.merge.waiting")}
+      {/*
+        One row as high as the button, whatever it holds. A refusal or the
+        reason the button is disabled stands to the right of the control and
+        wraps there, in its own column: two lines of it are as high as the
+        button, so it doesn't push the footer's edge up.
+      */}
+      <div className="flex min-h-8 items-center gap-x-3" data-merge-state={settling ? "merging" : state.kind}>
+        {state.kind === "waiting" && (
+          <span className="flex shrink-0 items-center gap-2">
+            <span className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-dashed px-3 text-sm text-muted-foreground">
+              <HourglassIcon className="size-3.5" aria-hidden />
+              {t("sessionLedger.merge.waiting")}
+            </span>
+            <InfoTip content={t("sessionLedger.merge.waitingHint")} contentClassName="max-w-xs">
+              <button
+                type="button"
+                aria-label={t("sessionLedger.merge.waitingInfo")}
+                className="rounded-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
+              >
+                <InfoIcon className="size-4" aria-hidden />
+              </button>
+            </InfoTip>
           </span>
-          <InfoTip content={t("sessionLedger.merge.waitingHint")} contentClassName="max-w-xs">
-            <button
-              type="button"
-              aria-label={t("sessionLedger.merge.waitingInfo")}
-              className="rounded-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
-            >
-              <InfoIcon className="size-4" aria-hidden />
-            </button>
-          </InfoTip>
-        </div>
-      )}
-      {settling && (
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1" data-merge-state="merging">
+        )}
+        {settling && (
           <Button disabled>
             <Spinner aria-hidden />
             {t("sessionLedger.merge.merging")}
           </Button>
-        </div>
-      )}
-      {(state.kind === "enabled" || state.kind === "disabled") && (
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1" data-merge-state={state.kind}>
+        )}
+        {(state.kind === "enabled" || state.kind === "disabled") && (
           <DisabledReason reason={state.kind === "disabled" ? state.reason : null}>
             <Button
               disabled={state.kind === "disabled" || merge.isPending}
@@ -571,13 +570,18 @@ function MergeFooter({
               {merge.isPending ? t("sessionLedger.merge.merging") : t("sessionLedger.merge.button")}
             </Button>
           </DisabledReason>
-          {state.kind === "disabled" && (
-            <span className="text-xs text-muted-foreground" data-slot="merge-blocked">
-              {state.reason}
-            </span>
-          )}
-        </div>
-      )}
+        )}
+        {state.kind === "disabled" && (
+          <span className="min-w-0 text-xs text-muted-foreground" data-slot="merge-blocked">
+            {state.reason}
+          </span>
+        )}
+        {merge.isError && (
+          <p role="alert" className="min-w-0 text-xs text-destructive select-text">
+            {mergeErrorMessage(merge.error)}
+          </p>
+        )}
+      </div>
     </SheetFooter>
   )
 }
