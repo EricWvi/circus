@@ -212,7 +212,7 @@ describe("the drawer", () => {
       "revised, moved architecture/ → web/, retitled “Connect over JSON for the browser” → “Connect over JSON in the browser”",
     )
     // A warning, in a neutral style.
-    expect(within(row("D?a")).getByText("body has no link to the code it decides on").parentElement?.className).toContain(
+    expect(within(row("D?a")).getByText("refers to D?b, which no new decision of this changeset has; a merge keeps it as it is").parentElement?.className).toContain(
       "text-muted-foreground",
     )
     expect(row("D?a").dataset.problem).toBeUndefined()

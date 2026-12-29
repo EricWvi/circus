@@ -241,7 +241,7 @@ export function seedSessionLedger(
         ],
         {
           warnings: [
-            { path: "web/D?a-Show-a-session's-Ledger-changes-next-to-its-conversation.md", message: "body has no link to the code it decides on" },
+            { path: "web/D?a-Show-a-session's-Ledger-changes-next-to-its-conversation.md", message: "refers to D?b, which no new decision of this changeset has; a merge keeps it as it is" },
           ],
         },
       )

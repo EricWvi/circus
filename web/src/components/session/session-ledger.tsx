@@ -19,7 +19,7 @@ import { InfoTip } from "@/components/info-tip"
 import { DecisionLink, DecisionLinks, DecisionRefArea } from "@/components/ledger/decision-links"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet"
+import { Sheet, SheetContent, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Spinner } from "@/components/ui/spinner"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
@@ -136,10 +136,10 @@ export function SessionLedgerSheet({
         onCloseAutoFocus={onCloseAutoFocus}
         className="gap-0 data-[side=right]:w-full data-[side=right]:sm:max-w-xl"
         data-session-ledger
+        aria-describedby={undefined}
       >
-        <SheetHeader className="border-b pr-12">
+        <SheetHeader className="pr-12 pb-0">
           <SheetTitle>{t("sessionLedger.title")}</SheetTitle>
-          <SheetDescription>{t("sessionLedger.description")}</SheetDescription>
         </SheetHeader>
         {open && (
           <LedgerBody

@@ -2454,7 +2454,6 @@ export const en = {
     entryMutedLabel: "Ledger: {{reason}}",
     entryFailed: "No Ledger in this session: {{reason}}",
     title: "Ledger",
-    description: "Changes this session made to the project's Ledger.",
     state: {
       preparing: "Preparing the snapshot",
       ready: "Ready",

@@ -998,7 +998,6 @@ export const sessionEntries: Entry[] = [
       "sessionLedger.entryMutedLabel",
       "sessionLedger.entryFailed",
       "sessionLedger.title",
-      "sessionLedger.description",
       "sessionLedger.state.ready",
       "sessionLedger.collectedAt",
       "sessionLedger.state.failed",

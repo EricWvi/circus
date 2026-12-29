@@ -2294,7 +2294,6 @@ export const zhCN = {
     entryMutedLabel: "Ledger：{{reason}}",
     entryFailed: "这个会话没有 Ledger：{{reason}}",
     title: "Ledger",
-    description: "这个会话对项目 Ledger 所做的改动。",
     state: {
       preparing: "正在准备快照",
       ready: "就绪",
