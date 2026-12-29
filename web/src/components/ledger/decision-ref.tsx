@@ -235,6 +235,8 @@ function PreviewCard({
     observer.observe(el)
     return () => observer.disconnect()
   }, [target])
+  // `duration-100` is for the fade-in; it also gives every transition that
+  // long, and the card would glide from the corner to its place.
   return (
     <div
       ref={card}
@@ -242,7 +244,7 @@ function PreviewCard({
       onPointerEnter={onPointerEnter}
       onPointerLeave={onPointerLeave}
       style={{ top: place?.top ?? 0, left: place?.left ?? 0, visibility: place ? "visible" : "hidden" }}
-      className="fixed z-50 w-80 max-w-[calc(100vw-2rem)] rounded-lg bg-popover p-3 text-sm text-popover-foreground shadow-md ring-1 ring-foreground/10 animate-in fade-in-0 duration-100"
+      className="fixed z-50 w-80 max-w-[calc(100vw-2rem)] rounded-lg bg-popover p-3 text-sm text-popover-foreground shadow-md ring-1 ring-foreground/10 transition-none animate-in fade-in-0 duration-100"
     >
       {target.kind === "decision" ? (
         <DecisionPreview projectId={target.projectId} number={target.number} label={target.label} />
