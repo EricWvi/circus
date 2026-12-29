@@ -286,6 +286,9 @@ type fencedMethod struct {
 }
 
 var fencedMethods = []fencedMethod{
+	{"ApplySelectionReport", func(ctx context.Context, ops store.Ops, f store.Fence) error {
+		return errOf(ops.ApplySelectionReport(ctx, f, "effort", "medium", "high"))
+	}},
 	{"TranscriptRepaired", func(ctx context.Context, ops store.Ops, f store.Fence) error {
 		_, _, err := ops.TranscriptRepaired(ctx, f)
 		return err

@@ -620,16 +620,19 @@ while it goes on. The worker sends these codes:
 | `approval_request_failed` | `step` | The control plane refused a tool approval request (RequestApproval rejected, for example LIMIT) | Claude Code: from `canUseTool`, and the call is denied. Codex: when declining an approval request in ask mode |
 | `question_request_failed` | `step` | The control plane refused a question request | Claude Code: the model's `AskUserQuestion` (see above). Codex: `item/tool/requestUserInput` |
 | `event_too_large` | `step` | One view event was over the size a worker may publish | When the worker replaces that event by this error; the message names its kind and size |
-| `model_switch_failed` | `step` | Switching the CLI's model before an input failed | Claude Code: `setModel` was refused or timed out, or another setting's switch was still unanswered |
-| `effort_switch_failed` | `step` | Switching the CLI's effort before an input failed | Claude Code: as for the model, with `applyFlagSettings({effortLevel})` |
+| `model_switch_failed` | `step` | The worker could not confirm the model switch | Claude Code could not confirm the result of `setModel` in a main session, or the switch failed in an agent session. |
+| `effort_switch_failed` | `step` | The worker could not confirm the effort switch | The same rules apply to `applyFlagSettings({effortLevel})`. |
 
-A failed model or effort switch is a `step` error whether or not the
-worker can tell which value then runs: after a refusal the previous value
-stays, but a switch that timed out leaves it unknown until the CLI answers
-late. ReportSettings carries only the permission mode and speed, so no
-SETTING_CHANGED records a model or effort the CLI kept. (The Web UI reads
-a SETTING_CHANGED of setting `model`, its `chosen` and `effective` model
-ids, which nothing sends yet.)
+In a Claude Code main session, the worker uses ReportSettings when a
+refused or skipped switch leaves a known model or effort in effect. A
+request that reached the CLI can time out while the input goes ahead.
+The worker waits silently for the answer. A late success needs no event.
+A late refusal confirms the previous value and the worker reports it.
+If the turn that took the input ends or the query closes first, the worker
+publishes one `step` error and ignores any later answer for reporting.
+A failed switch also produces a `step` error if the previous value was
+unknown, for example after a slash command. An agent session cannot use
+ReportSettings and publishes the error immediately on each failure.
 
 The control plane keeps an agent's last error for its stop notification
 (`agent_stopped`); it skips `step` errors, which are never the turn's or
@@ -639,6 +642,22 @@ A Codex turn's own failures arrive as `CODEX_ERROR` events, the
 app-server's error notification as it sent it. Their
 `error.codexErrorInfo` names the cause; the Web UI derives the same kind
 of code from it (see the Web UI's `readCodexError`).
+
+**SETTING_CHANGED and SETTINGS**
+
+The control plane records a durable `SETTING_CHANGED` when it replaces a
+main session's choice with the value in effect. For example, if the CLI
+keeps the previous effort, the event can carry
+`{"setting":"effort","chosen":"high","effective":"medium","reason":"unsupported"}`.
+The `setting` is `permission_mode`, `speed`, `model` or `effort`. Both values
+are strings as in SessionConfig. The optional `reason` is diagnostic text
+that only developer mode displays. A lease can also reset unsupported
+speed or effort with the reason `model_unsupported`.
+
+The control plane also publishes ephemeral `SETTINGS` with payload `{}`.
+Clients refresh GetSession to show the current choices. A stale report or
+a model or effort report with identical values produces neither event.
+See [Settings reports](worker-link.md#settings-reports).
 
 ## Broken transcripts
 

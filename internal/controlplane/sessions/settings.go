@@ -45,68 +45,87 @@ func (c *Conn) recordModelFallback(ctx context.Context, tx store.Ops, before, af
 }
 
 func (c *Conn) reportSettings(ctx context.Context, f store.Fence, r *pb.ReportSettings) *pb.SessionReply {
-	if len(r.GetReason()) > 512 || r.GetPermissionMode() == nil && r.GetSpeed() == nil {
+	if len(r.GetReason()) > 512 {
 		return invalidReply("invalid settings report")
 	}
 	var seq int64
 	var changed bool
 	err := c.tx(ctx, func(ctx context.Context, tx store.Ops) error {
-		if _, err := tx.CheckFence(ctx, f); err != nil {
-			return err
-		}
-		s, err := tx.GetSessionIncludingDeleting(ctx, f.SessionID, f.Now)
-		if err != nil {
-			return err
-		}
-		if s.ParentSessionID != "" {
-			return store.ErrInvalid
-		}
 		var notice settingNotice
-		if m := r.GetPermissionMode(); m != nil {
-			valid := store.ValidClaudePermissionMode
-			canonical := func(mode string) string {
-				if mode == "" {
-					return "auto"
-				}
-				return mode
+		var before store.Session
+		if m := r.GetModel(); m != nil {
+			var err error
+			before, err = tx.GetSessionIncludingDeleting(ctx, f.SessionID, f.Now)
+			if err != nil {
+				return err
 			}
-			if s.Agent == store.AgentCodex {
-				valid = store.ValidCodexPermissionMode
-				canonical = store.CanonicalCodexPermissionMode
-			}
-			if !valid(m.Applied) || !valid(m.Effective) {
-				return store.ErrInvalid
-			}
-			applied, effective := canonical(m.Applied), canonical(m.Effective)
-			if applied != canonical(s.PermissionMode) {
-				return nil
-			}
-			if applied != effective {
-				notice = settingNotice{"permission_mode", applied, effective, r.Reason}
-				s.PermissionMode = effective
-			} else if s.EffectivePermissionMode != nil && canonical(*s.EffectivePermissionMode) == effective {
-				return nil
-			}
-			mode := s.PermissionMode
-			s.EffectivePermissionMode = &mode
-		} else {
-			fast := r.GetSpeed()
-			if !store.ValidSpeed(s.Agent, fast.Applied) || !store.ValidSpeed(s.Agent, fast.Effective) {
-				return store.ErrInvalid
-			}
-			if fast.Applied != s.Speed {
-				return nil
-			}
-			if fast.Applied != fast.Effective {
-				notice = settingNotice{"speed", fast.Applied, fast.Effective, r.Reason}
-				s.Speed = fast.Effective
-			} else if s.EffectiveSpeed != nil && *s.EffectiveSpeed == fast.Effective {
-				return nil
-			}
-			s.EffectiveSpeed = &fast.Effective
+			notice = settingNotice{"model", m.Applied, m.Effective, r.Reason}
+		} else if e := r.GetEffort(); e != nil {
+			notice = settingNotice{"effort", e.Applied, e.Effective, r.Reason}
 		}
-		if err := tx.SaveSettings(ctx, s); err != nil {
-			return err
+		if notice.Setting != "" {
+			replaced, err := tx.ApplySelectionReport(ctx, f, notice.Setting, notice.Chosen, notice.Effective)
+			if err != nil || !replaced {
+				return err
+			}
+		} else {
+			if _, err := tx.CheckFence(ctx, f); err != nil {
+				return err
+			}
+			s, err := tx.GetSessionIncludingDeleting(ctx, f.SessionID, f.Now)
+			if err != nil {
+				return err
+			}
+			if s.ParentSessionID != "" {
+				return store.ErrInvalid
+			}
+			if m := r.GetPermissionMode(); m != nil {
+				valid := store.ValidClaudePermissionMode
+				canonical := func(mode string) string {
+					if mode == "" {
+						return "auto"
+					}
+					return mode
+				}
+				if s.Agent == store.AgentCodex {
+					valid = store.ValidCodexPermissionMode
+					canonical = store.CanonicalCodexPermissionMode
+				}
+				if !valid(m.Applied) || !valid(m.Effective) {
+					return store.ErrInvalid
+				}
+				applied, effective := canonical(m.Applied), canonical(m.Effective)
+				if applied != canonical(s.PermissionMode) {
+					return nil
+				}
+				if applied != effective {
+					notice = settingNotice{"permission_mode", applied, effective, r.Reason}
+					s.PermissionMode = effective
+				} else if s.EffectivePermissionMode != nil && canonical(*s.EffectivePermissionMode) == effective {
+					return nil
+				}
+				mode := s.PermissionMode
+				s.EffectivePermissionMode = &mode
+			} else if fast := r.GetSpeed(); fast != nil {
+				if !store.ValidSpeed(s.Agent, fast.Applied) || !store.ValidSpeed(s.Agent, fast.Effective) {
+					return store.ErrInvalid
+				}
+				if fast.Applied != s.Speed {
+					return nil
+				}
+				if fast.Applied != fast.Effective {
+					notice = settingNotice{"speed", fast.Applied, fast.Effective, r.Reason}
+					s.Speed = fast.Effective
+				} else if s.EffectiveSpeed != nil && *s.EffectiveSpeed == fast.Effective {
+					return nil
+				}
+				s.EffectiveSpeed = &fast.Effective
+			} else {
+				return store.ErrInvalid
+			}
+			if err := tx.SaveSettings(ctx, s); err != nil {
+				return err
+			}
 		}
 		changed = true
 		if notice.Setting == "" {
@@ -116,11 +135,23 @@ func (c *Conn) reportSettings(ctx context.Context, f store.Fence, r *pb.ReportSe
 		if err != nil {
 			return err
 		}
-		res, err := tx.AppendEvents(ctx, s.ID, nil, []store.EventInput{{Kind: store.EventKindSettingChanged, At: f.Now, Payload: data, Boundary: true}}, c.s.cfg.MaxViewBytes)
-		if err == nil {
-			seq = res.Seqs[0]
+		res, err := tx.AppendEvents(ctx, f.SessionID, nil, []store.EventInput{{Kind: store.EventKindSettingChanged, At: f.Now, Payload: data, Boundary: true}}, c.s.cfg.MaxViewBytes)
+		if err != nil {
+			return err
 		}
-		return err
+		seq = res.Seqs[0]
+		if notice.Setting == "model" {
+			after, err := tx.GetSessionIncludingDeleting(ctx, f.SessionID, f.Now)
+			if err != nil {
+				return err
+			}
+			last, err := c.recordModelFallback(ctx, tx, before, after, f.Now)
+			if err != nil {
+				return err
+			}
+			seq = max(seq, last)
+		}
+		return nil
 	})
 	if err != nil {
 		return c.failed(ctx, f, "report settings", err)

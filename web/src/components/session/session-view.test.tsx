@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { ApiError } from "@/api/errors"
 import { DEVICES_LIVE_INTERVAL_MS, useProjects } from "@/api/hooks"
-import { addQueueDemo, addWorkerDemo, SEED_OWNER_ID, seedState, type MockState } from "@/api/mock/state"
+import { addQueueDemo, addWorkerDemo, refuseSwitches, SEED_OWNER_ID, seedState, type MockState } from "@/api/mock/state"
 import type { CircusClient, RawSessionEvent, SessionDetails, SessionService } from "@/api/types"
 import { SidebarProvider } from "@/components/ui/sidebar"
 import { i18n } from "@/i18n/i18n"
@@ -1155,6 +1155,95 @@ describe("the session's model, effort and speed", () => {
       effort: "high",
     })
     expect(updates).toEqual([])
+  })
+
+  it.each(["model", "effort"])("follows the session after the CLI refuses the sent %s", async (field) => {
+    const state = seedState()
+    refuseSwitches(state)
+    await renderSession("/p/circus/s/web-vite", { state })
+    if (field === "model") await chooseModel("proxy-fable-max")
+    else await chooseEffort("high")
+    await close()
+    await type("Go on")
+    await advance(50)
+    expect(trigger().textContent).toBe(field === "model" ? "proxy-fable-max · Medium" : "Opus 5.5 · High")
+    await advance(200)
+    expect(trigger().textContent).toBe("Opus 5.5 · Medium")
+    expect(document.querySelector(`[data-setting-changed=${field}]`)?.textContent).toBe(
+      field === "model" ? "Model is Opus 5.5, not proxy-fable-max as chosen" : "Effort is Medium, not High as chosen",
+    )
+    expect(document.querySelector("[role=alert]")).toBeNull()
+  })
+
+  it("sends an unsent model edit with the restored effort after a refusal", async () => {
+    const state = seedState()
+    refuseSwitches(state)
+    const sends: SendReq[] = []
+    await renderSession("/p/circus/s/web-vite", {
+      state,
+      wrapClient: withSessions((mock) => ({ sendMessage: (req) => (sends.push(req), mock.sendMessage(req)) })),
+    })
+    await chooseEffort("high")
+    await close()
+    await type("first")
+    await advance(20)
+    await chooseModel("proxy-sonnet-medium")
+    expect(trigger().textContent).toBe("proxy-sonnet-medium · High")
+    await close()
+    await advance(200)
+    expect(trigger().textContent).toBe("proxy-sonnet-medium · Medium")
+    fireEvent.change(composer(), { target: { value: "next" } })
+    fireEvent.keyDown(composer(), { key: "Enter" })
+    await advance(0)
+    expect(sends.at(-1)).toMatchObject({ model: "proxy-sonnet-medium", effort: "medium" })
+  })
+
+  it("keeps the open panel's controls in place when the restored model supports Fast", async () => {
+    const state = seedState()
+    refuseSwitches(state)
+    await renderSession("/p/circus/s/web-vite", { state })
+    await chooseModel("proxy-sonnet-medium")
+    await close()
+    await type("first")
+    await advance(30)
+    await open()
+    expect(document.querySelector("[data-speeds]")).toBeNull()
+    await advance(200)
+    expect(session(state).model).toBe("claude-opus-5-5")
+    expect(trigger().textContent).toBe("proxy-sonnet-medium · Medium")
+    expect(document.querySelector("[data-speeds]")).toBeNull()
+    await close()
+    expect(trigger().textContent).toBe("Opus 5.5 · Medium")
+    await open()
+    expect(document.querySelector('[data-speed="fast"]')).toBeTruthy()
+  })
+
+  it("two quick sends in the refusal demo restore the CLI's original model and effort", async () => {
+    const state = seedState()
+    refuseSwitches(state)
+    const { client } = await renderSession("/p/circus/s/web-vite", { state })
+    const send = (model: string, effort: "high" | "low") =>
+      client.sessions.sendMessage({ sessionId: "web-vite", clientMsgId: crypto.randomUUID(), text: "switch", model, effort })
+    const sent = [send("proxy-fable-max", "high"), send("proxy-sonnet-medium", "low")]
+    await advance(30)
+    await Promise.all(sent)
+    expect(session(state)).toMatchObject({ model: "proxy-sonnet-medium", effort: "low" })
+    await advance(200)
+    expect(session(state)).toMatchObject({ model: "claude-opus-5-5", effort: "medium" })
+    expect(trigger().textContent).toBe("Opus 5.5 · Medium")
+  })
+
+  it("keeps an unsent choice when an earlier switch is refused", async () => {
+    const state = seedState()
+    refuseSwitches(state)
+    await renderSession("/p/circus/s/web-vite", { state })
+    await chooseEffort("high")
+    await close()
+    await type("Go on")
+    await chooseEffort("low")
+    await advance(200)
+    expect(session(state).effort).toBe("medium")
+    expect(trigger().textContent).toBe("Opus 5.5 · Low")
   })
 
   it("opens and changes during a running turn, the turn going on", async () => {

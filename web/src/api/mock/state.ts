@@ -14,6 +14,7 @@ import type {
   Worker,
   WorkerAgent,
 } from "@/api/types"
+import { START_EFFORT } from "@/lib/models"
 import type { Appearance } from "@/settings/appearance"
 import {
   archivedSessions,
@@ -34,7 +35,7 @@ import { QUOTA_RESET_IN, seedAgentTeam } from "./agent-team"
 import { seedCodexMainDemo } from "./codex-main-demo"
 import { sessionName } from "./names"
 import type { MockNotification } from "./notifications"
-import { seedSession, type MockSession } from "./sessions"
+import { MOCK_DEFAULT_MODEL, seedSession, type MockSession } from "./sessions"
 
 /** The setup token of a fresh mock server, as printed in its "terminal". */
 export const DEV_SETUP_TOKEN = "dev-setup-token"
@@ -479,6 +480,13 @@ export function removeAgents(state: MockState) {
 function leaseWebVite(state: MockState) {
   const s = state.sessions.find((x) => x.sessionId === "web-vite")
   if (s) Object.assign(s, { leased: true, leaseProviderId: "provider-proxy", leaseWorkerId: "worker-devbox" })
+  return s
+}
+
+/** The running CLI on devbox keeps its model and effort when asked to switch. */
+export function refuseSwitches(state: MockState) {
+  const s = leaseWebVite(state)
+  if (s) s.fixedSelection = { model: s.model ?? MOCK_DEFAULT_MODEL, effort: s.effort ?? START_EFFORT }
 }
 
 /**

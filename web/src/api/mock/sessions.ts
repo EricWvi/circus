@@ -187,6 +187,8 @@ export interface MockSession extends MockCacheFields {
    * back to standard and the refusal recorded.
    */
   speedRefusal?: string
+  /** The leased CLI refuses model and effort switches. */
+  fixedSelection?: { model: string; effort: Effort }
   /**
    * Claude Code leaves auto mode when a message switches the session's
    * model: the mode in effect becomes `default`, recorded as the CLI's own
@@ -1821,7 +1823,7 @@ export function createMockSessionRuntime(host: MockSessionHost): MockSessionRunt
   })
 
   /** The model the session's CLI runs: the one it switched to, else its own. */
-  const runningModel = (s: MockSession) => s.fallbackModel ?? s.model ?? MOCK_DEFAULT_MODEL
+  const runningModel = (s: MockSession) => s.fallbackModel ?? s.fixedSelection?.model ?? s.model ?? MOCK_DEFAULT_MODEL
 
   /**
    * Reports the context as the worker does (KIND_CONTEXT), `grow` tokens
@@ -2845,6 +2847,24 @@ export function createMockSessionRuntime(host: MockSessionHost): MockSessionRunt
       const inputId = recorder(s).input(text, clientMsgId, undefined, attachments)
       s.queue.push({ inputId, text, approval: false, ...(attachments.length > 0 ? { attachments } : {}) })
       if (s.state === "idle") s.state = "queued"
+      if (s.fixedSelection) {
+        const { model: effectiveModel, effort: effectiveEffort } = s.fixedSelection
+        // Answer after acceptance, as the worker does. A newer choice wins.
+        setTimeout(() => {
+          if (!host.sessions().includes(s)) return
+          const r = recorder(s)
+          if (model && model !== effectiveModel && s.model === model) {
+            s.model = effectiveModel
+            r.durable("setting_changed", { setting: "model", chosen: model, effective: effectiveModel, reason: "Error: setModel refused" })
+            r.ephemeral("settings", {})
+          }
+          if (effort && effort !== effectiveEffort && s.effort === effort) {
+            s.effort = effectiveEffort
+            r.durable("setting_changed", { setting: "effort", chosen: effort, effective: effectiveEffort, reason: "Error: effort unavailable" })
+            r.ephemeral("settings", {})
+          }
+        }, host.timing.stepMs)
+      }
       startNext(s)
       // 0 when a full view didn't keep its acceptance.
       return { inputId, eventSeq: lastSeqOf(s) > before ? s.events.find((e) => e.seq > before)!.seq : 0 }

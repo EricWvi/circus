@@ -1,10 +1,12 @@
 import { setImmediate as nextTick } from "node:timers/promises";
+import { create } from "@bufbuild/protobuf";
 import { SessionEvent_Kind as Kind } from "@circus/proto/circus/v1/session_pb";
-import { WorkerEvent_Nudge_Reason as Reason, SessionReply_Inputs_Input_Kind as InputKind } from "@circus/proto/circus/v1/worker_link_pb";
+import { SessionReply_Rejected_Code as Code, SessionReply_IdentitySchema, WorkerEvent_Nudge_Reason as Reason, SessionReply_Inputs_Input_Kind as InputKind } from "@circus/proto/circus/v1/worker_link_pb";
 import { expect, test, vi } from "vitest";
 import { PushQueue } from "../../src/runner/push.js";
+import { fenced, rejected } from "./fake-link.js";
 import { Harness, waitFor } from "./harness.js";
-import { fixture } from "./replay.js";
+import { fixture, inputStart } from "./replay.js";
 
 const echo = "<local-command-stdout>Set model to `opus (actual-opus)`</local-command-stdout>";
 const user = (content: string) => ({ type: "user", isReplay: true, message: { role: "user", content }, parent_tool_use_id: null });
@@ -59,11 +61,14 @@ test("switches before each push, preserves missing selections and applies a reso
   }
 });
 
-test("failed switches warn and publish errors, deliver the input and retry the requested selections", async () => {
+test("an agent's failed switches warn and publish errors, deliver the input and retry the requested selections", async () => {
   const model = vi.fn().mockRejectedValueOnce(Error()).mockResolvedValue(undefined);
   const effort = vi.fn().mockRejectedValueOnce(Error()).mockResolvedValue(undefined);
   const h = new Harness([fixture("text").steps], {
-    lease: lease => { lease.config!.model = "sonnet"; },
+    lease: lease => {
+      lease.config!.model = "sonnet";
+      lease.identity = create(SessionReply_IdentitySchema, { parentSessionName: "main" });
+    },
     replay: { onQuery: q => { Object.assign(q, { setModel: model, applyFlagSettings: effort }); } },
   });
   for (const text of ["first", "second"]) {
@@ -75,6 +80,7 @@ test("failed switches warn and publish errors, deliver the input and retry the r
     expect(h.query.pushed.map(m => m.message.content)).toEqual(["first", "second"]);
     expect(model.mock.calls).toEqual([["new-provider-model"], ["new-provider-model"]]);
     expect(effort.mock.calls).toEqual([[{ effortLevel: "max" }], [{ effortLevel: "max" }]]);
+    expect(h.link.ops("reportSettings")).toEqual([]);
     for (const field of ["model", "effort"]) {
       const message = `Switching the CLI's ${field} failed.`;
       expect(h.log.lines.some(l => l.level === "warn" && l.message === message)).toBe(true);
@@ -157,59 +163,249 @@ test("a later setter waits for the SDK to consume the previous prompt", async ()
 
 const switchErrors = (h: Harness) => h.link.events.filter(e => e.kind === Kind.ERROR).map(e => e.payload);
 
-test("an unsettled model setter bounds both settings until the SDK responds", async () => {
+const selections = (h: Harness) => h.link.ops("reportSettings").filter(r => r.setting.case === "model" || r.setting.case === "effort");
+
+test.each([Code.INVALID, Code.NOT_FOUND])("refused selection reports (%i) leave the session running", async code => {
+  const fail = async () => { throw new Error("refused"); };
+  const h = new Harness([fixture("text").steps], {
+    replay: { onQuery: q => Object.assign(q, { setModel: fail, applyFlagSettings: fail }) },
+  });
+  h.link.interceptors.push(({ op }) => {
+    if (op.case === "reportSettings" && ["model", "effort"].includes(op.value.setting.case ?? "")) {
+      return rejected(code, "catalog changed");
+    }
+  });
+  h.link.addInput({ inputId: crypto.randomUUID(), kind: InputKind.USER, text: "first", model: "opus", effort: "high" });
+  await h.start();
+  try {
+    await waitFor(() => h.link.reports.length === 2 && switchErrors(h).length === 2, "completed turn and both errors");
+    expect(switchErrors(h)).toMatchObject([
+      { scope: "step", code: "model_switch_failed" }, { scope: "step", code: "effort_switch_failed" },
+    ]);
+    expect(h.log.lines.filter(l => l.level === "warn" && String(l.fields?.report_error).includes("catalog changed"))).toHaveLength(2);
+    h.link.addInput({ inputId: crypto.randomUUID(), kind: InputKind.USER, text: "second" });
+    h.runner.nudge([Reason.INPUT], 0n);
+    await waitFor(() => h.query.pushed.length === 2, "next input on the same query");
+    expect(h.runner.ending).toBe(false);
+  } finally { h.runner.shutdown(); await h.done; }
+});
+
+test("a fenced selection report still loses the lease", async () => {
+  const h = new Harness([[]], {
+    replay: { onQuery: q => Object.assign(q, { setModel: vi.fn().mockRejectedValue(new Error("refused")) }) },
+  });
+  h.link.interceptors.push(({ op }) => op.case === "reportSettings" && op.value.setting.case === "model" ? fenced(2n) : undefined);
+  h.link.addInput({ inputId: crypto.randomUUID(), kind: InputKind.USER, text: "switch", model: "opus" });
+  await h.start();
+  expect(await h.done).toBe("lost");
+  expect(switchErrors(h)).toEqual([]);
+});
+
+test("closing a query during setModel leaves the requested model for its successor", async () => {
+  const steps = fixture("text").steps;
+  const pending = Promise.withResolvers<void>();
+  const started = Promise.withResolvers<void>();
+  for (const step of steps) {
+    if (step.t === "msg" && step.m.type === "assistant") step.m.error = "authentication_failed";
+  }
+  steps.splice(steps.findIndex(s => s.t === "msg" && s.m.type === "result"), 0, { t: "call", fn: () => started.promise });
+  const h = new Harness([steps, fixture("text").steps], {
+    replay: { onQuery(q) {
+      const close = q.close.bind(q);
+      Object.assign(q, {
+        setModel: () => { started.resolve(); return pending.promise; },
+        close: () => { pending.reject(new Error("query closed")); close(); },
+      });
+    } },
+  });
+  h.link.addInput({ inputId: crypto.randomUUID(), kind: InputKind.USER, text: "first" });
+  await h.start();
+  try {
+    await waitFor(() => h.link.reports.length === 1, "first turn started");
+    h.link.addInput({ inputId: crypto.randomUUID(), kind: InputKind.USER, text: "second", model: "opus" });
+    h.runner.nudge([Reason.INPUT], 0n);
+    await waitFor(() => h.query.closed, "query closed before the setter answered");
+    h.link.addInput({ inputId: crypto.randomUUID(), kind: InputKind.USER, text: "plain" });
+    h.runner.nudge([Reason.INPUT], 0n);
+    await waitFor(() => h.replay.instances[1]?.pushed.length > 0, "replacement query");
+    expect(h.replay.instances[1].options.model).toBe("opus");
+    expect(selections(h)).toEqual([]);
+    expect(switchErrors(h)).toEqual([]);
+  } finally { started.resolve(); pending.resolve(); h.runner.shutdown(); await h.done; }
+});
+
+test("stopping with a pending setter does not turn the SDK close into a refusal", async () => {
+  const pending = Promise.withResolvers<void>();
+  const started = Promise.withResolvers<void>();
+  const h = new Harness([[]], {
+    replay: { onQuery(q) {
+      const close = q.close.bind(q);
+      Object.assign(q, {
+        applyFlagSettings: () => { started.resolve(); return pending.promise; },
+        close: () => { pending.reject(new Error("closed")); close(); },
+      });
+    } },
+  });
+  h.link.addInput({ inputId: crypto.randomUUID(), kind: InputKind.USER, text: "switch", effort: "high" });
+  await h.start();
+  await started.promise;
+  h.runner.shutdown();
+  expect(await h.done).toBe("released");
+  expect(selections(h)).toEqual([]);
+  expect(switchErrors(h)).toEqual([]);
+});
+
+test.each(["model", "effort"] as const)("two inputs naming the same pending %s share one switch", async field => {
+  const pending = Promise.withResolvers<void>();
+  const setter = vi.fn(() => pending.promise);
+  const steps = fixture("text").steps;
+  steps.splice(1, 0, { t: "push", i: 1 });
+  const h = new Harness([steps], {
+    deps: { abortGraceMs: 30 },
+    replay: { onQuery: q => Object.assign(q, { setModel: setter, applyFlagSettings: setter }) },
+  });
+  for (const text of ["first", "second"]) {
+    h.link.addInput({ inputId: crypto.randomUUID(), kind: InputKind.USER, text, [field]: field === "model" ? "opus" : "high" });
+  }
+  await h.start();
+  try {
+    await waitFor(() => h.link.reports.length === 2, "turn ended");
+    expect(setter).toHaveBeenCalledTimes(1);
+    expect(selections(h)).toEqual([]);
+    expect(switchErrors(h)).toMatchObject([{ scope: "step", code: `${field}_switch_failed` }]);
+    expect(h.link.durable().slice(-2).map(e => e.kind)).toEqual([Kind.RESULT, Kind.ERROR]);
+  } finally { pending.resolve(); h.runner.shutdown(); await h.done; }
+});
+
+test("refused switches report the previous values and keep them on a new query", async () => {
+  const steps = fixture("text").steps;
+  for (const step of steps) {
+    if (step.t === "msg" && step.m.type === "assistant") step.m.error = "authentication_failed";
+  }
+  const model = vi.fn().mockRejectedValue(new Error("\u62d2".repeat(200)));
+  const effort = vi.fn().mockRejectedValue(new Error("unsupported"));
+  const h = new Harness([steps, fixture("text").steps], {
+    lease: l => { l.config!.model = "sonnet"; l.config!.effort = "low"; },
+    replay: { onQuery: q => Object.assign(q, { setModel: model, applyFlagSettings: effort }) },
+  });
+  h.link.addInput({ inputId: crypto.randomUUID(), kind: InputKind.USER, text: "first", model: "opus", effort: "max" });
+  await h.start();
+  try {
+    await waitFor(() => h.query?.closed, "query closed after authentication failed");
+    expect(selections(h)).toMatchObject([
+      { setting: { case: "model", value: { applied: "opus", effective: "sonnet" } }, reason: "Error: " + "\u62d2".repeat(168) },
+      { setting: { case: "effort", value: { applied: "max", effective: "low" } }, reason: "Error: unsupported" },
+    ]);
+    expect(switchErrors(h)).toEqual([]);
+    h.link.addInput({ inputId: crypto.randomUUID(), kind: InputKind.USER, text: "second" });
+    h.runner.nudge([Reason.INPUT], 0n);
+    await waitFor(() => h.replay.instances[1]?.pushed.length === 1, "plain message in new query");
+    expect(h.replay.instances[1].options).toMatchObject({ model: "sonnet", effort: "low" });
+    expect(model.mock.calls).toEqual([["opus"]]);
+    expect(effort.mock.calls).toEqual([[{ effortLevel: "max" }]]);
+  } finally { h.runner.shutdown(); await h.done; }
+});
+
+test.each(["success", "rejection", "turn end", "query close"])("a model timeout followed by %s", async outcome => {
   const late = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
   const model = vi.fn().mockReturnValueOnce(late.promise).mockResolvedValue(undefined);
   const effort = vi.fn();
-  const h = new Harness([fixture("text").steps], {
+  const steps = fixture("text").steps;
+  steps.splice(1, 0, { t: "call", fn: () => release.promise });
+  const h = new Harness([steps], {
     deps: { abortGraceMs: 30 },
     lease: l => { l.config!.model = "sonnet"; l.config!.effort = "low"; },
     replay: { onQuery: q => Object.assign(q, { setModel: model, applyFlagSettings: effort }) },
   });
-  const add = (text: string, model: string) => h.link.addInput({ inputId: crypto.randomUUID(), kind: InputKind.USER, text, model, effort: "low" });
-  add("times out", "opus");
-  add("new selection", "haiku");
+  const add = (model: string, effort: string) => h.link.addInput({ inputId: crypto.randomUUID(), kind: InputKind.USER, text: model, model, effort });
+  add("opus", "high");
   await h.start();
   try {
-    await waitFor(() => h.query?.pushed.length === 2, "delivery after timeout", 1000);
-    // What runs is unknown until the SDK answers: the model switch timed
-    // out, and neither setting can be switched meanwhile.
-    expect(switchErrors(h)).toEqual(expect.arrayContaining([
-      { message: "Switching the CLI's model failed.", scope: "step", code: "model_switch_failed" },
-      { message: "Switching the CLI's effort failed.", scope: "step", code: "effort_switch_failed" },
-    ]));
-    expect(model.mock.calls).toEqual([["opus"]]);
+    await waitFor(() => h.query?.pushed.length === 1, "delivery after timeout", 1000);
+    // The pending model request blocked the effort setter. Only effort is known.
+    expect(switchErrors(h)).toEqual([]);
+    const skipped = { setting: { case: "effort", value: { applied: "high", effective: "low" } }, reason: "" };
+    expect(selections(h)).toMatchObject([skipped]);
     expect(effort).not.toHaveBeenCalled();
-    late.resolve();
-    await nextTick();
-    add("confirm", "opus");
-    h.runner.nudge([Reason.INPUT], 0n);
-    await waitFor(() => h.query.pushed.length === 3, "delivery after late success");
-    expect(model.mock.calls).toEqual([["opus"], ["opus"]]);
-    expect(effort.mock.calls).toEqual([[{ effortLevel: "low" }]]);
+    if (outcome === "success" || outcome === "rejection") {
+      if (outcome === "success") late.resolve();
+      else late.reject(new Error("switch rejected"));
+      await nextTick();
+      release.resolve();
+      await waitFor(() => h.link.events.some(e => e.kind === Kind.RESULT), "turn end");
+      add(outcome === "success" ? "opus" : "sonnet", "low");
+      h.runner.nudge([Reason.INPUT], 0n);
+      await waitFor(() => h.query.pushed.length === 2, "confirmed selection delivered");
+      expect(effort).not.toHaveBeenCalled();
+      expect(switchErrors(h)).toEqual([]);
+      expect(selections(h)).toMatchObject(outcome === "success" ? [skipped] : [
+        skipped, { setting: { case: "model", value: { applied: "opus", effective: "sonnet" } }, reason: "Error: switch rejected" },
+      ]);
+    } else {
+      if (outcome === "query close") h.runner.shutdown();
+      release.resolve();
+      if (outcome === "query close") await h.done;
+      else await waitFor(() => switchErrors(h).length > 0, "turn end");
+      late.reject(new Error("too late"));
+      await nextTick();
+      expect(switchErrors(h)).toEqual([{ message: "Switching the CLI's model failed.", scope: "step", code: "model_switch_failed" }]);
+      expect(selections(h)).toMatchObject([skipped]);
+    }
+    expect(model.mock.calls).toEqual([["opus"]]);
+  } finally { release.resolve(); late.resolve(); h.runner.shutdown(); await h.done; }
+});
+
+test("the prior turn ending does not settle the next input's timed-out effort switch", async () => {
+  const late = Promise.withResolvers<void>();
+  const steps = fixture("text").steps;
+  const at = steps.findIndex(s => s.t === "msg" && s.m.type === "result");
+  const result = steps[at];
+  if (result.t !== "msg") throw new Error("Missing result in the fixture");
+  steps.splice(at, 0, { t: "push", i: 1 });
+  steps.push(...inputStart(1), { t: "call", fn: () => late.promise.catch(() => {}) },
+    { t: "msg", m: { ...result.m, user_message_uuid: "$PUSH1", user_message_uuids: ["$PUSH1"] } });
+  const h = new Harness([steps], {
+    deps: { abortGraceMs: 30 },
+    replay: { onQuery: q => Object.assign(q, { applyFlagSettings: () => late.promise }) },
+  });
+  h.link.addInput({ inputId: crypto.randomUUID(), kind: InputKind.USER, text: "first" });
+  h.link.addInput({ inputId: crypto.randomUUID(), kind: InputKind.USER, text: "second", effort: "high" });
+  await h.start();
+  try {
+    await waitFor(() => h.link.reports.length === 3, "second turn started");
+    expect(switchErrors(h)).toEqual([]);
+    expect(selections(h)).toEqual([]);
+    late.reject(new Error("unsupported"));
+    await waitFor(() => h.link.reports.length === 4, "second turn ended");
+    expect(selections(h)).toMatchObject([
+      { setting: { case: "effort", value: { applied: "high", effective: "medium" } }, reason: "Error: unsupported" },
+    ]);
+    expect(switchErrors(h)).toEqual([]);
   } finally { late.resolve(); h.runner.shutdown(); await h.done; }
 });
 
-test("a late rejection restores the previous selection when no newer input named it", async () => {
+test("a newer choice while the same setter is pending has no known fallback", async () => {
   const late = Promise.withResolvers<void>();
   const model = vi.fn().mockReturnValueOnce(late.promise).mockResolvedValue(undefined);
-  const h = new Harness([fixture("text").steps], {
+  const h = new Harness([[{ t: "push", i: 1 }]], {
     deps: { abortGraceMs: 30 },
-    lease: l => { l.config!.model = "sonnet"; },
     replay: { onQuery: q => Object.assign(q, { setModel: model }) },
   });
   const add = (model: string) => h.link.addInput({ inputId: crypto.randomUUID(), kind: InputKind.USER, text: model, model });
   add("opus");
+  add("haiku");
   await h.start();
   try {
-    await waitFor(() => h.query?.pushed.length === 1, "input after timeout");
-    expect(switchErrors(h)).toEqual([{ message: "Switching the CLI's model failed.", scope: "step", code: "model_switch_failed" }]);
-    late.reject(new Error("switch rejected"));
+    await waitFor(() => switchErrors(h).length === 1, "unknown model");
+    expect(switchErrors(h)[0]).toMatchObject({ scope: "step", code: "model_switch_failed" });
+    expect(selections(h)).toEqual([]);
+    late.resolve();
     await nextTick();
-    add("sonnet");
+    add("opus");
     h.runner.nudge([Reason.INPUT], 0n);
-    await waitFor(() => h.query.pushed.length === 2, "previous model delivered");
-    expect(model.mock.calls).toEqual([["opus"]]);
+    await waitFor(() => h.query.pushed.length === 3, "delivery after late success");
+    expect(model.mock.calls).toEqual([["opus"], ["opus"]]);
   } finally { late.resolve(); h.runner.shutdown(); await h.done; }
 });
 
@@ -233,8 +429,9 @@ test("prompt backpressure times out without sending a control request past the q
   }
   await h.start();
   try {
-    await waitFor(() => h.link.events.some(e => e.kind === Kind.ERROR), "delivery timeout", 1000);
-    expect(switchErrors(h)).toEqual([{ message: "Switching the CLI's model failed.", scope: "step", code: "model_switch_failed" }]);
+    await waitFor(() => selections(h).length === 1, "delivery timeout", 1000);
+    expect(selections(h)).toMatchObject([{ setting: { case: "model", value: { applied: "opus", effective: "sonnet" } }, reason: "" }]);
+    expect(switchErrors(h)).toEqual([]);
     release.resolve();
     await waitFor(() => h.query.pushed.length === 2, "both inputs delivered");
     expect(h.query.pushed.map(m => m.message.content)).toEqual(["first", "second"]);

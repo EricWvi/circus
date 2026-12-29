@@ -323,7 +323,7 @@ export function invalidateSession(queryClient: QueryClient, sessionId: string) {
  * streaming in the background is current when its page opens again.
  */
 export function invalidateSessionRead(queryClient: QueryClient, sessionId: string) {
-  void queryClient.invalidateQueries({ queryKey: queryKeys.session(sessionId), refetchType: "all" })
+  return queryClient.invalidateQueries({ queryKey: queryKeys.session(sessionId), refetchType: "all" })
 }
 
 /** The window over which `invalidateSessionLists` folds its calls into one refetch. */

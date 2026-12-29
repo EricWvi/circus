@@ -53,8 +53,9 @@ export type SessionConfig = Message<"circus.v1.SessionConfig"> & {
    * checks the effort), and starts the CLI with it as is (Claude Code:
    * --model <id>). Otherwise the session queues with
    * QUEUE_REASON_MODEL_UNAVAILABLE (main sessions and agents alike). Main
-   * sessions use the model from the last SendMessage that named one; an
-   * agent's model is fixed at creation and decides its agent kind.
+   * sessions take the model named by SendMessage. A ReportSettings whose
+   * applied model matches that choice can replace it with the effective model.
+   * An agent's model is fixed at creation and decides its agent kind.
    *
    * @generated from field: string model = 3;
    */
@@ -154,8 +155,9 @@ export type SessionConfig = Message<"circus.v1.SessionConfig"> & {
    * Codex accepts none, minimal, low, medium, high, xhigh, max or ultra when
    * listed in the selected model's supported_efforts. Invalid effort is
    * INVALID_ARGUMENT ("config.effort") at CreateSession or Rejected INVALID
-   * at AgentRequest.Create. Main sessions use the last effort named by
-   * SendMessage; an agent's effort is fixed at creation.
+   * at AgentRequest.Create. Main sessions take the effort named by SendMessage.
+   * A ReportSettings whose applied effort matches that choice can replace it
+   * with the effective effort. An agent's effort is fixed at creation.
    *
    * @generated from field: string effort = 7;
    */
@@ -1105,7 +1107,7 @@ export enum SessionEvent_Kind {
   CODEX_REVIEW = 31,
 
   /**
-   * Control plane only, durable. {"setting":"permission_mode"|"speed",
+   * Control plane only, durable. {"setting":"permission_mode"|"speed"|"model"|"effort",
    * "chosen":string,"effective":string,"reason"?:string}.
    * The effective value replaces the choice.
    *

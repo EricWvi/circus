@@ -373,6 +373,60 @@ func (o *ops) ApplyModelFallback(ctx context.Context, s store.Session, model sto
 	})
 }
 
+func (o *ops) ApplySelectionReport(ctx context.Context, f store.Fence, setting, applied, effective string) (bool, error) {
+	var changed bool
+	err := o.fenced(ctx, f, func(tx *ops) error {
+		s, err := tx.getSession(ctx, f.SessionID, f.Now)
+		if err != nil {
+			return err
+		}
+		if s.ParentSessionID != "" {
+			return store.ErrInvalid
+		}
+		switch setting {
+		case "model":
+			if !store.ValidModel(applied) || !store.ValidModel(effective) {
+				return store.ErrInvalid
+			}
+			if applied != s.Model || applied == effective {
+				return nil
+			}
+			// As in checkLeaseInputSelection, use the lease's provider even
+			// if the worker has since been assigned to another account.
+			p, err := tx.GetProvider(ctx, s.UserID, s.LeaseProviderID, f.Now)
+			if err != nil {
+				return err
+			}
+			row, ok := p.ModelOn(f.WorkerID, effective)
+			if !ok {
+				return store.ErrInvalid
+			}
+			if _, err := tx.exec(ctx, `UPDATE sessions SET model = ? WHERE session_id = ?`, effective, s.ID); err != nil {
+				return err
+			}
+			s.Model = effective
+			if err := tx.ApplyModelFallback(ctx, s, row); err != nil {
+				return err
+			}
+		case "effort":
+			if !store.ValidAgentEffort(s.Agent, applied) || !store.ValidAgentEffort(s.Agent, effective) {
+				return store.ErrInvalid
+			}
+			if applied != s.Effort || applied == effective {
+				return nil
+			}
+			if _, err := tx.exec(ctx, `UPDATE sessions SET effort = ? WHERE session_id = ?`, effective, s.ID); err != nil {
+				return err
+			}
+		default:
+			return store.ErrInvalid
+		}
+		changed = true
+		return nil
+	})
+	return changed && err == nil, err
+}
+
 func (o *ops) SaveSettings(ctx context.Context, s store.Session) error {
 	if s.ParentSessionID != "" || !store.ValidSpeed(s.Agent, s.Speed) || s.EffectiveSpeed != nil && !store.ValidSpeed(s.Agent, *s.EffectiveSpeed) {
 		return store.ErrInvalid

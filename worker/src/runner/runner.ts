@@ -210,7 +210,13 @@ interface Generation {
   // After a switch only a main response started under this selection can supply an estimate.
   responseSinceSwitch?: string;
   inputTail: Promise<void>;
-  setterPending?: boolean;
+  /** Only one setter can be in flight. Its input may belong to a later turn. */
+  pendingSwitch?: {
+    field: "model" | "effort";
+    inputId: string;
+    value: string;
+    state: "waiting" | "timedOut" | "reported";
+  };
   selectionRevision: { model: number; effort: number };
   /** Input ids whose setModel echo may still precede their command lifecycle. */
   modelEchoes: Map<string, string>;
@@ -1300,6 +1306,7 @@ export class SessionRunner {
       await this.#exited;
       return;
     }
+    this.#closeSelection(gen);
     this.#gen = undefined;
     gen.device?.abandon();
     gen.foreground?.clear();
@@ -1361,6 +1368,7 @@ export class SessionRunner {
     } catch (error) {
       failure = error;
     }
+    this.#closeSelection(gen);
     gen.published.end();
     if (handlerError !== undefined) {
       this.#core.fatal(handlerError);
@@ -1813,6 +1821,13 @@ export class SessionRunner {
 
   /** Flushes the turn's events, reports ENDED and applies its persistence marks. */
   async #reportEnded(turn: Turn, outcome: TurnOutcome, result?: Record<string, unknown>): Promise<void> {
+    const gen = this.#gen;
+    const pending = gen?.pendingSwitch;
+    if (pending?.state === "timedOut" && (turn.noteMarks.inputIds.includes(pending.inputId) ||
+        (turn.transfer?.stopped && turn.transfer.inputId === pending.inputId))) {
+      this.#core.selectionFailed(pending.field);
+      pending.state = "reported";
+    }
     const marks = this.#marks(turn, result !== undefined);
     this.#turn = undefined;
     this.#granted.clear();
@@ -2316,17 +2331,17 @@ export class SessionRunner {
   async #select(gen: Generation, { inputId, model, effort }: SessionReply_Inputs_Input): Promise<void> {
     if (model !== undefined) {
       if (this.#config) this.#config.model = model;
-      if (gen.setterPending || model !== gen.selectedModel) {
-        await this.#switchSetting(gen, "model", model, () => {
+      if (gen.pendingSwitch || model !== gen.selectedModel) {
+        await this.#switchSetting(gen, inputId, "model", model, () => {
           gen.modelEchoes.set(inputId, model);
           return gen.query.setModel(model);
         }, () => gen.modelEchoes.delete(inputId));
       }
     }
-    if (effort !== undefined) {
+    if (effort !== undefined && !gen.closing && !this.#core.ending) {
       if (this.#config) this.#config.effort = effort;
-      if (gen.setterPending || effort !== gen.effort) {
-        await this.#switchSetting(gen, "effort", effort, () => {
+      if (gen.pendingSwitch || effort !== gen.effort) {
+        await this.#switchSetting(gen, inputId, "effort", effort, () => {
           if (!isEffortLevel(effort)) throw new Error("unknown effort");
           return gen.query.applyFlagSettings({ effortLevel: effort });
         });
@@ -2349,55 +2364,81 @@ export class SessionRunner {
     gen.responseSinceSwitch = "";
   }
 
-  async #switchSetting(gen: Generation, field: "model" | "effort", value: string,
+  async #switchSetting(gen: Generation, inputId: string, field: "model" | "effort", value: string,
     apply: () => Promise<void>, rejected?: () => void): Promise<void> {
+    if (gen.pendingSwitch?.field === field && gen.pendingSwitch.value === value) return;
     const revision = ++gen.selectionRevision[field];
     const previous = field === "model" ? gen.selectedModel : gen.effort;
     const track = (next?: string) => {
       if (field === "model") this.#modelChanged(gen, next ?? "");
       else gen.effort = next;
     };
-    if (gen.setterPending) {
-      track();
-      this.#selectionFailed(field);
+    const refused = (reason = "") => {
+      // A slash command or an unanswered switch of this same field can
+      // leave us without a previous value to report.
+      if (this.#core.isAgent || !previous) {
+        this.#core.selectionFailed(field);
+        return;
+      }
+      if (this.#config?.[field] === value && gen.selectionRevision[field] === revision) this.#config[field] = previous;
+      this.#core.reportSetting(field, value, previous, reason);
+    };
+    if (gen.pendingSwitch) {
+      refused();
       return;
     }
     const deadline = performance.now() + this.#abortGraceMs;
-    let timedOut = false;
     try {
       await gen.prompt.delivered(this.#abortGraceMs);
-      if (gen.closing || this.#core.ending) return;
-      gen.setterPending = true;
-      // A request using the previous model can still emit a rate limit after the switch.
+    } catch {
+      // The SDK hasn't consumed the previous prompt. No setter was sent.
+      refused();
+      return;
+    }
+    if (gen.closing || this.#core.ending) return;
+    const pending: NonNullable<Generation["pendingSwitch"]> = { field, inputId, value, state: "waiting" };
+    gen.pendingSwitch = pending;
+    const usageModel = gen.usageModel;
+    // A request using the previous model can still emit a rate limit after the switch.
+    if (field === "model") gen.usageModel = undefined;
+    const request = Promise.resolve().then(apply).then(() => {
+      if (gen.pendingSwitch !== pending) return;
+      // An init that raced the acknowledgement may still use the old model.
       if (field === "model") gen.usageModel = undefined;
-      const request = Promise.resolve().then(apply).then(() => {
-        // An init that raced the acknowledgement may still use the old model.
-        if (field === "model") gen.usageModel = undefined;
-        if (gen.selectionRevision[field] === revision) {
-          if (field === "model") gen.requestedModel = value;
-          track(value);
-        }
-      }, error => {
-        rejected?.();
-        // A late rejection confirms the previous setting if no input superseded it.
-        if (timedOut && gen.selectionRevision[field] === revision) track(previous);
-        throw error;
-      }).finally(() => { gen.setterPending = false; });
+      if (gen.selectionRevision[field] === revision) {
+        if (field === "model") gen.requestedModel = value;
+        track(value);
+      }
+    }, error => {
+      rejected?.();
+      // The SDK rejects outstanding requests during teardown, sometimes
+      // before the message iterator tells us that the process exited.
+      if (gen.pendingSwitch !== pending || gen.closing || this.#core.ending ||
+          error?.transportError === "query_closed" || error?.transportError === "process_gone") {
+        this.#closeSelection(gen);
+        return;
+      }
+      if (field === "model") gen.usageModel ??= usageModel;
+      if (pending.state !== "waiting" && gen.selectionRevision[field] === revision) track(previous);
+      if (pending.state !== "reported") refused(clipUtf8(String(error), 512));
+    }).finally(() => {
+      if (gen.pendingSwitch === pending) gen.pendingSwitch = undefined;
+    });
+    try {
       await withTimeout(request, deadline - performance.now());
     } catch {
-      if (gen.setterPending) {
-        timedOut = true;
-        track();
-      }
-      this.#selectionFailed(field);
+      if (gen.pendingSwitch !== pending || gen.closing || this.#core.ending) return;
+      track();
+      pending.state = this.#core.isAgent ? "reported" : "timedOut";
+      if (this.#core.isAgent) this.#core.selectionFailed(field);
     }
   }
 
-  /** The input goes on under whatever the CLI runs: a quiet error of its step, named by its code. */
-  #selectionFailed(field: "model" | "effort"): void {
-    const message = `Switching the CLI's ${field} failed.`;
-    this.#log.warn(message, { session_id: this.sessionId });
-    this.#publisher.add(Kind.ERROR, errorPayload(message, "step", field === "model" ? "model_switch_failed" : "effort_switch_failed"));
+  /** Disarm before closing the SDK. Only a timed-out input could already be running. */
+  #closeSelection(gen: Generation): void {
+    const pending = gen.pendingSwitch;
+    gen.pendingSwitch = undefined;
+    if (pending?.state === "timedOut") this.#core.selectionFailed(pending.field);
   }
 
   #push(gen: Generation, input: SessionReply_Inputs_Input, silent: boolean, nowAfter: boolean, reminder?: string[],

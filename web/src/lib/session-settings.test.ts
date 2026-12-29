@@ -98,6 +98,15 @@ describe("a setting_changed event", () => {
     expect(settingChangedText(on, "codex")).toBe("速度现在是 Fast，而不是所选的 Ultra Fast")
   })
 
+  it("shows Codex effort changes with the names of both levels", () => {
+    const [down, up] = notices(
+      event(1, { setting: "effort", chosen: "ultra", effective: "medium", reason: "model_unsupported" }),
+      event(2, { setting: "effort", chosen: "medium", effective: "minimal" }),
+    )
+    expect(settingChangedText(down, "codex")).toBe("Effort is Medium, not Ultra as chosen")
+    expect(settingChangedText(up, "codex")).toBe("Effort is Minimal, not Medium as chosen")
+  })
+
   it("reads an effort the model no longer offers, in English and Chinese", async () => {
     const [effort] = notices(event(1, { setting: "effort", chosen: "max", effective: "medium", reason: "model_unsupported" }))
     expect(settingChangedText(effort, "claude_code")).toBe("Effort is Medium, not Max as chosen")

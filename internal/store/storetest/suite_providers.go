@@ -1051,3 +1051,41 @@ func testProviderQuotaLeaseGate(t *testing.T, b Backend) {
 	must(t, err)
 	mustEqual(t, "agent acquired at reset", after.Lease.ProviderID, p.ID)
 }
+
+func testSelectionReports(t *testing.T, b Backend) {
+	s, _ := open(t, b)
+	f := seed(t, s)
+	ctx := t.Context()
+	createSession(t, s, f, "main")
+	reportModels(t, s, getProvider(t, s, f.user.ID, baseProvider, t0), "w1", "model", "previous")
+	fence := acquire(t, s, "main", "w1", "boot", t0)
+	before := getSession(t, s, "main")
+	for _, tc := range []struct {
+		setting, applied, effective string
+		changed                     bool
+	}{
+		{"model", "model", "model", false},
+		{"effort", "medium", "medium", false},
+		{"model", "model", "previous", true},
+		{"effort", "medium", "low", true},
+		{"model", "model", "previous", false},
+		{"effort", "medium", "high", false},
+	} {
+		changed, err := s.ApplySelectionReport(ctx, fence, tc.setting, tc.applied, tc.effective)
+		must(t, err)
+		mustEqual(t, tc.setting, changed, tc.changed)
+	}
+	for _, tc := range [][3]string{
+		{"model", "previous", "bad model"}, {"model", "previous", "unoffered"},
+		{"effort", "low", "ultra"}, {"effort", "invalid", "low"},
+	} {
+		mustIs(t, errOf(s.ApplySelectionReport(ctx, fence, tc[0], tc[1], tc[2])), store.ErrInvalid)
+	}
+	before.Model, before.Effort = "previous", "low"
+	mustEqual(t, "only the current selection changed", getSession(t, s, "main"), before)
+	child := newSession("child", f)
+	child.ClientRequestID, child.ParentSessionID, child.Name, child.StartDirectory = "", "main", "child", "/work"
+	must(t, errOf(s.CreateSession(ctx, child, 10)))
+	agent := acquire(t, s, child.ID, "w1", "boot", t0)
+	mustIs(t, errOf(s.ApplySelectionReport(ctx, agent, "effort", "medium", "high")), store.ErrInvalid)
+}

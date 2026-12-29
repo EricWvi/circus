@@ -1457,13 +1457,16 @@ message ReportCache {
   string model = 6;
 }
 
-// Main sessions only. Report one setting at a time. Ok also acknowledges
-// stale observations whose applied choice no longer matches. Mode names
-// follow SessionConfig. Reason is optional diagnostic text (at most 512 bytes).
+// Main sessions only. Report the choice applied and the value in effect
+// for one permission mode, speed, model or effort, as named in SessionConfig.
+// Ok also acknowledges stale reports whose choice no longer matches.
+// Reason is optional diagnostic text (at most 512 bytes).
 message ReportSettings {
   oneof setting {
     Mode permission_mode = 1;
     Speed speed = 2;
+    Model model = 4;
+    Effort effort = 5;
   }
   string reason = 3;
   message Mode {
@@ -1471,6 +1474,14 @@ message ReportSettings {
     string effective = 2;
   }
   message Speed {
+    string applied = 1;
+    string effective = 2;
+  }
+  message Model {
+    string applied = 1;
+    string effective = 2;
+  }
+  message Effort {
     string applied = 1;
     string effective = 2;
   }

@@ -359,6 +359,14 @@ func (o *faultyOps) CodexTunnelAuthorities(ctx context.Context, scopes []store.C
 	return v, err
 }
 
+func (o *faultyOps) ApplySelectionReport(ctx context.Context, f store.Fence, setting, applied, effective string) (changed bool, err error) {
+	err = o.write(ctx, func(x store.Ops) error {
+		changed, err = x.ApplySelectionReport(ctx, f, setting, applied, effective)
+		return err
+	})
+	return
+}
+
 func (o *faultyOps) SaveSettings(ctx context.Context, s store.Session) error {
 	return o.write(ctx, func(x store.Ops) error { return x.SaveSettings(ctx, s) })
 }

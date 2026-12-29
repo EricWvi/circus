@@ -637,7 +637,7 @@ export interface CodexRetryEvent extends EventBase {
 
 /**
  * The control plane's notice that a main session's permission mode,
- * speed or effort runs other than the user chose (KIND_SETTING_CHANGED): the CLI
+ * model, speed or effort runs other than the user chose (KIND_SETTING_CHANGED): the CLI
  * refused a switch, or changed it on its own. The effective value became
  * the session's choice.
  */

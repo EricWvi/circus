@@ -1,11 +1,6 @@
-// The model and effort each session's composer has selected in this tab,
-// in memory: choosing one changes nothing anywhere else. A message sent from the
-// composer carries the selection (see `outbox.ts`); until one is chosen
-// here, a session shows its own, the values of the last message sent with
-// them. The selection marks an effort and a speed the user picked in the
-// composer, the only choices of them new sessions keep. A speed picked
-// while another model than the session's is selected waits here for the
-// message that switches to it; the session's own speed is the session's.
+// Keep unsent choices in this tab. After SendMessage the session supplies
+// the model and effort again, including changes reported by the CLI.
+// A speed picked for another model waits for the message that switches to it.
 
 import { useSyncExternalStore } from "react"
 
@@ -13,27 +8,25 @@ import type { SessionDetails, Speed } from "@/api/types"
 import type { ModelChoice } from "@/lib/models"
 
 /**
- * A composer's selection: `effortChosen` while its effort is one the user
- * picked here; `speedChosen`, the speed the user last picked here; `speed`,
- * a speed waiting for the next message.
+ * Only explicit edits live here. The session supplies each unedited field.
+ * A speed waiting for the next message is separate from the last speed picked.
  */
 export interface ComposerChoice extends ModelChoice {
-  effortChosen?: boolean
   speedChosen?: Speed
 }
 
-const selections = new Map<string, ComposerChoice>()
+const selections = new Map<string, Partial<ComposerChoice>>()
 const listeners = new Map<string, Set<() => void>>()
 
-function choose(sessionId: string, base: ComposerChoice, change: Partial<ComposerChoice>) {
-  selections.set(sessionId, { ...base, ...change })
+function choose(sessionId: string, change: Partial<ComposerChoice>) {
+  selections.set(sessionId, { ...selections.get(sessionId), ...change })
   for (const listener of listeners.get(sessionId) ?? []) listener()
 }
 
 /** The session's selection, and a way to change it. */
 export function useModelSelectionOf(
   session: Pick<SessionDetails, "sessionId" | "model" | "effort">,
-): [ComposerChoice, (change: Partial<ComposerChoice>) => void] {
+): [ComposerChoice & { effortChosen: boolean }, (change: Partial<ComposerChoice>) => void] {
   const { sessionId } = session
   const chosen = useSyncExternalStore(
     (listener) => {
@@ -47,19 +40,24 @@ export function useModelSelectionOf(
     },
     () => selections.get(sessionId),
   )
-  const selection = chosen ?? { model: session.model, effort: session.effort }
-  return [selection, (change) => choose(sessionId, selection, change)]
+  const selection = {
+    ...chosen,
+    model: chosen?.model ?? session.model,
+    effort: chosen?.effort ?? session.effort,
+    effortChosen: chosen?.effort !== undefined,
+  }
+  return [selection, (change) => choose(sessionId, change)]
 }
 
-/**
- * Forgets the speed waiting for the next message once a message took it:
- * the session's own speed shows from then on. A speed picked again since
- * stays.
- */
-export function forgetSentSpeed(sessionId: string, speed: Speed) {
+/** Release only the choices this message carried. Keep newer edits in this tab. */
+export function forgetSentSelection(sessionId: string, sent: Partial<ModelChoice>) {
   const selection = selections.get(sessionId)
-  if (selection?.speed !== speed) return
-  choose(sessionId, selection, { speed: undefined })
+  if (!selection) return
+  const change: Partial<ComposerChoice> = {}
+  if (sent.model !== undefined && selection.model === sent.model) change.model = undefined
+  if (sent.effort !== undefined && selection.effort === sent.effort) change.effort = undefined
+  if (sent.speed !== undefined && selection.speed === sent.speed && selection.model === sent.model) change.speed = undefined
+  if (Object.keys(change).length > 0) choose(sessionId, change)
 }
 
 /** Forgets every selection; for tests. */

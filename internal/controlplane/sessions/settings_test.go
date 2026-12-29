@@ -123,6 +123,9 @@ func TestAgentLosesFastBetweenTurns(t *testing.T) {
 	f.codexSessionInMode("child", false)
 	offerTo(t, ev, "child")
 	epoch := acquire(t, c, "child")
+	for _, r := range []*pb.ReportSettings{modelSettingReport(codexTestModel, "other"), effortSettingReport("ultra", "high")} {
+		wantRejected(t, call(t, c, wc.Op("child", epoch, r)), pb.SessionReply_Rejected_CODE_INVALID)
+	}
 	turn(t, c, "child", epoch, 1)
 	models := codexModels("high")
 	models[0].SupportedSpeeds = nil
@@ -150,5 +153,118 @@ func TestAgentLosesFastBetweenTurns(t *testing.T) {
 	const line = "<speed>standard (model_unsupported)</speed>"
 	if len(notes) != 2 || strings.Count(notes[0].Text+notes[1].Text, line) != 1 {
 		t.Fatalf("agent notes = %v", notes)
+	}
+}
+
+func modelSettingReport(applied, effective string) *pb.ReportSettings {
+	return &pb.ReportSettings{Setting: &pb.ReportSettings_Model_{Model: &pb.ReportSettings_Model{Applied: applied, Effective: effective}}, Reason: "refused"}
+}
+
+func effortSettingReport(applied, effective string) *pb.ReportSettings {
+	return &pb.ReportSettings{Setting: &pb.ReportSettings_Effort_{Effort: &pb.ReportSettings_Effort{Applied: applied, Effective: effective}}}
+}
+
+func TestSelectionReports(t *testing.T) {
+	f := newFixture(t)
+	c, _, epoch := held(t, f)
+	before := f.get("s1")
+	report := func(r *pb.ReportSettings) *pb.SessionReply {
+		return call(t, c, wc.Op("s1", epoch, r))
+	}
+	refreshes := func() (n int) {
+		for _, event := range f.bus.live() {
+			if event.Kind == pb.SessionEvent_KIND_SETTINGS {
+				n++
+			}
+		}
+		return
+	}
+	const previous = "claude-opus-5-5"
+	long := modelSettingReport("m", previous)
+	long.Reason = strings.Repeat("x", 513)
+	for _, r := range []*pb.ReportSettings{
+		long, {}, modelSettingReport("", previous), modelSettingReport("m", "bad model"),
+		modelSettingReport("m", strings.Repeat("x", store.MaxProviderModelBytes+1)),
+		modelSettingReport("m", "unknown"), effortSettingReport("medium", "ultra"), effortSettingReport("bad", "high"),
+	} {
+		wantRejected(t, report(r), pb.SessionReply_Rejected_CODE_INVALID)
+	}
+	for _, r := range []*pb.ReportSettings{
+		modelSettingReport(previous, "m"), effortSettingReport("high", "low"), modelSettingReport("m", "m"), effortSettingReport("medium", "medium"),
+	} {
+		wantOk(t, report(r), false)
+	}
+	if got := f.get("s1"); got.Model != before.Model || got.Effort != before.Effort || got.LastEventSeq != before.LastEventSeq || refreshes() != 0 {
+		t.Fatal("invalid, stale or matching reports changed settings")
+	}
+	wantOk(t, report(modelSettingReport("m", previous)), false)
+	wantOk(t, report(effortSettingReport("medium", "low")), false)
+	got := f.get("s1")
+	if got.Model != previous || got.Effort != "low" || got.LeaseProviderID != before.LeaseProviderID || refreshes() != 2 || f.bus.seq("s1") != uint64(got.LastEventSeq) {
+		t.Fatalf("selection after reports = %+v, refreshes = %d", got, refreshes())
+	}
+	page, err := f.st.ReadEvents(t.Context(), store.EventFilter{SessionID: "s1", AfterSeq: before.LastEventSeq, Limit: 10, MaxBytes: 4096})
+	must(t, err)
+	want := []map[string]string{
+		{"setting": "model", "chosen": "m", "effective": previous, "reason": "refused"},
+		{"setting": "effort", "chosen": "medium", "effective": "low"},
+	}
+	if len(page.Events) != len(want) {
+		t.Fatalf("events = %v", page.Events)
+	}
+	for i, event := range page.Events {
+		var notice map[string]string
+		must(t, json.Unmarshal(event.Payload, &notice))
+		if event.Kind != store.EventKindSettingChanged || !maps.Equal(notice, want[i]) {
+			t.Fatalf("notice = %v", notice)
+		}
+	}
+}
+
+func TestReportedModelRepairsUnsupportedSettings(t *testing.T) {
+	f := newFixture(t)
+	c, _, epoch := held(t, f)
+	ctx := t.Context()
+	p := f.stored(baseProvider)
+	stored, err := f.st.SetWorkerProviderModels(ctx, f.workers[0].Identity.ID, p.ID, p.UpdatedAt, "new", []store.OfferedModel{
+		{ModelID: "m", SupportedSpeeds: []string{"fast"}, SupportedEfforts: []string{"medium", "max"}},
+		{ModelID: "previous", SupportedEfforts: []string{"high", "low"}},
+	}, ms(f))
+	must(t, err)
+	if !stored {
+		t.Fatal("model report was not stored")
+	}
+	before := f.get("s1")
+	before.Speed = "fast"
+	must(t, f.st.SaveSettings(ctx, before))
+	effort := "max"
+	_, err = f.st.SubmitInput(ctx, store.Input{SessionID: before.ID, InputID: "select", ClientMsgID: "select", Kind: store.InputUser,
+		Text: "select", Priority: store.InputNormal, CreatedAt: ms(f), Effort: &effort})
+	must(t, err)
+	wantOk(t, call(t, c, wc.Op(before.ID, epoch, modelSettingReport("m", "previous"))), false)
+	got := f.get(before.ID)
+	if got.Model != "previous" || got.Speed != "standard" || got.EffectiveSpeed == nil || *got.EffectiveSpeed != "standard" || got.Effort != "high" {
+		t.Fatalf("settings after fallback = %+v", got)
+	}
+	page, err := f.st.ReadEvents(ctx, store.EventFilter{SessionID: before.ID, AfterSeq: before.LastEventSeq, Limit: 10, MaxBytes: 4096})
+	must(t, err)
+	want := []map[string]string{
+		{"setting": "model", "chosen": "m", "effective": "previous", "reason": "refused"},
+		{"setting": "speed", "chosen": "fast", "effective": "standard", "reason": "model_unsupported"},
+		{"setting": "effort", "chosen": "max", "effective": "high", "reason": "model_unsupported"},
+	}
+	if len(page.Events) != len(want) || f.bus.seq(before.ID) != uint64(got.LastEventSeq) {
+		t.Fatalf("events after fallback = %v", page.Events)
+	}
+	for i, event := range page.Events {
+		var notice map[string]string
+		must(t, json.Unmarshal(event.Payload, &notice))
+		if event.Kind != store.EventKindSettingChanged || !maps.Equal(notice, want[i]) {
+			t.Fatalf("notice = %v", notice)
+		}
+	}
+	inputs := call(t, c, wc.TakeInputs(before.ID, epoch)).GetInputs().GetInputs()
+	if len(inputs) != 2 || inputs[1].GetEffort() != "high" {
+		t.Fatalf("inputs after fallback = %v", inputs)
 	}
 }

@@ -285,6 +285,10 @@ type SessionOps interface {
 	// ApplyModelFallback repairs stale model settings and unpersisted delivery
 	// selections inside the transaction granting a new lease.
 	ApplyModelFallback(ctx context.Context, s Session, model OfferedModel) error
+	// ApplySelectionReport replaces a main session's model or effort under
+	// its lease. Invalid values and agent sessions return ErrInvalid. Stale
+	// or matching observations return false without changing the session.
+	ApplySelectionReport(ctx context.Context, f Fence, setting, applied, effective string) (bool, error)
 	// SaveSettings writes choices and confirmations together inside a transaction.
 	SaveSettings(ctx context.Context, s Session) error
 	// SetSessionsArchived changes the archive status of 1..MaxSessionBatch

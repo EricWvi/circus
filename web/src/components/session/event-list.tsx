@@ -248,7 +248,7 @@ export function SettingChangedRow({ event, agent }: { event: SettingChangedEvent
   const reason = event.reason.trim()
   let Icon = ShieldIcon
   if (event.setting === "speed") Icon = event.effective === "standard" ? ZapOffIcon : ZapIcon
-  else if (event.setting === "model") Icon = ArrowRightLeftIcon
+  else if (event.setting === "model" || event.setting === "effort") Icon = ArrowRightLeftIcon
   return (
     <p className="flex items-start gap-1.5 text-xs text-muted-foreground" data-setting-changed={event.setting}>
       <Icon className="mt-px size-3 shrink-0" aria-hidden />

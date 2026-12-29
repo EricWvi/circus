@@ -5,13 +5,13 @@
 import type { TFunction } from "i18next"
 
 import type { AgentNoteSpeed, AgentSpeedMark } from "@/lib/agent-sessions"
-import { isEffort, isSpeed } from "@/lib/models"
+import { isKnownEffort, isSpeed } from "@/lib/models"
 
 /** A speed's name, the same English name in every language; a tier this client doesn't know as it is. */
 export const speedLabel = (t: TFunction, speed: string): string => (isSpeed(speed) ? t(`models.speeds.${speed}`) : speed)
 
 /** An effort's name in the UI's language; one this client doesn't know as it is. */
-export const effortLabel = (t: TFunction, effort: string): string => (isEffort(effort) ? t(`models.efforts.${effort}`) : effort)
+export const effortLabel = (t: TFunction, effort: string): string => (isKnownEffort(effort) ? t(`models.efforts.${effort}`) : effort)
 
 /**
  * One short sentence on what an agent runs at: "Runs at Standard, not

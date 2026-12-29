@@ -353,19 +353,15 @@ export function addStepErrorsDemo(state: MockState, now: number) {
   if (!made) return
   const { session, r } = made
   const step = (message: string, code?: string) => r.durable("error", { message, scope: "step", ...(code ? { code } : {}) })
-  /**
-   * A turn that went on: `before` records what failed before the turn
-   * started (the worker switches the model and effort before TURN_STARTED),
-   * `inside` what failed once the input reached the agent.
-   */
-  const went = (text: string, reply: string, { before, inside }: { before?: () => void; inside?: () => void }) => {
+  // An unanswered switch times out silently. Only the turn's end makes it a step error.
+  const went = (text: string, reply: string, { unanswered, inside }: { unanswered?: () => void; inside?: () => void }) => {
     const inputId = r.input(text)
-    before?.()
     r.turnStarted()
     r.durable("user", userMessage(inputId, text))
     inside?.()
     r.text(reply, `msg_${nanoid()}`, false, inputId)
     r.durable("result", result(reply, inputId))
+    unanswered?.()
   }
   went("Push the release branch", "I couldn't get your approval for the push, so the branch stays local for now.", {
     inside: () => step("Asking for approval of Bash failed: LIMIT: too many pending approvals", "approval_request_failed"),
@@ -378,12 +374,12 @@ export function addStepErrorsDemo(state: MockState, now: number) {
     inside: () => step("A USER event of 9437312 bytes was too large to publish.", "event_too_large"),
   })
   went("Switch to Opus for the review", "Reviewed: two nits in session-view.tsx, nothing blocking.", {
-    before: () => step("Switching the CLI's model failed.", "model_switch_failed"),
+    unanswered: () => step("Switching the CLI's model failed.", "model_switch_failed"),
     // The CLI's first answer in the turn reports the speed it refused.
     inside: () => r.durable("setting_changed", { setting: "speed", chosen: "fast", effective: "standard", reason: "extra_usage_disabled" }),
   })
   went("Think harder about the race", "The race is in the lease renewal: the timer outlives the lease.", {
-    before: () => step("Switching the CLI's effort failed.", "effort_switch_failed"),
+    unanswered: () => step("Switching the CLI's effort failed.", "effort_switch_failed"),
   })
   went("Go on in auto mode", "Done: the renewal timer stops with its lease now.", {
     inside: () => step("Auto mode could not reach its server check; tool calls are checked locally."),

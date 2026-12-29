@@ -232,7 +232,9 @@ export function SessionView({
     local: session.local,
   })
   const models = available.models
-  const [modelOpen, setModelOpen] = useState(false)
+  // A refusal can change which rows the panel offers. Hold its displayed
+  // selection until it closes, while sends keep following the session.
+  const [panelChoice, setPanelChoice] = useState<Pick<SessionDetails, "model" | "effort"> | null>(null)
   const queryClient = useQueryClient()
   // The lease isn't announced live: read the session, the workers and the
   // providers again for its worker's models.
@@ -241,7 +243,7 @@ export function SessionView({
       invalidateSessionRead(queryClient, sessionId)
       available.refresh()
     }
-    setModelOpen(open)
+    setPanelChoice(open ? { model: selection.model, effort } : null)
   }
   // The composer's model and effort, here only, sent with each message; a speed picked for another model, with the next.
   const [selection, select] = useModelSelectionOf(session)
@@ -350,8 +352,8 @@ export function SessionView({
         ...(speedStays ? { speed } : {}),
       })
     }
-    // The message shows in the conversation, failed or not; nothing to do here. A speed
-    // it carries leaves the selection once the server took it (the outbox's `onSent`).
+    // The message shows in the conversation, failed or not; nothing to do here. Choices
+    // it carries leave the composer once the server takes them (the outbox's `onSent`).
     outbox.send(sessionId, text, { choice, attachments }).catch(() => {})
   }
 
@@ -903,8 +905,8 @@ export function SessionView({
                     models !== undefined && (
                       <ModelPanel
                         agent={session.agent}
-                        model={selection.model}
-                        effort={effort}
+                        model={panelChoice?.model ?? selection.model}
+                        effort={panelChoice?.effort ?? effort}
                         speed={speed}
                         models={models}
                         inSession
@@ -913,22 +915,26 @@ export function SessionView({
                         providerGone={leaseProviderGone}
                         reason={available.reason}
                         leased={session.leaseProviderId !== ""}
-                        open={modelOpen}
+                        open={panelChoice !== null}
                         onOpenChange={openModels}
                         onModelChange={(model) => {
                           // An effort the new model doesn't take gives way to its start effort, no longer a
                           // choice; a speed waiting for the next message that it doesn't offer, to the session's.
                           const offered = models.find((m) => m.modelId === model)
-                          const nextEffort = keptEffort(selection.effort, session.agent, offered)
+                          const nextEffort = keptEffort(panelChoice?.effort ?? effort, session.agent, offered)
+                          setPanelChoice({ model, effort: nextEffort })
                           const speedWaits = selection.speed !== undefined && speedsFor(session.agent, offered).includes(selection.speed)
                           select({
                             model,
-                            effort: nextEffort,
-                            effortChosen: selection.effortChosen === true && nextEffort === selection.effort,
+                            // Only an unsent effort edit can override the session's effort.
+                            effort: selection.effortChosen && nextEffort === selection.effort ? nextEffort : undefined,
                             speed: speedWaits ? selection.speed : undefined,
                           })
                         }}
-                        onEffortChange={(next) => select({ effort: next, effortChosen: true })}
+                        onEffortChange={(next) => {
+                          setPanelChoice({ model: panelChoice?.model ?? selection.model, effort: next })
+                          select({ effort: next })
+                        }}
                         onSpeedChange={changeSpeed}
                         runningOther={runningOther}
                       />

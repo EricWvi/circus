@@ -71,6 +71,7 @@ panel writes these parameters for its scenarios, with the switches'
 | `?mock=viewfull` | `View full demo: the session's history filled` in circus, whose durable view is full ([Sessions](sessions.md#sessions)) |
 | `?mock=approvals` | `Approvals demo: decided approval cards` in circus, with an approved, a denied and a pushed-out Bash approval ([Sessions](sessions.md#sessions)) |
 | `?mock=settings` | `Settings demo: the CLI's answers to settings changes` in circus, with every notice of a setting the CLI ran other than chosen, and a "CLI" that refuses any speed but Standard ([Sessions](sessions.md#sessions)) |
+| `?mock=switchrefused` | The CLI in `web-vite` refuses model and effort switches. The composer returns to the value in effect ([Sessions](sessions.md#sessions)). |
 | `?mock=turnerrors` | `Turn errors demo: every cause a failed or unstarted turn names` in circus, a Codex session whose turns each failed or couldn't start for another reason ([Sessions](sessions.md#sessions)) |
 | `?mock=steperrors` | `Step errors demo: what failed while a turn went on` in circus, a Claude Code session whose turns each went on after something failed inside them ([Sessions](sessions.md#sessions)) |
 | `?mock=streamdrop`, `?mock=streamdown` | Session streams drop as the states panel's stream switch does ("Drops once", "Stays down") when the switch is off ([Global switches](states-panel.md#global-switches)) |

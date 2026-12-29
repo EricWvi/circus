@@ -416,14 +416,20 @@ code 说明用户能修正或等它过去的原因（`start` 的 code），或�
 | `approval_request_failed` | `step` | 控制面拒绝了工具审批请求（RequestApproval 被拒绝，比如 LIMIT） | Claude Code：来自 `canUseTool`，这次调用被拒绝。Codex：在 ask 模式下拒绝一个审批请求时 |
 | `question_request_failed` | `step` | 控制面拒绝了提问请求 | Claude Code：模型的 `AskUserQuestion`（见上文）。Codex：`item/tool/requestUserInput` |
 | `event_too_large` | `step` | 某个视图事件超过了 worker 能发布的大小 | worker 用这个错误取代那个事件时；消息里写明它的类型和大小 |
-| `model_switch_failed` | `step` | 在输入之前切换 CLI 的模型失败 | Claude Code：`setModel` 被拒绝或超时，或者另一项设置的切换还没有应答 |
-| `effort_switch_failed` | `step` | 在输入之前切换 CLI 的推理强度失败 | Claude Code：同模型，用的是 `applyFlagSettings({effortLevel})` |
+| `model_switch_failed` | `step` | worker 未能确认模型切换结果 | Claude Code 主会话中无法确认 `setModel` 的结果，或者 agent 会话切换失败。 |
+| `effort_switch_failed` | `step` | worker 未能确认推理强度切换结果 | `applyFlagSettings({effortLevel})` 遵循同样的规则。 |
 
-无论 worker 能否知道之后实际运行的是哪个值，模型或推理强度切换失败都是 `step` 错误：被拒绝后原来的值不变，但超时的切换在 CLI 迟到的应答之前无法得知。ReportSettings 只携带权限模式和速度，所以 CLI 保留原来的模型或推理强度时，不会有 SETTING_CHANGED 记录下来。（Web UI 能读取设置为 `model`、带 `chosen` 和 `effective` 模型 ID 的 SETTING_CHANGED，但目前没有任何一方发送它。）
+在 Claude Code 主会话中，如果切换被拒绝或跳过，而 worker 知道原来的模型或推理强度仍然生效，就会用 ReportSettings 上报。已发给 CLI 的请求超时后，输入照常交给 CLI，worker 暂不发布事件，等待应答。迟到的成功应答无需发布事件。迟到的拒绝应答确认原值仍然生效，worker 就会上报原值。如果接收这条输入的轮次先结束，或者查询先关闭，worker 会发布一次 `step` 错误，此后即使收到应答也不再上报。若切换失败时原值未知，例如刚执行过斜杠命令，也会发布 `step` 错误。agent 会话不能使用 ReportSettings，每次失败都立即发布错误。
 
 控制面为 agent 的停止通知（`agent_stopped`）保留它最近一次的错误；它跳过 `step` 错误，这类错误从来不是这一轮或这次启动的问题。
 
 Codex 轮次自身的失败以 `CODEX_ERROR` 事件到达，内容是 app-server 原样发出的错误通知。其中的 `error.codexErrorInfo` 说明原因，Web UI 从它推出同一类 code（见 Web UI 的 `readCodexError`）。
+
+**SETTING_CHANGED 和 SETTINGS**
+
+控制面用生效值替换主会话的选择时，会记录一条持久的 `SETTING_CHANGED`。例如，CLI 保持原来的推理强度时，事件可以携带 `{"setting":"effort","chosen":"high","effective":"medium","reason":"unsupported"}`。`setting` 为 `permission_mode`、`speed`、`model` 或 `effort`。`chosen` 和 `effective` 都用 SessionConfig 中的字符串表示。可选的 `reason` 是诊断文本，只在开发者模式下显示。授予租约时，控制面也可能重置模型不支持的速度或推理强度，原因为 `model_unsupported`。
+
+控制面还会发布载荷为 `{}` 的临时事件 `SETTINGS`。客户端重新读取 GetSession，显示当前选择。上报已过期，或上报的模型或推理强度与选择相同时，这两种事件都不会产生。详见[设置上报](worker-link.zh.md#设置上报)。
 
 ## 损坏的 transcript
 

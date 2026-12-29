@@ -13,7 +13,7 @@ import { workspaceFromPayload, type LiveWorkspace } from "@/lib/workspace"
 import { messageAttachmentsOf } from "@/lib/attachment-refs"
 import { answerLine, ASK_USER_QUESTION, CODEX_ASYNC_USER_INPUT, parseAnswers, parseQuestions } from "@/lib/questions"
 import { serverNow } from "@/lib/server-clock"
-import { isEffort, isSpeed } from "@/lib/models"
+import { isKnownEffort, isSpeed } from "@/lib/models"
 import { nativeToolName } from "@/lib/tool-names"
 
 import { settleEvents, type SettleReason } from "../settle"
@@ -1389,7 +1389,7 @@ class Builder {
   }
 
   /**
-   * A recorded notice that the session's permission mode, speed or effort runs
+   * A recorded notice that the session's permission mode, model, speed or effort runs
    * other than chosen: one line. A setting or value this client doesn't
    * know shows nothing.
    */
@@ -1402,7 +1402,7 @@ class Builder {
       this.add({ ...base, setting: "model", chosen: p.chosen, effective: p.effective })
     } else if (p.setting === "speed" && typeof p.chosen === "string" && isSpeed(p.chosen) && typeof p.effective === "string" && isSpeed(p.effective)) {
       this.add({ ...base, setting: "speed", chosen: p.chosen, effective: p.effective })
-    } else if (p.setting === "effort" && typeof p.chosen === "string" && isEffort(p.chosen) && typeof p.effective === "string" && isEffort(p.effective)) {
+    } else if (p.setting === "effort" && typeof p.chosen === "string" && isKnownEffort(p.chosen) && typeof p.effective === "string" && isKnownEffort(p.effective)) {
       this.add({ ...base, setting: "effort", chosen: p.chosen, effective: p.effective })
     }
   }

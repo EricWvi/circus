@@ -8,7 +8,7 @@ import type { AgentLink, IssueLink, LibraryLink } from "../link/index.js";
 import { LibraryTools } from "../library/index.js";
 import type { Logger } from "../log.js";
 import { CodedError, EventPublisher, Kind, errorPayload } from "./events.js";
-import { FencedError, ReleaseRequiredError, SessionOps, type LinkPort, type ReadyWaiter, type Semaphore } from "./ops.js";
+import { FencedError, RejectedError, ReleaseRequiredError, SessionOps, type LinkPort, type ReadyWaiter, type Semaphore } from "./ops.js";
 
 export interface SessionCoreDeps {
   link: LinkPort;
@@ -208,12 +208,26 @@ export class SessionCore {
   }
 
   // Preserve observation order even across reconnects and rapid switches.
-  reportSetting(setting: "permissionMode" | "speed", applied: string, effective: string, reason = ""): void {
+  reportSetting(setting: "permissionMode" | "speed" | "model" | "effort", applied: string, effective: string, reason = ""): void {
     if (this.isAgent || this.ending) return;
     const value = create(ReportSettingsSchema, { reason, setting: { case: setting, value: { applied, effective } } });
     this.#reports = this.#reports.then(async () => {
       if (!this.ending) await this.ops.call({ case: "reportSettings", value });
-    }).catch((error: unknown) => this.fatal(error));
+    }).catch((error: unknown) => {
+      // The lease's provider or its catalog can change while the CLI is running.
+      if ((setting === "model" || setting === "effort") && error instanceof RejectedError &&
+          (error.code === RejectCode.INVALID || error.code === RejectCode.NOT_FOUND)) {
+        this.selectionFailed(setting, error);
+        return;
+      }
+      this.fatal(error);
+    });
+  }
+
+  selectionFailed(field: "model" | "effort", rejection?: RejectedError): void {
+    const message = `Switching the CLI's ${field} failed.`;
+    this.#log.warn(message, { session_id: this.sessionId, ...(rejection && { report_error: rejection.message }) });
+    this.publisher.add(Kind.ERROR, errorPayload(message, "step", field === "model" ? "model_switch_failed" : "effort_switch_failed"));
   }
 
   /** A turn starts a new idle period and drops a deferred ReleaseIdle. */

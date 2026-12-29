@@ -144,6 +144,35 @@ Semantics:
 - WorkerDownlink field 11 and name `job_event` are reserved; WorkerJobEvent
   is removed. The server sends no GoAway on this link.
 
+## Settings reports
+
+A worker holding a main session's lease sends `ReportSettings` as a
+SessionRequest. Each request names one of `permission_mode`, `speed`,
+`model` or `effort`. Its `applied` string names the choice the worker tried
+to apply and its `effective` string names the value in effect. The optional
+top-level `reason` carries up to 512 UTF-8 bytes of diagnostic text.
+
+The control plane answers `INVALID` for an agent session or invalid values.
+A model ID follows the same rules as in SendMessage. The replacement
+model must be offered by the lease's worker with its provider. Each effort
+must be valid for the session's agent. If the session's choice has moved
+on from `applied`, the reply is `ok` and nothing changes. Matching values
+can confirm permission mode or speed. For model and effort they have no
+effect. A different effective value replaces the current choice and the
+control plane records `SETTING_CHANGED` and publishes `SETTINGS`.
+
+Claude Code switches model and effort before delivering the input. The
+previous value stays in effect if the CLI refuses the switch, another
+pending setter prevents the request, or the SDK takes too long to consume
+the previous prompt for the worker to send the request. The worker reports
+that value when known, including the CLI's reason when available. Once a
+request has been sent, a timeout leaves its outcome unknown. A refusal
+before the input's turn ends or the query closes still gets a report.
+Success needs no report. If neither answer arrives in time, the worker
+publishes one `step` error. Agent sessions use a `step` error on every
+failure. Codex takes its model and effort at turn start. See
+[ERROR and SETTING_CHANGED](turns.md#worker-event-payloads).
+
 ## Attachments on the worker link
 
 A worker uses `AttachmentRequest` on its authenticated link for the session

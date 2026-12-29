@@ -247,6 +247,43 @@ describe("provider reports", () => {
     }
   });
 
+  test("a refused model switch keeps usage and context on the previous model", async () => {
+    const steps = textWith(rateLimit(0.09, 1796035200, overage));
+    const previous = "claude-fable-5-2[1m]";
+    initOf(steps).model = previous;
+    const h = new Harness([steps], {
+      lease: lease => { lease.config!.model = previous; },
+      replay: { onQuery: q => {
+        Object.assign(q, { setModel: vi.fn().mockRejectedValue(new Error("refused")) });
+        q.context = () => ({ model: previous, maxTokens: 100, totalTokens: 10, categories: [] });
+      } },
+    });
+    h.link.addInput({ inputId: ID1, kind: InputKind.USER, text: "switch", model: "claude-opus-5-5" });
+    await h.start();
+    try {
+      await waitFor(() => ended(h).length === 1 && h.link.events.some(e => e.payload.selected_model === previous), "context after refusal");
+      expect(h.link.providerStates[0]?.usage?.windows.filter(w => w.modelScoped)).toMatchObject([{ modelMatch: "claude-fable-5-2" }]);
+    } finally { h.runner.shutdown(); await h.done; }
+  });
+
+  test("a mid-turn refusal restores the model confirmed by init for later rate limits", async () => {
+    const steps = textWith(rateLimit(0.09, 1796035200, overage));
+    initOf(steps).model = "claude-fable-5-2[1m]";
+    steps.splice(steps.findIndex(s => s.t === "msg" && s.m.type === "rate_limit_event"), 0, { t: "push", i: 1 });
+    const h = new Harness([steps], {
+      replay: { onQuery: q => Object.assign(q, { setModel: vi.fn().mockRejectedValue(new Error("refused")) }) },
+    });
+    h.link.addInput({ inputId: ID1, text: "first" });
+    await h.start();
+    try {
+      await waitFor(() => h.link.reports.length === 1, "turn started");
+      h.link.addInput({ inputId: crypto.randomUUID(), kind: InputKind.USER, text: "switch", model: "opus" });
+      h.runner.nudge([Reason.INPUT], 0n);
+      await waitFor(() => ended(h).length === 1, "original turn ended");
+      expect(h.link.providerStates[0]?.usage?.windows.filter(w => w.modelScoped)).toMatchObject([{ modelMatch: "claude-fable-5-2" }]);
+    } finally { h.runner.shutdown(); await h.done; }
+  });
+
   test("a rate limit after setModel and before the old turn ends contributes only account windows", async () => {
     const steps = textWith(rateLimit(0.09, 1796035200, overage));
     initOf(steps).model = "claude-fable-5-2[1m]";

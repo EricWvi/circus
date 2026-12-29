@@ -128,6 +128,14 @@ AttachmentRequest 得到一个 AttachmentReply。SubmitCall 保留其现有的�
 - WorkerDownlink 的字段 11 和名称 `job_event` 为保留项；WorkerJobEvent
   已被移除。服务器在此链路上不发送 GoAway。
 
+## 设置上报
+
+持有主会话租约的 worker 通过 SessionRequest 发送 `ReportSettings`。每次上报 `permission_mode`、`speed`、`model` 或 `effort` 中的一项。`applied` 是 worker 尝试应用的选择，`effective` 是实际生效的值，两者都是字符串。顶层可选字段 `reason` 携带最多 512 个 UTF-8 字节的诊断文本。
+
+agent 会话上报或值无效时，控制面返回 `INVALID`。模型 ID 遵循 SendMessage 的规则。替换后的模型必须由租约的 worker 通过该租约的提供方提供。推理强度的两个值都必须适用于该会话的 agent 类型。若会话当前选择已不同于 `applied`，控制面返回 `ok`，会话保持不变。两个值相同时，可以确认权限模式或速度已生效，对模型和推理强度则不做任何处理。生效值与选择不同时，控制面用生效值替换当前选择，记录 `SETTING_CHANGED` 并发布 `SETTINGS`。
+
+Claude Code 在交付输入前切换模型和推理强度。如果 CLI 拒绝切换，另一项切换仍在等待应答而使请求被跳过，或者 SDK 迟迟没有取走上一条输入以致 worker 未能发送请求，原值继续生效。worker 知道原值时就会上报，并在 CLI 给出原因时附上原因。请求发出后若超时，结果暂时未知。如果在接收这条输入的轮次结束或查询关闭之前收到拒绝应答，worker 仍会上报。成功无需上报。若届时仍未收到应答，worker 发布一次 `step` 错误。agent 会话每次切换失败都发布 `step` 错误。Codex 在轮次开始时取得模型和推理强度。详见 [ERROR 和 SETTING_CHANGED](turns.zh.md#worker-事件载荷)。
+
 ## worker 链路上的附件
 
 worker 在其已认证链路上，为 `session_id` 和 `epoch` 指定的会话使用

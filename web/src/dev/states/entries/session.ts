@@ -498,6 +498,7 @@ export const sessionEntries: Entry[] = [
       "permissionMode.modes.auto.name",
       "session.settingChanged.speed",
       "session.settingChanged.model",
+      "session.settingChanged.effort",
       "models.triggerLabel",
       "models.triggerLabelSpeed",
       "models.triggerLabelModel",
@@ -584,6 +585,25 @@ export const sessionEntries: Entry[] = [
           await p.until("the refusal in the conversation", () => rows() > before)
         },
       },
+      ...(["model", "effort"] as const).map((setting) => ({
+        id: `${setting}-refused`,
+        title: setting === "model"
+          ? { en: "Model switch refused", zh: "模型切换被拒绝" }
+          : { en: "Effort switch refused", zh: "推理强度切换被拒绝" },
+        presets: ["switchrefused" as const],
+        route: "/p/circus/s/web-vite",
+        play: async (p: Play) => {
+          const chosen = setting === "model" ? "proxy-fable-max" : p.t("models.efforts.high")
+          const effective = setting === "model" ? "Opus 5.5" : p.t("models.efforts.medium")
+          await openModels(p)
+          await p.click("radio", chosen)
+          await p.press("Escape")
+          await p.find("button", p.tp("models.triggerLabel", { [setting]: chosen }))
+          await p.submit("Go on")
+          await p.findText(p.tp(`session.settingChanged.${setting}`, { chosen, effective }))
+          await p.find("button", p.tp("models.triggerLabel", { [setting]: effective }))
+        },
+      })),
       {
         id: "codex-models",
         title: { en: "Codex session: its models and efforts", zh: "Codex 会话：它的模型与推理强度" },

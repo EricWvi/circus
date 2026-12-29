@@ -159,6 +159,14 @@ at once while it holds one, and the session's speed is Standard again. The
 notice is a row of the conversation only; nothing shows on the session's
 action error line. A message that switches its model takes Claude Code out
 of auto mode (to `default`), recorded as the CLI's own change.
+
+With `?mock=switchrefused`, the CLI in `web-vite` keeps its previous model
+and effort. Choose another model or effort and send a message. The
+conversation gets a `setting_changed` row naming both values. The
+`settings` event refreshes the composer, which shows the previous value
+again unless you have already made another choice. The states panel plays
+both cases under `session.composer`.
+
 `?mock=turnerrors` adds `Turn errors demo: every cause a failed or
 unstarted turn names` to circus on devbox, a Codex main session
 (`turn-errors`). Four of its messages couldn't start a turn, each with a
@@ -176,9 +184,9 @@ developer mode shows.
 on` to circus, a Claude Code main session (`step-errors`) whose turns each
 went on after something failed inside them, a worker ERROR of scope
 `step` shown as a quiet row: an approval and a question the control plane
-refused, an event too large to publish, a model and an effort switch the
-worker couldn't confirm (the model's row next to a speed the CLI refused in the
-same message, a `setting_changed` row, to compare), and an error without a
+refused, an event too large to publish, a model switch and an effort switch
+that timed out and were still unanswered at the end of their turns
+(the model's turn also shows a `setting_changed` row for a refused speed), and an error without a
 code (the CLI's `auto_mode_no_server_check` notice). Its last turn failed
 after a step's error: the turn's own failure line follows the quiet row.
 
