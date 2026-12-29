@@ -1,6 +1,8 @@
 import type { Play } from "../play"
 import type { Entry } from "../registry"
 
+import { panelState } from "../switches"
+
 import { agentNamed, endsWithState, openAll, sidebarState } from "./helpers"
 
 /** Every tool group's header, whatever its count. */
@@ -56,8 +58,11 @@ export const teamEntries: Entry[] = [
       await p.click("button", p.part(p.t("session.tool.agent.create.done", { name: "lint-fixer" })))
       await p.click("button", p.t("session.tool.group", { count: 3 }))
       await openAll(p, endsWithState(p, "completed"))
-      await p.click("button", p.t("session.agentNote.showError"), { index: 0 })
-      await p.click("button", p.t("session.agentNote.showError"), { index: 1 })
+      // A failure's text shows in developer mode only.
+      if (panelState().switches.developerMode) {
+        await p.click("button", p.t("session.agentNote.showError"), { index: 0 })
+        await p.click("button", p.t("session.agentNote.showError"), { index: 1 })
+      }
       await p.hover("link", "#1")
     },
   },
@@ -146,7 +151,7 @@ export const teamEntries: Entry[] = [
       "session.queue.quotaResetsIn",
       "session.queue.openProviders",
       "session.fromMainSession",
-      "session.turnError",
+      "session.turnFailed",
       "session.readOnly.shutdownLine",
       "session.agentPage.readOnly",
       "session.broken.title",
@@ -215,8 +220,7 @@ export const teamEntries: Entry[] = [
       "session.codex.fileChange.failed",
       "session.codex.fileChange.movedTo",
       "session.codex.fileChange.noDiff",
-      "session.codex.retryingNoMessage",
-      "session.turnError",
+      "session.turnFailed",
     ],
     play: async (p) => {
       await p.clickAll("button", anyGroup(p))
@@ -289,7 +293,7 @@ export const teamEntries: Entry[] = [
         id: "notes",
         title: { en: "Its agents' notes", zh: "它的 agent 发回的通知" },
         play: async (p) => {
-          await p.click("button", p.t("session.agentNote.showError"), { index: 0 })
+          if (panelState().switches.developerMode) await p.click("button", p.t("session.agentNote.showError"), { index: 0 })
           const last = await p.findText(p.t("session.agentNote.status.unknown"))
           last.scrollIntoView({ block: "center" })
         },

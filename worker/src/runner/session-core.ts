@@ -7,7 +7,7 @@ import type { SessionConfig } from "@circus/proto/circus/v1/session_pb";
 import type { AgentLink, IssueLink, LibraryLink } from "../link/index.js";
 import { LibraryTools } from "../library/index.js";
 import type { Logger } from "../log.js";
-import { EventPublisher, Kind, errorPayload } from "./events.js";
+import { CodedError, EventPublisher, Kind, errorPayload } from "./events.js";
 import { FencedError, ReleaseRequiredError, SessionOps, type LinkPort, type ReadyWaiter, type Semaphore } from "./ops.js";
 
 export interface SessionCoreDeps {
@@ -299,7 +299,7 @@ export class SessionCore {
     else if (isLeaseAbort(error)) return;
     else {
       this.#log.error("session runner failed", { session_id: this.sessionId, error: String(error).slice(0, 1024) });
-      this.publisher.add(Kind.ERROR, errorPayload(`The worker failed: ${String(error).slice(0, 1024)}`));
+      this.publisher.add(Kind.ERROR, errorPayload(`The worker failed: ${String(error).slice(0, 1024)}`, error instanceof CodedError ? error.code : undefined));
       this.finish({ release: ReleaseLease_Reason.ERROR });
     }
   }

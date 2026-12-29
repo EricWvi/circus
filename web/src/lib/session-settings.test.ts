@@ -71,27 +71,22 @@ describe("a setting_changed event", () => {
       event(3, { setting: "speed", chosen: "fast", effective: "standard", reason: "extra_usage_disabled" }),
       event(4, { setting: "speed", chosen: "ultrafast", effective: "fast" }),
     )
-    expect(settingChangedText(mode, "claude_code", true)).toBe("Permission mode is Manual, not Auto as chosen")
-    expect(settingChangedText(codex, "codex", true)).toBe("Permission mode is Full access, not Ask for approval as chosen: thread/settings failed")
-    expect(settingChangedText(off, "claude_code", true)).toBe("Speed is Standard, not Fast as chosen: extra_usage_disabled")
-    expect(settingChangedText(on, "codex", true)).toBe("Speed is Fast, not Ultra Fast as chosen")
+    // The CLI's reason is the row's developer-only part (SettingChangedRow), never in this text.
+    expect(settingChangedText(mode, "claude_code")).toBe("Permission mode is Manual, not Auto as chosen")
+    expect(settingChangedText(codex, "codex")).toBe("Permission mode is Full access, not Ask for approval as chosen")
+    expect(settingChangedText(off, "claude_code")).toBe("Speed is Standard, not Fast as chosen")
+    expect(settingChangedText(on, "codex")).toBe("Speed is Fast, not Ultra Fast as chosen")
     await i18n.changeLanguage("zh-CN")
-    expect(settingChangedText(mode, "claude_code", true)).toBe("权限模式现在是“手动”，而不是所选的“自动”")
-    expect(settingChangedText(codex, "codex", true)).toBe("权限模式现在是“完全访问”，而不是所选的“需要批准”：thread/settings failed")
-    expect(settingChangedText(off, "claude_code", true)).toBe("速度现在是 Standard，而不是所选的 Fast：extra_usage_disabled")
-    expect(settingChangedText(on, "codex", true)).toBe("速度现在是 Fast，而不是所选的 Ultra Fast")
-  })
-
-  it("leaves the CLI's reason out unless detailed", () => {
-    const off = notices(event(3, { setting: "speed", chosen: "fast", effective: "standard", reason: "extra_usage_disabled" }))[0]!
-    expect(settingChangedText(off, "claude_code", false)).toBe("Speed is Standard, not Fast as chosen")
-    expect(settingChangedText(off, "claude_code", true)).toBe("Speed is Standard, not Fast as chosen: extra_usage_disabled")
+    expect(settingChangedText(mode, "claude_code")).toBe("权限模式现在是“手动”，而不是所选的“自动”")
+    expect(settingChangedText(codex, "codex")).toBe("权限模式现在是“完全访问”，而不是所选的“需要批准”")
+    expect(settingChangedText(off, "claude_code")).toBe("速度现在是 Standard，而不是所选的 Fast")
+    expect(settingChangedText(on, "codex")).toBe("速度现在是 Fast，而不是所选的 Ultra Fast")
   })
 
   it("reads an effort the model no longer offers, in English and Chinese", async () => {
     const [effort] = notices(event(1, { setting: "effort", chosen: "max", effective: "medium", reason: "model_unsupported" }))
-    expect(settingChangedText(effort, "claude_code", true)).toBe("Effort is Medium, not Max as chosen: model_unsupported")
+    expect(settingChangedText(effort, "claude_code")).toBe("Effort is Medium, not Max as chosen")
     await i18n.changeLanguage("zh-CN")
-    expect(settingChangedText(effort, "claude_code", true)).toBe("推理强度现在是 Medium，而不是所选的 Max：model_unsupported")
+    expect(settingChangedText(effort, "claude_code")).toBe("推理强度现在是 Medium，而不是所选的 Max")
   })
 })

@@ -153,6 +153,8 @@ describe("a main session's agents", () => {
     // A failed launch leaves the agent page available.
     const failed = cards[6]!
     expect(within(failed).getByText("couldn't start")).toBeTruthy()
+    // Why it failed is the worker's own words: only developer mode offers them.
+    expect(within(failed).queryByRole("button", { name: /Show error/ })).toBeNull()
     expect(within(failed).getByRole("link", { name: "bench-libvips" }).getAttribute("href")).toBe("/p/circus/s/agent-bench")
     // Only spike-quic's turn ran slower than it asked for.
     expect(cards.map((card) => card.querySelector<HTMLElement>("[data-agent-note-speed]")?.textContent ?? null)).toEqual([
@@ -473,7 +475,8 @@ describe("Codex agents", () => {
     ])
     expect(screen.getByText("mcp__circus__issue_read")).toBeTruthy()
     expect(screen.getByText("mcp__circus__library_search")).toBeTruthy()
-    expect(document.querySelector("[data-codex-retry]")?.textContent).toContain("stream disconnected before completion")
+    // Codex's own message is for developer mode.
+    expect(document.querySelector("[data-codex-retry]")?.textContent).toBe("Codex hit an error and is retrying")
     expect(document.querySelector("[data-compaction]")).toBeTruthy()
     // The final reply, as Markdown, and the turn did not fail.
     expect(screen.getAllByText(/The thumbnail cache is now capped by bytes/).length).toBeGreaterThan(0)

@@ -2,9 +2,11 @@ import { create } from "@bufbuild/protobuf";
 import { ProjectContextRequestSchema } from "@circus/proto/circus/v1/device_pb";
 import { CallUpdate_Rejected_Code as CallCode } from "@circus/proto/circus/v1/worker_link_pb";
 import { DeviceOfflineError, deviceOutput, outputText, type RemoteDevice } from "./device.js";
+import { CodedError } from "./events.js";
 import { sleep } from "./ops.js";
 
-export class ProjectContextError extends Error {}
+/** The device couldn't give the session's project context; `code` when its working directory is the cause. */
+export class ProjectContextError extends CodedError {}
 
 export async function loadDeviceContext(device: RemoteDevice, memoryDir: string, lease: AbortSignal, purpose: "memory" | "launch" | "probe" = "memory") {
   const request = { case: "projectContext", value: create(ProjectContextRequestSchema, {
@@ -28,7 +30,11 @@ export async function loadDeviceContext(device: RemoteDevice, memoryDir: string,
         continue;
       }
       if (update.case === "result") {
-        if (update.value.output?.isError) throw new ProjectContextError(outputText(deviceOutput(response)));
+        // Short of a daemon fault, the tool answers with an error only when it
+        // can't stat the working directory as one: missing, or unreadable.
+        if (update.value.output?.isError) {
+          throw new ProjectContextError(outputText(deviceOutput(response)), update.value.fault ? undefined : "cwd_not_directory");
+        }
         const detail = update.value.detail;
         if (detail.case === "projectContext" && detail.value.environment) {
           device.home = detail.value.environment.home;

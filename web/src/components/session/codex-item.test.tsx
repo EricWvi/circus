@@ -12,6 +12,10 @@ import { codexCardOpens } from "@/lib/session-events/codex"
 import { CodexEventItem } from "./codex-event"
 import { CodexItemCard } from "./codex-item"
 
+// What developer mode shows: the user's setting, without the API.
+const developer = vi.hoisted(() => ({ mode: false }))
+vi.mock("@/hooks/use-developer-mode", () => ({ useDeveloperMode: () => developer.mode, MARK_DEV_ONLY: true }))
+
 // happy-dom lays nothing out: every box is taller than it shows, so a
 // capped block overflows and offers to be enlarged.
 beforeEach(() => {
@@ -225,12 +229,27 @@ describe("the Codex renderer", () => {
     onResolveQuestion: () => {},
   }
 
-  it("draws Codex's own events and leaves the rest to the shared renderer", () => {
-    const retry: SessionEvent = { kind: "codex_retry", id: "r", at: "2026-12-07T12:00:00.000Z", message: "stream disconnected" }
+  const retry: SessionEvent = { kind: "codex_retry", id: "r", at: "2026-12-07T12:00:00.000Z", message: "stream disconnected" }
+
+  it("draws Codex's own events: an error it retries, without Codex's message outside developer mode", () => {
+    developer.mode = false
+    render(<CodexEventItem event={retry} {...props} />)
+    expect(document.querySelector("[data-codex-retry]")?.textContent).toBe("Codex hit an error and is retrying")
+    expect(document.querySelector("[data-dev-only]")).toBeNull()
+  })
+
+  it("gives Codex's message of an error it retries in developer mode, as developer-only content", async () => {
+    developer.mode = true
     render(<CodexEventItem event={retry} {...props} />)
     expect(document.querySelector("[data-codex-retry]")?.textContent).toBe("Codex hit an error and is retrying: stream disconnected")
+    expect(document.querySelector("[data-codex-retry] [data-dev-only]")?.textContent).toBe(": stream disconnected")
     cleanup()
-    render(<CodexEventItem event={{ kind: "turn_error", id: "e", at: "2026-12-07T12:00:00.000Z", message: "usage limit" }} {...props} />)
-    expect(document.querySelector("[data-turn-error]")?.textContent).toContain("usage limit")
+    await i18n.changeLanguage("zh-CN")
+    render(<CodexEventItem event={retry} {...props} />)
+    expect(document.querySelector("[data-codex-retry]")?.textContent).toBe("Codex 遇到错误，正在重试：stream disconnected")
+    // Without a message, the sentence alone.
+    cleanup()
+    render(<CodexEventItem event={{ ...retry, message: "" }} {...props} />)
+    expect(document.querySelector("[data-codex-retry]")?.textContent).toBe("Codex 遇到错误，正在重试")
   })
 })

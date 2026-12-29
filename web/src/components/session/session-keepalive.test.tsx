@@ -245,8 +245,9 @@ describe("keepalive attempts in developer mode", () => {
     expect(attempts().map((a) => a.dataset.keepaliveAttempt)).toEqual(["failed", "canceled", "missed"])
     expect(attempts().map((a) => a.textContent)).toEqual(["keepalive · failed · no request · 3.8s", "keepalive · canceled · no request · 4.1s", "keepalive · missed · no request · 0.0s"])
     // After the seeded reply's request line.
-    const before = attempts()[0].previousElementSibling as HTMLElement
-    expect(before.hasAttribute("data-request-usage")).toBe(true)
+    // Each is developer-only content, in its own DevOnly row.
+    const before = attempts()[0].closest("[data-dev-only]")!.previousElementSibling as HTMLElement
+    expect(before.querySelector("[data-request-usage]")).toBeTruthy()
     cleanup()
     await renderSession("cache-prefix", { developerMode: true })
     expect(attempts().map((a) => a.textContent)).toEqual([

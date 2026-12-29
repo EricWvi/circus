@@ -221,6 +221,7 @@ both operation slots. Check List before retrying if the reply was lost.
 
 Claude Code and Codex check their working directories at launch. Remote
 sessions use project context. A missing directory produces `KIND_ERROR`
+with the code `cwd_not_directory` (see ERROR in [turns.md](turns.md#worker-event-payloads))
 and an ERROR release before the turn starts. For an agent with a recorded
 launch error, the release transaction writes one `agent_stopped` note with
 status `start_failed` and the error text. Retries across leases stay silent.

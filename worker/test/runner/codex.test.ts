@@ -316,6 +316,21 @@ test.for(["read", "failed", "offline"] as const)("loads remote memory once at le
   expect(deviceCall).toHaveBeenCalledTimes(1);
 });
 
+test("without Codex installed on the worker the session fails, its error coded as such", async (t) => {
+  const processes = new CodexProcesses({
+    clientVersion: "test", executable: () => undefined, env: process.env,
+    spawn: () => { throw new Error("unexpected spawn"); },
+  });
+  t.onTestFinished(() => processes.close());
+  const h = new Harness(t, undefined, "", { codexProcesses: { acquire: (launch, signal) => processes.acquire(launch, signal) } });
+  h.input("pending");
+  await h.start();
+  expect(await h.done).toBe("failed");
+  expect(h.link.released).toEqual([Release.ERROR]);
+  expect(h.link.events.filter(({ kind }) => kind === Kind.ERROR).map(({ payload }) => payload))
+    .toEqual([{ message: expect.stringContaining("Codex is not installed"), code: "agent_not_installed" }]);
+});
+
 test("remote Codex checks the start directory before loading the thread without memory", async (t) => {
   const h = new Harness(t, undefined, "", {
     codexTunnels: { hold: () => { throw new Error("unexpected tunnel"); } },
@@ -332,7 +347,8 @@ test("remote Codex checks the start directory before loading the thread without 
   await h.start();
   await h.done;
   expect(h.link.released).toEqual([Release.ERROR]);
-  expect(h.link.events.some(({ kind, payload }) => kind === Kind.ERROR && String(payload.message).includes("/missing"))).toBe(true);
+  expect(h.link.events.filter(({ kind }) => kind === Kind.ERROR).map(({ payload }) => payload))
+    .toEqual([{ message: expect.stringContaining("/missing"), code: "cwd_not_directory" }]);
   expect(h.acquire).not.toHaveBeenCalled();
   expect(h.link.ops("takeInputs")).toEqual([]);
 });

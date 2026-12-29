@@ -76,6 +76,7 @@ export function sessionWord(c: WordContext): Step[] | null {
   if (has(/\bcode fences\b/i)) return [c.start, ...c.stream(codeFences), c.finish("Those are the code fences.")]
   if (has(/\bthink\b/i)) return thinkLong(c)
   if (has(/\bdelete me\b/i)) return deleteMe(c)
+  if (has(/\bnot installed\b/i)) return notInstalled(c)
   const retry = /\bretry (429|500|other)\b/i.exec(text)
   if (retry) return retrying(c, retry[1]!.toLowerCase() as "429" | "500" | "other")
   const limit = /\b(ratelimit|ratewarn)\b/i.exec(text)
@@ -450,6 +451,22 @@ function deleteMe(c: WordContext): Step[] {
     c.finish("Deleting this session."),
     () => 3_000,
     () => c.remove(),
+  ]
+}
+
+/**
+ * The worker has no Claude Code at its version: its lease ends with an
+ * error naming that cause before the turn starts, and the message waits.
+ */
+function notInstalled(c: WordContext): Step[] {
+  return [
+    () => {
+      c.r.durable("error", {
+        message: "Claude Code is not installed on this worker. Install it from the worker's page in the Web UI.",
+        code: "agent_not_installed",
+      })
+      c.s.state = "idle"
+    },
   ]
 }
 

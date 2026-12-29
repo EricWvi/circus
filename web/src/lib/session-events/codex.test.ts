@@ -225,6 +225,15 @@ describe("Codex errors and the RESULT", () => {
     expect(t.turnFailureShown).toBe(true)
   })
 
+  it("shows a terminal error with details once, though the failed RESULT names it by its message alone", () => {
+    const t = run([
+      started(),
+      durable("codex_error", { error: { message: "M", additionalDetails: "D" }, willRetry: false, threadId: "thr", turnId: "turn" }),
+      result({ is_error: true, errors: ["M"] }),
+    ])
+    expect(ofKind(t, "turn_error").map((e) => e.message)).toEqual(["M\nD"])
+  })
+
   it("adds the RESULT's errors no notification showed", () => {
     const t = run([started(), error("first", false), result({ is_error: true, errors: ["first", "second"] })])
     expect(ofKind(t, "turn_error").map((e) => e.message)).toEqual(["first", "second"])
@@ -265,9 +274,34 @@ describe("Codex errors and the RESULT", () => {
   it("reads an error's message with its details", () => {
     expect(readCodexError({ error: { message: "Bad request", additionalDetails: "model not found" }, willRetry: false })).toEqual({
       message: "Bad request\nmodel not found",
+      code: "",
       willRetry: false,
       turnId: "",
     })
+  })
+
+  it.each([
+    ["usageLimitExceeded", "usage_limit"],
+    ["apiKeySpendLimitExceeded", "spend_limit"],
+    ["projectSpendLimitExceeded", "spend_limit"],
+    ["organizationSpendLimitExceeded", "spend_limit"],
+    ["gatewaySpendLimitExceeded", "spend_limit"],
+    ["sessionBudgetExceeded", "spend_limit"],
+    ["rateLimitExceeded", "rate_limit"],
+    ["serverOverloaded", "overloaded"],
+    ["contextWindowExceeded", "context_window"],
+    ["unauthorized", "unauthorized"],
+    ["modelNotFound", "model_not_found"],
+    ["internalServerError", ""],
+    ["other", ""],
+    ["toString", ""],
+    [{ responseStreamDisconnected: { httpStatusCode: 502 } }, ""],
+    [{ usageLimitExceeded: {} }, "usage_limit"],
+    [{ unauthorized: null, modelNotFound: null }, ""],
+    [null, ""],
+    [undefined, ""],
+  ])("names the cause %j of Codex's error info as %j", (codexErrorInfo, code) => {
+    expect(readCodexError({ error: { message: "x", codexErrorInfo }, willRetry: false }).code).toBe(code)
   })
 })
 

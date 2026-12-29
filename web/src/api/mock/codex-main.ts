@@ -30,6 +30,8 @@ export interface CodexMainTurn {
   reportContext: (durable: boolean, grow: number) => void
   /** The turn's last step: its RESULT with `reply`, and the session idle. */
   finish: (reply: string) => Step
+  /** The turn's last step when it failed: its RESULT with `errors`, and the session idle. */
+  fail: (errors: string[]) => Step
   /** A new synchronous question replaces the pending synchronous ones; async ones stay. */
   supersedeQuestions: () => void
 }
@@ -463,6 +465,48 @@ export function codexMainSteps(t: CodexMainTurn): Step[] {
         s.lastTurnOutcome = "interrupted"
         s.previousTurnInterrupted = true
       },
+    ]
+  }
+
+  if (/\busage limit\b/.test(words)) {
+    // An error Codex doesn't retry, whose error info names its cause.
+    const message = "You've hit your usage limit. Try again in 2 hours."
+    return [
+      start,
+      () => void item(r, { type: "reasoning", summary: ["**Looking around**\n\nThe thumbnail code first."], content: [] }),
+      () => {
+        r.durable("codex_error", {
+          error: { message, codexErrorInfo: "usageLimitExceeded", additionalDetails: null },
+          willRetry: false,
+          threadId: "thr_mock_main",
+          turnId: `turn_${nanoid(8)}`,
+        })
+      },
+      t.fail([message]),
+    ]
+  }
+
+  if (/\bretry error\b/.test(words)) {
+    // An error Codex retries, then the reply.
+    const reply = "The request went through on the second try."
+    return [
+      start,
+      () => {
+        r.durable("codex_error", {
+          error: {
+            message: "stream disconnected before completion: error sending request for url (https://chatgpt.com/backend-api/codex/responses)",
+            codexErrorInfo: { responseStreamDisconnected: { httpStatusCode: null } },
+            additionalDetails: null,
+          },
+          willRetry: true,
+          threadId: "thr_mock_main",
+          turnId: `turn_${nanoid(8)}`,
+        })
+      },
+      wait(2),
+      context,
+      () => void text(r, reply),
+      t.finish(reply),
     ]
   }
 

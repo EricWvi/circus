@@ -8,10 +8,12 @@ import {
 import { useTranslation } from "react-i18next"
 
 import type { WorkspaceStatus } from "@/api/types"
+import { DevOnly } from "@/components/dev-only"
 import { DisabledReason } from "@/components/disabled-reason"
 import { Button } from "@/components/ui/button"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
 import { Spinner } from "@/components/ui/spinner"
+import { useDeveloperMode } from "@/hooks/use-developer-mode"
 import { useSeconds } from "@/hooks/use-seconds"
 import { serverNow as estimatedServerNow } from "@/lib/server-clock"
 import { cn } from "@/lib/utils"
@@ -26,22 +28,20 @@ import { NoteText } from "./note-disclosure"
 
 /**
  * Says why the session hasn't started working while its folder isn't
- * ready: what it waits for, the preparation under way (with the time it
- * has taken so far), or why it failed, with the device's own words and a
- * way to try again. It stands at the end of the conversation, where the
- * line recording the outcome takes its place: nothing above it moves.
+ * ready: what it waits for, the preparation under way (in developer mode
+ * with the repository, the path and the time it has taken so far), or why
+ * it failed, with the device's own words and a way to try again. It
+ * stands at the end of the conversation, where the line recording the
+ * outcome takes its place: nothing above it moves.
  */
 export function WorkspaceNotice({
   workspace,
-  detailed = false,
   retryDisabledReason,
   retrying,
   onRetry,
   serverNow = estimatedServerNow,
 }: {
   workspace: WorkspaceStatus
-  /** Developer mode: preparing names the repository and the path, with the time taken so far. */
-  detailed?: boolean
   /**
    * The server's clock, which the attempt's start is on; read when the
    * time it took is shown (tests set it). The session page announces the
@@ -56,19 +56,19 @@ export function WorkspaceNotice({
 }) {
   const { t } = useTranslation()
   const preparing = workspace.state === "preparing"
-  const now = useSeconds(preparing && detailed, serverNow)
+  // The time taken shows in developer mode only: only then does it tick.
+  const developerMode = useDeveloperMode()
+  const now = useSeconds(preparing && developerMode, serverNow)
   const { path, repoUrl: repo, device } = workspace
 
   let icon = <FolderClockIcon className="mt-[3px] size-3.5 shrink-0" aria-hidden />
   let text: string
+  let detail: string | null = null
   switch (workspace.state) {
     case "preparing": {
-      if (detailed) {
-        const elapsed = formatElapsed(workspace.attemptStartedAtUnixMs || workspace.updatedAtUnixMs, now)
-        text = repo === "" ? t("workspace.creating", { path, elapsed }) : t("workspace.cloning", { repo, path, elapsed })
-      } else {
-        text = t(repo === "" ? "workspace.location.creating" : "workspace.location.cloning")
-      }
+      const elapsed = formatElapsed(workspace.attemptStartedAtUnixMs || workspace.updatedAtUnixMs, now)
+      text = t(repo === "" ? "workspace.location.creating" : "workspace.location.cloning")
+      detail = repo === "" ? t("workspace.creating", { path, elapsed }) : t("workspace.cloning", { repo, path, elapsed })
       icon = <Spinner className="mt-[3px] size-3.5 shrink-0" aria-hidden />
       break
     }
@@ -89,7 +89,7 @@ export function WorkspaceNotice({
   }
 
   const failed = workspace.state === "failed"
-  const detail = failed && showsDetail(workspace) ? workspace.errorDetail : null
+  const errorDetail = failed && showsDetail(workspace) ? workspace.errorDetail : null
 
   return (
     <Collapsible asChild>
@@ -106,11 +106,12 @@ export function WorkspaceNotice({
             {icon}
             <p className={cn("min-w-0 text-pretty [overflow-wrap:anywhere] select-text", preparing && "tabular-nums")}>
               {text}
+              {detail !== null && <DevOnly>{t("common.detailAfterClause", { detail })}</DevOnly>}
             </p>
           </div>
           {failed && (
             <div className="ml-auto flex shrink-0 items-center gap-2">
-              {detail !== null && (
+              {errorDetail !== null && (
                 <CollapsibleTrigger className="flex h-7 items-center gap-1 rounded-md px-2 text-xs text-muted-foreground outline-none transition-colors hover:bg-foreground/5 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50">
                   {t("workspace.details")}
                   <ChevronDownIcon
@@ -138,9 +139,9 @@ export function WorkspaceNotice({
             </div>
           )}
         </div>
-        {detail !== null && (
+        {errorDetail !== null && (
           <CollapsibleContent className="data-[state=closed]:fade-out-0 data-[state=closed]:slide-out-to-top-2 data-[state=open]:slide-in-from-top-2 outline-none data-[state=closed]:animate-out data-[state=open]:animate-in">
-            <NoteText text={detail} label={t("workspace.details")} />
+            <NoteText text={errorDetail} label={t("workspace.details")} />
           </CollapsibleContent>
         )}
       </div>

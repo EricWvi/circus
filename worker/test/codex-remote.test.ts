@@ -362,7 +362,7 @@ test.skipIf(!binary || !existsSync(binary))("a long device outage interrupts onc
   agent.input("after-expiry", command("printf 'new turn' > recovered"));
   expect(await agent.done).toBe("released");
   expect(session.released).toEqual([Release.IDLE]);
-  expect(session.events.some(({ payload }) => String(payload.message).includes("execution device is offline"))).toBe(true);
+  expect(session.events.some(({ payload }) => String(payload.message).includes("execution device is offline") && payload.code === "device_unavailable")).toBe(true);
   expect(session.persistedInputs.has("after-expiry")).toBe(false);
   await agent.stop();
   h.peer.online();

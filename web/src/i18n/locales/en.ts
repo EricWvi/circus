@@ -30,6 +30,10 @@ export const en = {
     offline: "offline",
     save: "Save",
     listSeparator: ", ",
+    // What developer mode adds after a text ({{detail}} its own words, not
+    // translated): after a clause, and after a whole sentence.
+    detailAfterClause: ": {{detail}}",
+    detailAfterSentence: " {{detail}}",
     saving: "Saving",
     tryAgain: "Try again",
   },
@@ -585,7 +589,7 @@ export const en = {
     displayNameDescription: "What your sessions and agents call you. Running sessions use the new name from their next start.",
     developerMode: "Developer mode",
     developerModeDescription:
-      "Shows each API request's model and cache use under its reply, and message times always.",
+      "Shows internal detail in sessions: the requests and their cache use, and the worker's and CLIs' own messages.",
     developerModeFailed: "Couldn't change developer mode. Try again.",
     appearance: "Appearance",
     theme: "Theme",
@@ -1237,9 +1241,8 @@ export const en = {
       declined: "{{agent}} declined this.",
       interrupted: "The turn ended before this finished.",
       truncated: "This item was too large to keep: only what streamed before it shows.",
-      // {{message}} is Codex's own, not translated.
-      retrying: "{{agent}} hit an error and is retrying: {{message}}",
-      retryingNoMessage: "{{agent}} hit an error and is retrying.",
+      // Codex's own message follows in developer mode.
+      retrying: "{{agent}} hit an error and is retrying",
       // Codex's reviewer (auto-review mode) on what Codex would have asked about.
       review: {
         status: {
@@ -1323,12 +1326,10 @@ export const en = {
     ledgerDiscardedNoReason: "Ledger changes discarded.",
     // The permission mode or speed runs other than chosen (the CLI refused or changed it): the conversation's line, and the action error line of the tab that changed it.
     settingChanged: {
+      // The CLI's reason follows in developer mode.
       permissionMode: "Permission mode is {{effective}}, not {{chosen}} as chosen",
-      permissionModeReason: "Permission mode is {{effective}}, not {{chosen}} as chosen: {{reason}}",
       speed: "Speed is {{effective}}, not {{chosen}} as chosen",
-      speedReason: "Speed is {{effective}}, not {{chosen}} as chosen: {{reason}}",
       effort: "Effort is {{effective}}, not {{chosen}} as chosen",
-      effortReason: "Effort is {{effective}}, not {{chosen}} as chosen: {{reason}}",
     },
     readOnly: {
       notice: "This session's history is full and it cannot continue.",
@@ -1372,8 +1373,24 @@ export const en = {
       openLibrary: "Open Library",
       stateWithReason: "{{state}}: {{reason}}",
     },
-    turnError: "The turn ended with an error: {{message}}",
+    // {{reason}} is one of turnErrorCode's sentences. The worker's or the
+    // CLI's own message follows either in developer mode.
+    turnError: "The turn ended with an error: {{reason}}",
     turnFailed: "The turn ended with an error",
+    // Why a turn failed, by the code of its cause, when the user can do
+    // something about it.
+    turnErrorCode: {
+      agent_not_installed: "{{product}} isn't installed on the worker that runs this session.",
+      cwd_not_directory: "The session's folder is missing or can't be read on its device.",
+      device_unavailable: "The session can't run on its device right now. Messages wait until it can.",
+      usage_limit: "The provider has used up its quota. Wait until it resets, or switch model.",
+      spend_limit: "A spending or budget limit has been reached.",
+      rate_limit: "The provider is limiting requests. Try again in a moment.",
+      overloaded: "The provider's servers are overloaded. Try again in a moment.",
+      context_window: "The conversation no longer fits in the model's context. Start a new session to go on.",
+      unauthorized: "The provider's credential wasn't accepted. Check it under Providers.",
+      model_not_found: "The provider can't use the session's model. Switch model.",
+    },
     truncated: "Too large to show here.",
     viewFull: "This session's history grew too large to keep in full: new messages and replies no longer show here.",
     actionError: {
@@ -2160,8 +2177,10 @@ export const en = {
       daemonOutdated: "Update circus on {{device}} to prepare the folder",
       retry: "Preparing the folder will start shortly",
     },
-    cloning: "Cloning {{repo}} into {{path}} ({{elapsed}})",
-    creating: "Creating {{path}} ({{elapsed}})",
+    // In developer mode, after location.cloning and location.creating: what
+    // is cloned or created where, and the time taken so far.
+    cloning: "{{repo}} into {{path}} ({{elapsed}})",
+    creating: "{{path}} ({{elapsed}})",
     failed: "Couldn't prepare {{path}}: {{reason}}",
     details: "Details",
     retry: "Retry",

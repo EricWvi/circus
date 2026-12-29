@@ -1,7 +1,7 @@
 import { NO_PLAY, type Play } from "../play"
 import type { Entry } from "../registry"
 
-import { agentNamed, endsWithState, openAll } from "./helpers"
+import { agentNamed, endsWithState, openAll, productNamed } from "./helpers"
 
 // The session for magic words: idle on devbox, one exchange, nothing pending.
 const IDLE = "/p/toolbox/s/golangci-v2"
@@ -420,6 +420,19 @@ export const chatEntries: Entry[] = [
       "session.retry",
       "session.continue",
       "session.turnError",
+      "session.turnErrorCode.agent_not_installed",
+      "session.turnErrorCode.cwd_not_directory",
+      "session.turnErrorCode.device_unavailable",
+      "session.turnErrorCode.usage_limit",
+      "session.turnErrorCode.spend_limit",
+      "session.turnErrorCode.rate_limit",
+      "session.turnErrorCode.overloaded",
+      "session.turnErrorCode.context_window",
+      "session.turnErrorCode.unauthorized",
+      "session.turnErrorCode.model_not_found",
+      "common.detailAfterClause",
+      "common.detailAfterSentence",
+      "session.codex.retrying",
       "session.historyGap",
       "session.ledgerMerged",
       "session.ledgerDiscarded",
@@ -429,6 +442,45 @@ export const chatEntries: Entry[] = [
       await p.send("history full")
     },
     subStates: [
+      {
+        id: "workerError",
+        title: { en: "A worker error that names its cause", zh: "说明原因的工作节点错误" },
+        play: async (p) => {
+          await p.submit("Fix the lint: not installed")
+          await p.findText(
+            p.t("session.turnError", { reason: p.t("session.turnErrorCode.agent_not_installed", productNamed(p, "claude_code")) }),
+            { timeout: 20_000 },
+          )
+        },
+      },
+      {
+        id: "codexUsageLimit",
+        title: { en: "Codex's usage limit", zh: "Codex 的额度用完" },
+        presets: ["codexmain"],
+        route: "/p/circus/s/codex-chat",
+        play: async (p) => {
+          await p.submit("Cap the cache: usage limit")
+          await p.findText(p.t("session.turnError", { reason: p.t("session.turnErrorCode.usage_limit") }), { timeout: 20_000 })
+        },
+      },
+      {
+        id: "codexRetry",
+        title: { en: "An error Codex retries", zh: "Codex 重试的错误" },
+        presets: ["codexmain"],
+        route: "/p/circus/s/codex-chat",
+        play: async (p) => {
+          await p.send("Cap the cache: retry error", { timeout: 30_000 })
+          await p.findText(p.part(p.t("session.codex.retrying", agentNamed(p, "codex"))))
+        },
+      },
+      {
+        id: "causes",
+        title: { en: "Every cause a failed turn names", zh: "失败回合说明的每种原因" },
+        presets: ["turnerrors"],
+        route: "/p/circus/s/turn-errors",
+        play: NO_PLAY,
+        landmark: "session.turnErrorCode.model_not_found",
+      },
       {
         id: "stopped",
         title: { en: "Stopped while streaming", zh: "流式输出时停止" },

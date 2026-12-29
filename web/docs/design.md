@@ -36,6 +36,9 @@ page:
   the panel, the keys and how a keyboard user leaves a terminal, its font
   and colors, unreachable terminals, which terminals are watched, kept or
   dormant, and how to check them.
+- [Developer mode](design/developer-mode.md): what only developer mode
+  shows, the component it goes through, how the mock marks it, and how to
+  check it.
 
 Three rules hold for every kind: [nothing jumps](#nothing-jumps), [a box that stands out](#a-box-that-stands-out) takes one border color, and [no sentence names a specific agent](#no-sentence-names-a-specific-agent).
 

@@ -212,9 +212,9 @@ describe("the workspace notice", () => {
 
     // Preparing: the elapsed time ticks. The notice is the conversation's only line about it.
     await advance(1_000)
-    expect(banner()?.textContent).toBe(`Cloning https://example.com/fresh.git into ${FOLDER} (0s)`)
+    expect(banner()?.textContent).toBe(`Cloning the repository: https://example.com/fresh.git into ${FOLDER} (0s)`)
     await advance(2_000)
-    expect(banner()?.textContent).toBe(`Cloning https://example.com/fresh.git into ${FOLDER} (2s)`)
+    expect(banner()?.textContent).toBe(`Cloning the repository: https://example.com/fresh.git into ${FOLDER} (2s)`)
     expect(screen.getByRole("log").contains(banner())).toBe(true)
     expect(log().getAllByText(/Cloning/)).toHaveLength(1)
 
@@ -227,7 +227,7 @@ describe("the workspace notice", () => {
   it("says what it creates without a repository", async () => {
     await openNewSession(withDefaultProject(""))
     await advance(1_000)
-    expect(banner()?.textContent).toBe(`Creating ${FOLDER} (0s)`)
+    expect(banner()?.textContent).toBe(`Creating the folder: ${FOLDER} (0s)`)
     await advance(2_500)
     expect(log().getByText(`Created ${READY}`)).toBeTruthy()
   })
@@ -354,7 +354,7 @@ describe("the workspace notice", () => {
     await openScripted(stream, () => ({ state: "pending", updatedAtUnixMs: 1 }), { skew })
     stream.push(wsEvent(1, Date.now() + skew, { state: "preparing" }))
     await advance(2_000)
-    expect(banner()?.textContent).toBe(`Creating ${FOLDER} (2s)`)
+    expect(banner()?.textContent).toBe(`Creating the folder: ${FOLDER} (2s)`)
   })
 
   it("counts the time on the server's clock, this browser's running two minutes behind", async () => {
@@ -364,9 +364,9 @@ describe("the workspace notice", () => {
     await advance(1_000)
     stream.push(wsEvent(1, Date.now() + skew, { state: "preparing" }))
     await advance(10)
-    expect(banner()?.textContent).toBe(`Creating ${FOLDER} (0s)`)
+    expect(banner()?.textContent).toBe(`Creating the folder: ${FOLDER} (0s)`)
     await advance(3_000)
-    expect(banner()?.textContent).toBe(`Creating ${FOLDER} (3s)`)
+    expect(banner()?.textContent).toBe(`Creating the folder: ${FOLDER} (3s)`)
   })
 })
 
@@ -448,6 +448,6 @@ describe("what the server streams", () => {
     await i18n.changeLanguage("zh-CN")
     await openNewSession(withDefaultProject("https://example.com/fresh.git"))
     await advance(2_000)
-    expect(banner()?.textContent).toBe(`正在把 https://example.com/fresh.git 克隆到 ${FOLDER}（1 秒）`)
+    expect(banner()?.textContent).toBe(`正在克隆仓库：https://example.com/fresh.git → ${FOLDER}（1 秒）`)
   })
 })

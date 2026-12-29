@@ -12,6 +12,7 @@ import { useTranslation } from "react-i18next"
 import { Link } from "react-router"
 
 import { MessageResponse } from "@/components/ai-elements/message"
+import { DevOnly } from "@/components/dev-only"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
 import type { AgentNotification, AgentStopStatus } from "@/lib/agent-sessions"
 import { noteSpeedText } from "@/lib/agent-speed"
@@ -62,6 +63,20 @@ export function AgentStoppedCard({ notification }: { notification: AgentNotifica
   const { name, status, speed, result } = notification
   const Icon = statusIcons[status]
   const failed = status === "error" || status === "start_failed"
+  const disclosure = (
+    <Collapsible open={open} onOpenChange={setOpen} className="group/agent-result">
+      <CollapsibleTrigger className="flex items-center gap-1.5 rounded-sm text-xs text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50">
+        {t(failed ? "session.agentNote.showError" : "session.agentNote.showResult")}
+        <ChevronDownIcon
+          className="size-3 shrink-0 transition-transform group-data-[state=open]/agent-result:rotate-180"
+          aria-hidden
+        />
+      </CollapsibleTrigger>
+      <CollapsibleContent className="mt-2 max-h-112 overflow-y-auto border-l-2 pl-3 break-words" data-agent-note-result>
+        <MessageResponse>{result}</MessageResponse>
+      </CollapsibleContent>
+    </Collapsible>
+  )
   return (
     <div className="flex flex-col gap-2 border px-3 py-2 text-sm" data-agent-note={status}>
       <p className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
@@ -77,20 +92,9 @@ export function AgentStoppedCard({ notification }: { notification: AgentNotifica
           <span className="min-w-0 [overflow-wrap:anywhere]">{noteSpeedText(t, speed)}</span>
         </p>
       )}
-      {result !== "" && (
-        <Collapsible open={open} onOpenChange={setOpen} className="group/agent-result">
-          <CollapsibleTrigger className="flex items-center gap-1.5 rounded-sm text-xs text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50">
-            {t(failed ? "session.agentNote.showError" : "session.agentNote.showResult")}
-            <ChevronDownIcon
-              className="size-3 shrink-0 transition-transform group-data-[state=open]/agent-result:rotate-180"
-              aria-hidden
-            />
-          </CollapsibleTrigger>
-          <CollapsibleContent className="mt-2 max-h-112 overflow-y-auto border-l-2 pl-3 break-words" data-agent-note-result>
-            <MessageResponse>{result}</MessageResponse>
-          </CollapsibleContent>
-        </Collapsible>
-      )}
+      {result !== "" &&
+        // A failure's text is the worker's or CLI's own words: for developer mode. A reply is for everyone.
+        (failed ? <DevOnly block>{disclosure}</DevOnly> : disclosure)}
     </div>
   )
 }

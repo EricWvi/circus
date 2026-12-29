@@ -18,10 +18,10 @@ import {
 import { useState } from "react"
 import { useTranslation } from "react-i18next"
 
-import { useCurrentUser } from "@/api/hooks"
 import type { AgentKind, WorkspaceStatus } from "@/api/types"
 import { Message, MessageContent, MessageResponse } from "@/components/ai-elements/message"
 import { CopyButton } from "@/components/copy-button"
+import { DevOnly } from "@/components/dev-only"
 import { DisabledReason } from "@/components/disabled-reason"
 import { DecisionLinks, DecisionRefArea } from "@/components/ledger/decision-links"
 import { Button } from "@/components/ui/button"
@@ -39,7 +39,7 @@ import type {
   SettingChangedEvent,
   UserMessageEvent,
 } from "@/lib/types"
-import { agentName } from "@/lib/agent-name"
+import { agentName, agentProductName } from "@/lib/agent-name"
 import { settingChangedText } from "@/lib/session-settings"
 import { parseAgentNotification } from "@/lib/agent-sessions"
 import { cn } from "@/lib/utils"
@@ -57,14 +57,41 @@ import { ThinkingBlock } from "./thinking-block"
 import { ToolCall } from "./tool-call"
 import { UserMessage } from "./user-message"
 
-/** The end of a turn that failed: with the worker's or CLI's message, when there is one. */
-export function TurnErrorRow({ message }: { message: string }) {
+/** The codes of a turn's error that the UI words (`session.turnErrorCode`). */
+const turnErrorCodes = [
+  "agent_not_installed",
+  "cwd_not_directory",
+  "device_unavailable",
+  "usage_limit",
+  "spend_limit",
+  "rate_limit",
+  "overloaded",
+  "context_window",
+  "unauthorized",
+  "model_not_found",
+] as const
+const isTurnErrorCode = (code: string): code is (typeof turnErrorCodes)[number] =>
+  (turnErrorCodes as readonly string[]).includes(code)
+
+/**
+ * The end of a turn that failed: why, in the UI's words, when its code
+ * names a cause the user can do something about; only that it failed
+ * otherwise. The worker's or CLI's own message, about what went wrong
+ * inside, follows in developer mode.
+ */
+export function TurnErrorRow({ message, code, agent }: { message: string; code: string; agent: AgentKind }) {
   const { t } = useTranslation()
+  const known = isTurnErrorCode(code)
   return (
-    <p className="flex items-start gap-1.5 text-xs text-destructive" data-turn-error>
+    <p className="flex items-start gap-1.5 text-xs text-destructive" data-turn-error={known ? code : ""}>
       <CircleAlertIcon className="mt-px size-3 shrink-0" aria-hidden />
       <span className="min-w-0 break-words">
-        {message ? t("session.turnError", { message }) : t("session.turnFailed")}
+        {known
+          ? t("session.turnError", { reason: t(`session.turnErrorCode.${code}`, { product: agentProductName(agent) }) })
+          : t("session.turnFailed")}
+        {message && (
+          <DevOnly>{t(known ? "common.detailAfterSentence" : "common.detailAfterClause", { detail: message })}</DevOnly>
+        )}
       </span>
     </p>
   )
@@ -167,12 +194,14 @@ export function WorkspaceRow({ workspace }: { workspace: WorkspaceStatus }) {
   if (workspace.state === "ready") icon = <FolderCheckIcon className="mt-px size-3 shrink-0" aria-hidden />
   else if (workspace.state === "preparing") icon = <FolderSyncIcon className="mt-px size-3 shrink-0" aria-hidden />
   else if (workspace.state === "failed") icon = <FolderXIcon className="mt-px size-3 shrink-0 text-destructive" aria-hidden />
-  return (
+  const row = (
     <p className="flex items-start gap-1.5 text-xs text-muted-foreground">
       {icon}
       <span className="min-w-0 [overflow-wrap:anywhere]">{workspaceEventText(workspace)}</span>
     </p>
   )
+  // How the folder was made ready is a detail for developer mode; a failure stays for everyone.
+  return workspace.state === "ready" ? <DevOnly block>{row}</DevOnly> : row
 }
 
 /**
@@ -181,16 +210,18 @@ export function WorkspaceRow({ workspace }: { workspace: WorkspaceStatus }) {
  * with the CLI's reason, when it gave one, in developer mode.
  */
 export function SettingChangedRow({ event, agent }: { event: SettingChangedEvent; agent: AgentKind }) {
-  // Rendered again when the language changes.
-  useTranslation()
+  const { t } = useTranslation()
   // The CLI's reason is its own code or error text: for developers.
-  const detailed = useCurrentUser().user?.developerMode ?? false
+  const reason = event.reason.trim()
   let Icon = ShieldIcon
   if (event.setting === "speed") Icon = event.effective === "standard" ? ZapOffIcon : ZapIcon
   return (
     <p className="flex items-start gap-1.5 text-xs text-muted-foreground" data-setting-changed={event.setting}>
       <Icon className="mt-px size-3 shrink-0" aria-hidden />
-      <span className="min-w-0 [overflow-wrap:anywhere]">{settingChangedText(event, agent, detailed)}</span>
+      <span className="min-w-0 [overflow-wrap:anywhere]">
+        {settingChangedText(event, agent)}
+        {reason && <DevOnly>{t("common.detailAfterClause", { detail: reason })}</DevOnly>}
+      </span>
     </p>
   )
 }
@@ -448,7 +479,7 @@ export function EventItem({
     case "reasoning":
       return <ThinkingBlock event={event} open={open} onOpenChange={onOpenChange} />
     case "turn_error":
-      return <TurnErrorRow message={event.message} />
+      return <TurnErrorRow message={event.message} code={event.code} agent={agent} />
     case "note":
       return <NoteRow event={event} agent={agent} />
     case "workspace":

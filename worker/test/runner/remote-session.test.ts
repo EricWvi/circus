@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:
 import { join, resolve } from "node:path";
 import type { Options } from "@anthropic-ai/claude-agent-sdk";
 import { create, toBinary, type MessageInitShape } from "@bufbuild/protobuf";
-import { ProjectContextResultSchema, ReadResult_Kind as ReadKind, JobEvent_State as State, ProjectContextResult_ContextFile_Scope as Scope, ProjectContextResult_MemoryIndex_Outcome as IndexOutcome } from "@circus/proto/circus/v1/device_pb";
+import { DaemonFault_Code, ProjectContextResultSchema, ReadResult_Kind as ReadKind, JobEvent_State as State, ProjectContextResult_ContextFile_Scope as Scope, ProjectContextResult_MemoryIndex_Outcome as IndexOutcome } from "@circus/proto/circus/v1/device_pb";
 import { SessionEvent_Kind as Kind, TurnOrigin } from "@circus/proto/circus/v1/session_pb";
 import {
   CallOutcome, CallUpdate_Rejected_Code as CallCode, CallUpdateSchema, PatchSessionState_BackgroundTaskSchema, PatchSessionState_CwdSchema,
@@ -69,11 +69,12 @@ const input = (h: Harness) => h.link.addInput({ inputId: crypto.randomUUID(), ki
 const ended = (h: Harness) => h.link.reports.filter((report) => report.phase === Phase.ENDED);
 const response = (submit: SubmitCall, update: MessageInitShape<typeof CallUpdateSchema>["update"]) =>
   create(CallUpdateSchema, { callId: submit.call!.callId, update });
-const result = (submit: SubmitCall, value: { text?: string; isError?: boolean } = {}) => response(submit, {
+const result = (submit: SubmitCall, value: { text?: string; isError?: boolean; fault?: DaemonFault_Code } = {}) => response(submit, {
   case: "result", value: {
     callId: submit.call!.callId, output: {
       isError: value.isError, content: value.text === undefined ? [] : [{ block: { case: "text", value: value.text } }],
     },
+    ...(value.fault === undefined ? {} : { fault: { code: value.fault, message: DaemonFault_Code[value.fault] } }),
   },
 });
 
@@ -435,8 +436,20 @@ test("releases with the exact project context error", async () => {
   expect(await h.done).toBe("failed");
   expect(submit).toHaveBeenCalledTimes(1);
   expect(h.link.released).toEqual([ReleaseLease_Reason.ERROR]);
-  expect(h.link.events.filter(({ kind }) => kind === Kind.ERROR).map(({ payload }) => payload)).toEqual([{ message: error }]);
+  expect(h.link.events.filter(({ kind }) => kind === Kind.ERROR).map(({ payload }) => payload)).toEqual([{ message: error, code: "cwd_not_directory" }]);
   expect(h.query).toBeUndefined();
+});
+
+test("releases with a daemon fault's project context error, without a code", async () => {
+  const error = "Error: tool panicked";
+  const submit = vi.fn(async (call: SubmitCall) => result(call, { text: error, isError: true, fault: DaemonFault_Code.PANIC }));
+  const h = remote([], { ...withDeviceContext({ deviceCall: submit }), deviceCall: submit });
+  input(h);
+  await h.start();
+  expect(await h.done).toBe("failed");
+  expect(h.link.released).toEqual([ReleaseLease_Reason.ERROR]);
+  // A fault of the daemon is no word on the working directory.
+  expect(h.link.events.filter(({ kind }) => kind === Kind.ERROR).map(({ payload }) => payload)).toEqual([{ message: error }]);
 });
 
 test.each(["error", "offline"] as const)("a memory refresh handles a whole context %s like lease start", async (failure) => {
@@ -453,7 +466,7 @@ test.each(["error", "offline"] as const)("a memory refresh handles a whole conte
   expect(await h.done).toBe(failure === "error" ? "failed" : "released");
   expect(h.link.released).toEqual([failure === "error" ? ReleaseLease_Reason.ERROR : ReleaseLease_Reason.IDLE]);
   expect(h.link.events.filter(({ kind }) => kind === Kind.ERROR).map(({ payload }) => payload))
-    .toEqual(failure === "error" ? [{ message: error }] : []);
+    .toEqual(failure === "error" ? [{ message: error, code: "cwd_not_directory" }] : []);
   expect(h.link.persistedInputs.has(pending.inputId)).toBe(false);
   expect(h.query).toBeUndefined();
   expect(submit.mock.calls.map(([{ call }]) => call?.tool.case === "projectContext" && call.tool.value.memoryDir))

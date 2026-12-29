@@ -12,7 +12,6 @@ import {
   invalidateAgentSessions,
   invalidateSessionRead,
   useAgentSessions,
-  useCurrentUser,
   useDevices,
   useInterrupt,
   useModelProviders,
@@ -43,11 +42,13 @@ import { AttachmentsButton } from "@/components/library/attachments-pane"
 import { TabPanelLayout, TabPanelToggle } from "@/components/library/tab-panel"
 import { TerminalSession } from "@/components/terminal/terminal-session"
 import { Shimmer } from "@/components/ai-elements/shimmer"
+import { DevOnly } from "@/components/dev-only"
 import { PageHeader } from "@/components/page-header"
 import { useAvailableModels, useModelNames } from "@/hooks/use-models"
 import { useOverlayFocus } from "@/hooks/use-overlay-focus"
 import { useSessionDelete } from "@/hooks/use-session-delete"
 import { useSeconds } from "@/hooks/use-seconds"
+import { useDeveloperMode } from "@/hooks/use-developer-mode"
 import { agentName } from "@/lib/agent-name"
 import { lastInputWasKeyboard, lastInputWasTouch } from "@/lib/input-modality"
 import { effortsFor, keptEffort, keptSpeed, loadSelection, modelName, runsOtherModel, saveSelection, speedsFor } from "@/lib/models"
@@ -129,7 +130,7 @@ export function SessionView({
   const mainSession = useSession(session.parentSessionId, { enabled: agent, poll: false }).data
   const outbox = useOutbox()
   const outboxMessages = useOutboxMessages(sessionId)
-  const developerMode = useCurrentUser().user?.developerMode ?? false
+  const developerMode = useDeveloperMode()
   const events = useMemo(() => {
     const all = withOutbox(transcript.events, outboxMessages)
     // How the folder was made ready is a detail for developer mode; a failure stays for everyone.
@@ -419,7 +420,9 @@ export function SessionView({
   )
   const keepaliveRows = (at: number) =>
     (keepalives?.get(at) ?? []).map((attempt) => (
-      <KeepaliveAttemptLine key={`keepalive:${attempt.seq}`} attempt={attempt} className={at < 0 ? undefined : "-mt-4"} />
+      <DevOnly block key={`keepalive:${attempt.seq}`} className={cn("w-fit max-w-full", at >= 0 && "-mt-4")}>
+        <KeepaliveAttemptLine attempt={attempt} />
+      </DevOnly>
     ))
   const last = events.at(-1)
   const streamingText = last?.kind === "assistant_text" && last.streaming && last.text !== ""
@@ -728,10 +731,14 @@ export function SessionView({
                       // as rows of their own: the row's element stays as it is.
                       const after = [
                         ...(lines?.get(index) ?? []).map((line) => (
-                          <RequestUsageLine key={`request:${line.id}`} line={line} className="-mt-4" />
+                          <DevOnly block key={`request:${line.id}`} className="-mt-4 w-fit max-w-full">
+                            <RequestUsageLine line={line} />
+                          </DevOnly>
                         )),
                         ...(codexTurns?.get(index) ?? []).map((turn) => (
-                          <CodexTurnUsageLine key={`codex-turn:${turn.seq}`} turn={turn} model={session.model} className="-mt-4" />
+                          <DevOnly block key={`codex-turn:${turn.seq}`} className="-mt-4 w-fit max-w-full">
+                            <CodexTurnUsageLine turn={turn} model={session.model} />
+                          </DevOnly>
                         )),
                         ...keepaliveRows(index),
                       ]
@@ -806,7 +813,7 @@ export function SessionView({
                   )}
                   <KeepPlaceOnRegroup turn={openTurn === null ? null : transcript.turnNo} />
                   <ScrollToUnreadLine opening={reading.line?.opened && !agent ? reading.line.readSeq : null} />
-                  {showsTurnFailure(transcript, session, busy) && <TurnErrorRow message="" />}
+                  {showsTurnFailure(transcript, session, busy) && <TurnErrorRow message="" code="" agent={session.agent} />}
                   {/* A typed /compact compacts before its turn starts. */}
                   {transcript.activity ? (
                     <ActivityLine activity={transcript.activity} />
@@ -821,7 +828,6 @@ export function SessionView({
                   {waitsForFolder && (
                     <WorkspaceNotice
                       workspace={workspace}
-                      detailed={developerMode}
                       retryDisabledReason={disconnected}
                       retrying={retryWorkspace.isPending}
                       onRetry={() => {

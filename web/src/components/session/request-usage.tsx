@@ -12,7 +12,6 @@ import {
 import type { CodexTurnUsage } from "@/lib/session-events/codex-usage"
 import type { KeepaliveAttempt } from "@/lib/session-events/keepalives"
 import { formatDateTime } from "@/lib/time"
-import { cn } from "@/lib/utils"
 
 /** The hit ratio with one decimal (97.3%), or a dash without input. */
 const percent = (value: number | null) => (value === null ? "–" : `${value.toFixed(1)}%`)
@@ -43,17 +42,15 @@ function sameLine(a: LineProps, b: LineProps): boolean {
   return (
     a.line.id === b.line.id &&
     a.line.model === b.line.model &&
-    a.line.usage === b.line.usage &&
-    a.className === b.className
+    a.line.usage === b.line.usage
   )
 }
 
 interface LineProps {
   line: RequestLine
-  className?: string
 }
 
-function RequestUsageLineView({ line, className }: LineProps) {
+function RequestUsageLineView({ line }: LineProps) {
   const { t, i18n } = useTranslation()
   const { usage } = line
   const hit = percent(hitPercent(usage))
@@ -84,7 +81,7 @@ function RequestUsageLineView({ line, className }: LineProps) {
     [t("session.requestUsage.uncachedInput"), full(usage.uncached)],
     [t("session.requestUsage.totalInput"), full(totalInput(usage))],
   ]
-  return <UsageLine parts={parts} rows={rows} className={className} data={{ "data-request-usage": line.id }} />
+  return <UsageLine parts={parts} rows={rows} data={{ "data-request-usage": line.id }} />
 }
 
 /**
@@ -96,11 +93,9 @@ function RequestUsageLineView({ line, className }: LineProps) {
 export const CodexTurnUsageLine = memo(function CodexTurnUsageLine({
   turn,
   model,
-  className,
 }: {
   turn: CodexTurnUsage
   model: string
-  className?: string
 }) {
   const { t, i18n } = useTranslation()
   const { usage } = turn
@@ -127,7 +122,7 @@ export const CodexTurnUsageLine = memo(function CodexTurnUsageLine({
     [t("session.requestUsage.totalInput"), full(totalInput(usage))],
     ...(seconds === null ? [] : ([[t("session.requestUsage.duration"), seconds]] as [string, string][])),
   ]
-  return <UsageLine parts={parts} rows={rows} className={className} data={{ "data-codex-turn-usage": String(turn.seq) }} />
+  return <UsageLine parts={parts} rows={rows} data={{ "data-codex-turn-usage": String(turn.seq) }} />
 })
 
 /**
@@ -138,14 +133,12 @@ function UsageLine({
   parts,
   rows,
   note,
-  className,
   data,
 }: {
   parts: string[]
   rows: [string, string][]
   /** A diagnostic under the numbers, as it came. */
   note?: string
-  className?: string
   data: Record<`data-${string}`, string>
 }) {
   return (
@@ -169,10 +162,7 @@ function UsageLine({
       <p
         tabIndex={0}
         {...data}
-        className={cn(
-          "w-fit max-w-full cursor-default rounded-sm text-xs select-none text-muted-foreground tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
-          className,
-        )}
+        className="w-fit max-w-full cursor-default rounded-sm text-xs select-none text-muted-foreground tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
       >
         {parts.map((part, i) => (
           <Fragment key={i}>
@@ -195,10 +185,8 @@ function UsageLine({
  */
 export const KeepaliveAttemptLine = memo(function KeepaliveAttemptLine({
   attempt,
-  className,
 }: {
   attempt: KeepaliveAttempt
-  className?: string
 }) {
   const { t, i18n } = useTranslation()
   const { usage } = attempt
@@ -242,7 +230,6 @@ export const KeepaliveAttemptLine = memo(function KeepaliveAttemptLine({
       parts={parts}
       rows={rows}
       note={attempt.message}
-      className={className}
       data={{ "data-keepalive-attempt": attempt.outcome }}
     />
   )

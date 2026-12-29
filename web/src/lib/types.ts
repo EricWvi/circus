@@ -337,6 +337,12 @@ export interface TurnErrorEvent extends EventBase {
    * there is none, or when the turn's failed text already says it.
    */
   message: string
+  /**
+   * What the cause is, when the user can do something about it (the
+   * worker's code, or one derived from Codex's error info), snake_case; ""
+   * when the failure is internal.
+   */
+  code: string
 }
 
 /** The user continued a broken session without the history it lost. */

@@ -21,7 +21,21 @@ export type TurnOriginName = "input" | "notification" | "cli";
 
 export const turnStartedPayload = (turnNo: bigint, origin: TurnOriginName) => ({ turn_no: turnNo.toString(), origin });
 
-export const errorPayload = (message: string) => ({ message });
+/**
+ * The codes of KIND_ERROR events whose cause the user can do something
+ * about; the Web UI says each in its own words. An error without a code is
+ * internal: its message is for developers.
+ */
+export type ErrorCode = "agent_not_installed" | "cwd_not_directory" | "device_unavailable";
+
+export const errorPayload = (message: string, code?: ErrorCode) => (code ? { message, code } : { message });
+
+/** An error that may name, with `code`, a cause the user can do something about. */
+export class CodedError extends Error {
+  constructor(message: string, readonly code?: ErrorCode) {
+    super(message);
+  }
+}
 
 export const gapDetectedPayload = (subpath: string, unknownParents: string[]) => ({ subpath, unknown_parents: unknownParents });
 

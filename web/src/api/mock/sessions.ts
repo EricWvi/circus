@@ -2256,6 +2256,12 @@ export function createMockSessionRuntime(host: MockSessionHost): MockSessionRunt
             reportContext(s, true, 1_200)
             host.turnEnded?.(s, input.text)
           },
+          fail: (errors) => () => {
+            r.durable("result", codexResult("", host.now() - startedAt, errors))
+            s.state = "idle"
+            s.lastTurnOutcome = "error"
+            host.turnEnded?.(s, input.text)
+          },
           supersedeQuestions: () => {
             for (const a of s.approvals) {
               // Async questions stay pending, each on its own.

@@ -839,7 +839,7 @@ class Builder {
         this.endTransfers()
         if (raw.seq > 0) {
           this.internal.turnErrors = [...this.internal.turnErrors, str(p.message)]
-          this.add({ kind: "turn_error", id: `error:${raw.seq}`, at, message: str(p.message) })
+          this.add({ kind: "turn_error", id: `error:${raw.seq}`, at, message: str(p.message), code: str(p.code) })
         }
         return
       case "workspace":
@@ -939,7 +939,7 @@ class Builder {
     let lineId: string | null = null
     if (!repeats) {
       lineId = `failed:${seq}`
-      this.add({ kind: "turn_error", id: lineId, at, message })
+      this.add({ kind: "turn_error", id: lineId, at, message, code: "" })
     }
     this.internal.failedTurn = { turnNo: this.turnNo, lineId, textId }
   }
@@ -964,7 +964,7 @@ class Builder {
     let lineId: string | null = null
     if (unsaid.length > 0 || said.length === 0) {
       lineId = `failed:${seq}`
-      this.add({ kind: "turn_error", id: lineId, at, message: unsaid.join("\n") })
+      this.add({ kind: "turn_error", id: lineId, at, message: unsaid.join("\n"), code: "" })
     }
     this.internal.failedTurn = { turnNo: this.turnNo, lineId, textId: null }
   }
@@ -1119,13 +1119,15 @@ class Builder {
    * doesn't repeat.
    */
   private codexError(p: Json, seq: number, at: string) {
-    const { message, willRetry } = readCodexError(p)
+    const { message, code, willRetry } = readCodexError(p)
     if (willRetry) {
       this.add({ kind: "codex_retry", id: `codex-retry:${seq}`, at, message })
       return
     }
-    this.internal.turnErrors = [...this.internal.turnErrors, message]
-    this.add({ kind: "turn_error", id: `error:${seq}`, at, message })
+    // The worker's RESULT names the error by its message alone, without the details shown here.
+    const plain = isObject(p.error) ? str(p.error.message).trim() : ""
+    this.internal.turnErrors = [...this.internal.turnErrors, plain || message]
+    this.add({ kind: "turn_error", id: `error:${seq}`, at, message, code })
   }
 
   /** What lasts only while a turn runs ends with it (or as the next one starts). */

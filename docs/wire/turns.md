@@ -566,7 +566,33 @@ after the release without a notice.
 
 | Field | Type and meaning |
 | --- | --- |
-| `message` | Worker error description string |
+| `message` | Worker error description string, in English. It is the worker's or a CLI's own words about what went wrong, so the Web UI shows it only in developer mode |
+| `code` | Optional snake_case string naming the cause, present only when the user can do something about it. Without a code the error is internal |
+
+An error with a code is one the user can fix or wait out, and the Web UI
+says it in its own words, in every language, to every user. Every other
+error has no code: the Web UI then says only that the turn ended with an
+error. The worker sends these codes:
+
+| Code | Cause | Published when |
+| --- | --- | --- |
+| `agent_not_installed` | The session's agent is not installed on the worker that took its lease | Claude Code: at lease start, when the worker has no Claude Code at its version. Codex: when starting the app-server finds no Codex, through the worker's failure error (`The worker failed: …`) |
+| `cwd_not_directory` | The session's working directory is missing on its device, or can't be read there | At lease start, when a local session's directory is missing, or when the device answers the project context call with an error that is not a daemon fault: the daemon gives one only when it can't read the directory as one, which is the same whether it is missing, a file, or behind a folder it may not read |
+| `device_unavailable` | A remote Codex session cannot run on its device right now | When a Codex session releases its lease because the device or its tunnel is offline or gone, or because no tunnel is available (the limit on tunnels is reached); pending input waits until it can run |
+
+The other errors carry no code: an agent kind the worker does not run, an
+unknown permission mode, the project context timing out or failing with
+a daemon fault (`DeviceResult.fault`: a panic, an internal error, a result
+too large), a CLI that exits
+or fails, a transcript that cannot be saved, repaired or found, a rejected
+approval or question request, a failed model or effort switch, an event
+too large to publish, a failed steer, the Claude Code CLI's
+`auto_mode_no_server_check` notice, and any other worker failure.
+
+A Codex turn's own failures arrive as `CODEX_ERROR` events, the
+app-server's error notification as it sent it. Their
+`error.codexErrorInfo` names the cause; the Web UI derives the same kind
+of code from it (see the Web UI's `readCodexError`).
 
 ## Broken transcripts
 

@@ -76,7 +76,7 @@ describe("where the unread line goes", () => {
   it("above a turn's error or interruption line, and approval and question cards", () => {
     const approval = tool("a", { status: "awaiting_approval", approval: { approvalId: "x", reason: "", display: "", requestedAtUnixMs: 0 } })
     const question: SessionEvent = { kind: "question", id: "q", at, questions: [], status: "pending" }
-    const error: SessionEvent = { kind: "turn_error", id: "e", at, message: "" }
+    const error: SessionEvent = { kind: "turn_error", id: "e", at, message: "", code: "" }
     const interrupted: SessionEvent = { kind: "turn_interrupted", id: "i", at }
     expect(lineAt([user("u"), approval], { u: 1, a: 2 }, 1)?.row).toBe("a")
     expect(lineAt([user("u"), question], { u: 1, q: 2 }, 1)?.row).toBe("q")

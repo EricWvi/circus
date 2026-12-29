@@ -50,6 +50,7 @@
 | `?mock=viewfull` | circus 中的 `View full demo: the session's history filled`，它的持久视图已满（[会话](sessions.zh.md#会话)） |
 | `?mock=approvals` | circus 中的 `Approvals demo: decided approval cards`，包含已批准、已拒绝和被挤掉的 Bash 审批（[会话](sessions.zh.md#会话)） |
 | `?mock=settings` | circus 中的 `Settings demo: the CLI's answers to settings changes`，包含 CLI 实际采用的设置与所选不同时的每一种提示，以及一个只接受 Standard 速度的“CLI”（[会话](sessions.zh.md#会话)） |
+| `?mock=turnerrors` | circus 中的 `Turn errors demo: every cause a failed turn names`，一个 Codex 会话，每一轮都因不同的原因失败（[会话](sessions.zh.md#会话)） |
 | `?mock=streamdrop`, `?mock=streamdown` | 在状态面板的会话事件流开关关闭时，会话事件流也会像该开关的“断开一次”“一直断开”那样断开（[全局开关](states-panel.zh.md#全局开关)） |
 | `?mock=storagehigh`, `?mock=storagefull` | 演示所有者的存储用量超过 80% 或超出配额（[资料空间](project-features.zh.md#资料空间)） |
 | `?mock=workspaces` | 两个位置都是默认工作目录的项目，每个工作目录里一个会话，一次呈现所有工作目录状态（[默认工作目录演示](sessions.zh.md#默认工作目录演示)） |

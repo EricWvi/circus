@@ -1,12 +1,14 @@
 // Seeded conversations for the states panel's conversation showcases:
 // every note the worker and the control plane write for Claude (`?mock=notes`),
 // a session whose view is full (`?mock=viewfull`), Claude's decided
-// approvals (`?mock=approvals`) and the CLI's answers to settings changes
-// (`?mock=settings`).
+// approvals (`?mock=approvals`), the CLI's answers to settings changes
+// (`?mock=settings`) and the causes a failed turn names (`?mock=turnerrors`).
 
 import { nanoid } from "nanoid"
 
 import type { SeedSession } from "@/mock/data"
+
+import { CODEX_TURN_ERROR, codexResult } from "./codex-team"
 
 import {
   agentStoppedNote,
@@ -21,7 +23,8 @@ import {
   userMessage,
   type MockSession,
 } from "./sessions"
-import { seedSessions, type MockState } from "./state"
+import { machineWorker, SEED_OWNER_ID, seedSessions, type MockState } from "./state"
+import { blank } from "./team-base"
 
 /** The notes demo session. */
 export const NOTES_DEMO_ID = "notes-demo"
@@ -31,6 +34,8 @@ export const VIEW_FULL_DEMO_ID = "view-full"
 export const APPROVALS_DEMO_ID = "approvals-demo"
 /** The settings changes demo session. */
 export const SETTINGS_DEMO_ID = "settings-demo"
+/** The failed turns demo session. */
+export const TURN_ERRORS_DEMO_ID = "turn-errors"
 
 const MINUTE = 60_000
 
@@ -243,5 +248,77 @@ export function addApprovalsDemo(state: MockState, now: number) {
   turn(r, [], "Never mind the disk for now", "Okay, I'll leave Docker's data alone.")
   session.state = "idle"
   session.lastTurnOutcome = "completed"
+  session.readSeq = session.events.at(-1)?.seq ?? 0
+}
+
+/**
+ * `turn-errors`, a Codex session in circus on devbox, whose turns each
+ * failed for another reason: the worker's errors whose code names a cause
+ * the user can act on (Codex not installed, the folder missing, the device
+ * unreachable; the worker reports these before a turn starts, here inside
+ * one so that each has its own message), Codex's errors whose error info
+ * does (each code the view knows), one whose info it doesn't know, and an
+ * internal error of the worker. The messages are the worker's and Codex's.
+ */
+export function addTurnErrorsDemo(state: MockState, now: number) {
+  const project = state.projects.find((p) => p.projectId === "circus" && p.owner === SEED_OWNER_ID)
+  const location = project?.locations.find((l) => l.device === "devbox")
+  if (!location) return
+  const model = "gpt-6.2-sol"
+  const place = { projectId: "circus", device: "devbox", cwd: location.path, local: machineWorker(state, SEED_OWNER_ID, "devbox") !== undefined }
+  let at = now - 20 * MINUTE
+  const session = blank(TURN_ERRORS_DEMO_ID, place, at, {
+    name: "calm-heron",
+    title: "Turn errors demo: every cause a failed turn names",
+    model,
+    effort: "high",
+    agent: "codex",
+  })
+  state.sessions.push(session)
+  const r = new Recorder(session, () => (at += 2_000), undefined, () => model)
+  /** A turn that failed with what `record` records; its failed RESULT names the errors it returns. */
+  const failed = (prompt: string, record: () => string[]) => {
+    r.input(prompt)
+    r.turnStarted()
+    r.durable("result", codexResult("", 6_000, record()))
+  }
+  const worker = (prompt: string, message: string, code?: string) =>
+    failed(prompt, () => {
+      r.durable("error", code ? { message, code } : { message })
+      // The RESULT repeats it: the view shows it once.
+      return [message]
+    })
+  const codex = (prompt: string, message: string, codexErrorInfo: unknown) =>
+    failed(prompt, () => {
+      r.durable("codex_error", {
+        error: { message, codexErrorInfo, additionalDetails: null },
+        willRetry: false,
+        threadId: "thr_mock_errors",
+        turnId: `turn_${nanoid(8)}`,
+      })
+      return [message]
+    })
+  worker("Tighten the thumbnail cache's limits.", "The worker failed: Error: Codex is not installed", "agent_not_installed")
+  worker(
+    "Try it again.",
+    `The session's working directory ${JSON.stringify(`${location.path}/thumbs`)} is not a directory on this machine.`,
+    "cwd_not_directory",
+  )
+  worker("And again.", "The Codex execution device is offline. Pending input will wait for the device.", "device_unavailable")
+  codex("Cap the cache at 64 MiB.", "You've hit your usage limit. Try again in 2 hours.", "usageLimitExceeded")
+  codex("Cap it now.", "Your organization has reached its monthly spend limit.", "organizationSpendLimitExceeded")
+  codex("Once more.", "Rate limit reached for requests per minute. Please try again in 20s.", "rateLimitExceeded")
+  codex("And once more.", "The server is overloaded. Please try again later.", "serverOverloaded")
+  codex(
+    "Read every file under internal/ first.",
+    "Your input exceeds the context window of this model. Please adjust your input and try again.",
+    "contextWindowExceeded",
+  )
+  codex("Only internal/thumbs, then.", CODEX_TURN_ERROR, "unauthorized")
+  codex("With the other model.", `The model \`${model}\` does not exist or you do not have access to it.`, "modelNotFound")
+  codex("Go on.", "unexpected status 500 Internal Server Error", { responseTooManyFailedAttempts: { httpStatusCode: 500 } })
+  worker("Go on, please.", "Saving the Codex transcript failed.")
+  session.state = "idle"
+  session.lastTurnOutcome = "error"
   session.readSeq = session.events.at(-1)?.seq ?? 0
 }

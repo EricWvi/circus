@@ -34,25 +34,25 @@ export function permissionModeName(mode: string, agent: AgentKind): string {
 }
 
 /**
- * What a `setting_changed` event says, in the UI's language. The CLI's
- * reason, as it gave it, only when `detailed` (developer mode): it is the
- * CLI's own code or error text.
+ * What a `setting_changed` event says, in the UI's language. Without the
+ * CLI's reason, which is its own code or error text: developer mode shows
+ * it after this.
  */
-export function settingChangedText(event: SettingChangedEvent, agent: AgentKind, detailed: boolean): string {
-  const reason = detailed ? event.reason.trim() : ""
+export function settingChangedText(event: SettingChangedEvent, agent: AgentKind): string {
   if (event.setting === "permission_mode") {
-    const values = {
+    return i18n.t("session.settingChanged.permissionMode", {
       chosen: permissionModeName(sessionPermissionMode(event.chosen, agent), agent),
       effective: permissionModeName(sessionPermissionMode(event.effective, agent), agent),
-    }
-    return reason
-      ? i18n.t("session.settingChanged.permissionModeReason", { ...values, reason })
-      : i18n.t("session.settingChanged.permissionMode", values)
+    })
   }
   if (event.setting === "effort") {
-    const values = { chosen: effortLabel(i18n.t, event.chosen), effective: effortLabel(i18n.t, event.effective) }
-    return reason ? i18n.t("session.settingChanged.effortReason", { ...values, reason }) : i18n.t("session.settingChanged.effort", values)
+    return i18n.t("session.settingChanged.effort", {
+      chosen: effortLabel(i18n.t, event.chosen),
+      effective: effortLabel(i18n.t, event.effective),
+    })
   }
-  const values = { chosen: speedLabel(i18n.t, event.chosen), effective: speedLabel(i18n.t, event.effective) }
-  return reason ? i18n.t("session.settingChanged.speedReason", { ...values, reason }) : i18n.t("session.settingChanged.speed", values)
+  return i18n.t("session.settingChanged.speed", {
+    chosen: speedLabel(i18n.t, event.chosen),
+    effective: speedLabel(i18n.t, event.effective),
+  })
 }

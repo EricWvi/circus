@@ -207,13 +207,46 @@ export function readCodexDelta(p: Json): CodexDelta | null {
   }
 }
 
-/** An app-server error notification: its message, and whether Codex retries the request. */
-export function readCodexError(p: Json): { message: string; willRetry: boolean; turnId: string } {
+/**
+ * The codes of the causes in Codex's error info (`codexErrorInfo`) that
+ * the user can do something about, as a turn's error names them.
+ */
+const codexErrorCodes: Record<string, string> = {
+  usageLimitExceeded: "usage_limit",
+  apiKeySpendLimitExceeded: "spend_limit",
+  projectSpendLimitExceeded: "spend_limit",
+  organizationSpendLimitExceeded: "spend_limit",
+  gatewaySpendLimitExceeded: "spend_limit",
+  sessionBudgetExceeded: "spend_limit",
+  rateLimitExceeded: "rate_limit",
+  serverOverloaded: "overloaded",
+  contextWindowExceeded: "context_window",
+  unauthorized: "unauthorized",
+  modelNotFound: "model_not_found",
+}
+
+/** The code of Codex's error info: a variant's name, or an object's one key; "" for any other. */
+function codexErrorCode(info: unknown): string {
+  let variant = typeof info === "string" ? info : ""
+  if (isObject(info)) {
+    const keys = Object.keys(info)
+    if (keys.length === 1) variant = keys[0]!
+  }
+  return Object.hasOwn(codexErrorCodes, variant) ? codexErrorCodes[variant]! : ""
+}
+
+/**
+ * An app-server error notification: its message, the code of its cause
+ * (see `codexErrorCodes`; "" when the user can do nothing about it), and
+ * whether Codex retries the request.
+ */
+export function readCodexError(p: Json): { message: string; code: string; willRetry: boolean; turnId: string } {
   const error = isObject(p.error) ? p.error : {}
   const details = str(error.additionalDetails).trim()
   const message = str(error.message).trim()
   return {
     message: details && !message.includes(details) ? `${message}\n${details}`.trim() : message,
+    code: codexErrorCode(error.codexErrorInfo),
     willRetry: p.willRetry === true,
     turnId: str(p.turnId),
   }

@@ -777,7 +777,7 @@ export class SessionRunner {
       }
       if (!isDirectory) {
         this.#log.error("session working directory is missing", { session_id: this.sessionId, cwd: cwd.slice(0, 1024) });
-        this.#publisher.add(Kind.ERROR, errorPayload(`The session's working directory ${JSON.stringify(cwd)} is not a directory on this machine.`));
+        this.#publisher.add(Kind.ERROR, errorPayload(`The session's working directory ${JSON.stringify(cwd)} is not a directory on this machine.`, "cwd_not_directory"));
         this.#core.finish({ release: ReleaseLease_Reason.ERROR });
         return;
       }
@@ -902,7 +902,7 @@ export class SessionRunner {
         this.#core.finish({ release: ReleaseLease_Reason.IDLE });
       } else if (error instanceof ProjectContextError) {
         if (!this.#core.ending) {
-          this.#publisher.add(Kind.ERROR, errorPayload(error.message));
+          this.#publisher.add(Kind.ERROR, errorPayload(error.message, error.code));
           this.#core.finish({ release: ReleaseLease_Reason.ERROR });
         }
       } else {
@@ -949,7 +949,7 @@ export class SessionRunner {
     this.#log.error("Claude Code is not installed on this worker at its version; releasing the session", {
       session_id: this.sessionId,
     });
-    this.#publisher.add(Kind.ERROR, errorPayload("Claude Code is not installed on this worker. Install it from the worker's page in the Web UI."));
+    this.#publisher.add(Kind.ERROR, errorPayload("Claude Code is not installed on this worker. Install it from the worker's page in the Web UI.", "agent_not_installed"));
     this.#core.finish({ release: ReleaseLease_Reason.ERROR });
     return undefined;
   }

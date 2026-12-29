@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { ApiError } from "@/api/errors"
 import { DEVICES_LIVE_INTERVAL_MS, useProjects } from "@/api/hooks"
-import { addQueueDemo, addWorkerDemo, seedState, type MockState } from "@/api/mock/state"
+import { addQueueDemo, addWorkerDemo, SEED_OWNER_ID, seedState, type MockState } from "@/api/mock/state"
 import type { CircusClient, RawSessionEvent, SessionDetails, SessionService } from "@/api/types"
 import { SidebarProvider } from "@/components/ui/sidebar"
 import { i18n } from "@/i18n/i18n"
@@ -877,6 +877,22 @@ describe("a failed turn", () => {
       session: { serverState: "idle", state: "idle", turnCount: 1 },
     })
     expect(document.querySelector("[data-turn-error]")).toBeNull()
+  })
+
+  it("gives the worker's own words for the failure in developer mode only", async () => {
+    await renderSession("/p/palace/s/libvips")
+    await advance(1_000)
+    expect([...document.querySelectorAll("[data-turn-error]")].map((e) => e.textContent)).toEqual([
+      "The turn ended with an error",
+    ])
+    cleanup()
+    const state = seedState()
+    state.users.find((u) => u.userId === SEED_OWNER_ID)!.developerMode = true
+    await renderSession("/p/palace/s/libvips", { state })
+    await advance(1_000)
+    expect([...document.querySelectorAll("[data-turn-error]")].map((e) => e.textContent)).toEqual([
+      "The turn ended with an error: transcript mirror failure",
+    ])
   })
 
   it("says it in Chinese", async () => {

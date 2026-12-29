@@ -70,6 +70,7 @@ panel writes these parameters for its scenarios, with the switches'
 | `?mock=viewfull` | `View full demo: the session's history filled` in circus, whose durable view is full ([Sessions](sessions.md#sessions)) |
 | `?mock=approvals` | `Approvals demo: decided approval cards` in circus, with an approved, a denied and a pushed-out Bash approval ([Sessions](sessions.md#sessions)) |
 | `?mock=settings` | `Settings demo: the CLI's answers to settings changes` in circus, with every notice of a setting the CLI ran other than chosen, and a "CLI" that refuses any speed but Standard ([Sessions](sessions.md#sessions)) |
+| `?mock=turnerrors` | `Turn errors demo: every cause a failed turn names` in circus, a Codex session whose turns each failed for another reason ([Sessions](sessions.md#sessions)) |
 | `?mock=streamdrop`, `?mock=streamdown` | Session streams drop as the states panel's stream switch does ("Drops once", "Stays down") when the switch is off ([Global switches](states-panel.md#global-switches)) |
 | `?mock=storagehigh`, `?mock=storagefull` | The demo owner's storage past 80 % or past the quota ([Library](project-features.md#library)) |
 | `?mock=workspaces` | Two projects of default folders with a session in each folder, every folder state at once ([Default folders demo](sessions.md#default-folders-demo)) |

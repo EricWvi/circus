@@ -699,7 +699,7 @@ describe("release, idle and lease loss", () => {
     const h = withInput(new Harness([steps("text")], { lease: (lease) => { lease.config!.cwd = "/nonexistent/circus"; } }));
     await h.start();
     expect(await h.done).toBe("failed");
-    expect(h.link.durable()[0].payload.message).toContain("/nonexistent/circus");
+    expect(h.link.durable()[0].payload).toEqual({ message: expect.stringContaining("/nonexistent/circus"), code: "cwd_not_directory" });
   });
 });
 

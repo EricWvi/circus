@@ -85,6 +85,20 @@ changing it. Start with [README.md](README.md) for running and testing it.
   stream shows nothing of that failed turn (its RESULT too large to keep, a
   worker-side abort), the view adds the failure line itself
   (`showsTurnFailure`), so the header and the conversation agree.
+- The failure line says why the turn failed only when the error has a code
+  naming a cause the user can do something about: the `code` of the
+  worker's ERROR event (see ERROR in
+  [docs/wire/turns.md](../docs/wire/turns.md#worker-event-payloads)), or
+  one `readCodexError` (`src/lib/session-events/codex.ts`) derives from a
+  Codex error's `codexErrorInfo` (`usage_limit`, `spend_limit`,
+  `rate_limit`, `overloaded`, `context_window`, `unauthorized`,
+  `model_not_found`). The sentence for each code is in
+  `session.turnErrorCode`; a failed RESULT has no code, and neither has a
+  code this client doesn't know. Without one the line says only "The turn
+  ended with an error". The worker's, the CLI's or Codex's own message is
+  internal detail: it follows in developer mode only, as do the messages of
+  the errors Codex retries (see
+  [Developer mode](docs/design/developer-mode.md)).
 - Session lists refetch every five seconds while the tab is visible; the
   open session's state is read again at turn and approval boundaries. The
   stream decides whether a turn runs, except that a read-only or broken

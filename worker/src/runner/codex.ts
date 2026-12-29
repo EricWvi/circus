@@ -315,7 +315,7 @@ export class CodexSessionRunner {
         throw new Error(`Remote Codex requires a device ID and an absolute working directory. Received ${JSON.stringify(this.#cwd)}.`);
       }
     } else if (!this.#cwd || !statSync(this.#cwd, { throwIfNoEntry: false })?.isDirectory()) {
-      this.#core.publisher.add(Kind.ERROR, errorPayload(`The session's working directory ${JSON.stringify(this.#cwd)} is not a directory on this machine.`));
+      this.#core.publisher.add(Kind.ERROR, errorPayload(`The session's working directory ${JSON.stringify(this.#cwd)} is not a directory on this machine.`, "cwd_not_directory"));
       this.#core.finish({ release: ReleaseLease_Reason.ERROR });
       return;
     }
@@ -355,7 +355,7 @@ export class CodexSessionRunner {
       signal.throwIfAborted();
       if (error instanceof FencedError || error instanceof ReleaseRequiredError) throw error;
       if (error instanceof ProjectContextError) {
-        this.#core.publisher.add(Kind.ERROR, errorPayload(`Cannot start in ${JSON.stringify(this.#cwd)}. ${error.message}`));
+        this.#core.publisher.add(Kind.ERROR, errorPayload(`Cannot start in ${JSON.stringify(this.#cwd)}. ${error.message}`, error.code));
         this.#core.finish({ release: ReleaseLease_Reason.ERROR });
       } else if (error instanceof DeviceOfflineError) {
         this.#deferUnavailable(new CodexDeviceUnavailable("The Codex execution device is offline. Pending input will wait for the device."));
@@ -524,7 +524,7 @@ export class CodexSessionRunner {
   #deferUnavailable(error?: CodexDeviceUnavailable): boolean {
     if (!error) return false;
     if (!this.ending) {
-      this.#core.publisher.add(Kind.ERROR, errorPayload(error.message));
+      this.#core.publisher.add(Kind.ERROR, errorPayload(error.message, "device_unavailable"));
       this.#core.finish({ release: ReleaseLease_Reason.IDLE });
     }
     return true;

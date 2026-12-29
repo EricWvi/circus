@@ -136,6 +136,11 @@ RESULT. Words in a message:
 - `circus tools`: calls of circus's own tools (usage, agent_create,
   agent_send, agent_list, team, session_send, issue_create and a failed
   attachment_read), drawn on the cards a Claude Code session has for them;
+- `usage limit`: Codex fails the turn with an error it doesn't retry whose
+  `codexErrorInfo` is `usageLimitExceeded`, which the failure line says in
+  the UI's words;
+- `retry error`: Codex hits an error it retries (a stream disconnected),
+  then replies;
 - `worker lost`: the start of a reply streams (`KIND_CODEX_DELTA`), then
   the worker is lost: the turn ends interrupted, as the control plane
   records it, and what streamed stays, unsaved; the next turn's lease

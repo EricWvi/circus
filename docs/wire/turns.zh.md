@@ -396,7 +396,20 @@ StopBackgroundTask（在设备上执行 TaskStop，在该轮次中产生 `bgtask
 
 | 字段 | 类型与含义 |
 | --- | --- |
-| `message` | worker 错误描述字符串 |
+| `message` | worker 错误描述字符串，英文。这是 worker 或 CLI 自己对出错内部原因的说明，所以 Web UI 只在开发者模式下显示 |
+| `code` | 可选，snake_case 字符串，说明错误的原因；只有用户能对这个原因做些什么时才有。没有 code 的错误属于内部错误 |
+
+带 code 的错误是用户能修正或等它过去的，Web UI 会用自己的话、以各种界面语言向所有用户说明。其余错误都不带 code，Web UI 只说这一轮因错误而结束。worker 发送这些 code：
+
+| Code | 原因 | 何时发布 |
+| --- | --- | --- |
+| `agent_not_installed` | 接下会话租约的 worker 上没有安装会话的 agent | Claude Code：租约开始时，worker 上没有与其版本对应的 Claude Code。Codex：启动 app-server 时找不到 Codex，通过 worker 的失败错误（`The worker failed: …`）发布 |
+| `cwd_not_directory` | 会话的工作目录在它的设备上不存在，或者无法读取 | 租约开始时，本地会话的目录不存在；或者设备对项目上下文调用返回了不属于 daemon 故障的错误：只有无法把这个目录当作目录读取时，daemon 才会这样回答，目录不存在、是一个文件、或位于无权读取的文件夹之下，它都一样回答 |
+| `device_unavailable` | 远程 Codex 会话现在无法在它的设备上运行 | Codex 会话因设备或其隧道离线、消失，或者没有可用的隧道（隧道数已到上限）而释放租约时；待处理的输入会等到可以运行时再发送 |
+
+其余错误都不带 code：worker 不运行的 agent 类型、未知的权限模式、读取项目上下文超时或因 daemon 故障失败（`DeviceResult.fault`：panic、内部错误、结果过大）、CLI 退出或失败、transcript 无法保存、修复或找到、审批或提问请求被拒绝、切换模型或推理强度失败、事件太大无法发布、steer 失败、Claude Code CLI 的 `auto_mode_no_server_check` 通知，以及 worker 的其他失败。
+
+Codex 轮次自身的失败以 `CODEX_ERROR` 事件到达，内容是 app-server 原样发出的错误通知。其中的 `error.codexErrorInfo` 说明原因，Web UI 从它推出同一类 code（见 Web UI 的 `readCodexError`）。
 
 ## 损坏的 transcript
 

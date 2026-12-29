@@ -158,6 +158,16 @@ at once while it holds one, and the session's speed is Standard again. The
 notice is a row of the conversation only; nothing shows on the session's
 action error line. A message that switches its model takes Claude Code out
 of auto mode (to `default`), recorded as the CLI's own change.
+`?mock=turnerrors` adds `Turn errors demo: every cause a failed turn
+names` to circus on devbox, a Codex main session (`turn-errors`) whose
+twelve turns each failed: three with a worker ERROR whose code names its
+cause (`agent_not_installed`, `cwd_not_directory`, `device_unavailable`;
+a real worker reports these before a turn starts, here each in a turn of
+its own), seven with a Codex error whose `codexErrorInfo` the view words
+(usage limit, spending limit, rate limit, overloaded, context window,
+unauthorized, model not found), one with an error info it doesn't know,
+and one with an internal worker error. The messages are the worker's and
+Codex's own, which only developer mode shows.
 
 These words in a message play the cards of Claude Code's own tools
 (`src/api/mock/session-words.ts`):
@@ -190,7 +200,10 @@ These words in a message play the cards of Claude Code's own tools
   JSON, a diff, Rust (as `rs`), YAML, a language the app doesn't color
   (`hcl`) and none, with inline code;
 - `delete me`: a short reply, then the session is deleted three seconds
-  later, as DeleteSession does, while its page is open.
+  later, as DeleteSession does, while its page is open;
+- `not installed`: the worker has no Claude Code at its version: before the
+  turn starts it reports an ERROR with the code `agent_not_installed`, and
+  the message waits, as the real worker does.
 
 And these the corners of questions and approvals:
 

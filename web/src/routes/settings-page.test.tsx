@@ -551,7 +551,7 @@ describe("developer mode", () => {
     await waitFor(() => expect(auth.whoAmI).toHaveResolved())
     expect(isOn(developerMode())).toBe(false)
     expect(developerMode().getAttribute("aria-describedby")).toBe("settings-developer-mode-description")
-    expect(screen.getByText(/Shows each API request's model and cache use/).id).toBe("settings-developer-mode-description")
+    expect(screen.getByText(/Shows internal detail in sessions/).id).toBe("settings-developer-mode-description")
 
     fireEvent.click(developerMode())
     await waitFor(() => expect(auth.updateSettings).toHaveBeenCalledWith({ developerMode: true }))

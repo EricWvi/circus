@@ -12,6 +12,7 @@ import { useTranslation } from "react-i18next"
 import { CodeBlock } from "@/components/ai-elements/code-block"
 import { MessageResponse } from "@/components/ai-elements/message"
 import { getStatusBadge, Tool, ToolContent, ToolHeader, ToolOutput, type ToolState } from "@/components/ai-elements/tool"
+import { DevOnly } from "@/components/dev-only"
 import { Badge } from "@/components/ui/badge"
 import type { AgentKind } from "@/api/types"
 import { agentName } from "@/lib/agent-name"
@@ -333,9 +334,8 @@ export function CodexRetryRow({ event, agent }: { event: CodexRetryEvent; agent:
     <p className="flex items-start gap-1.5 text-xs text-muted-foreground" data-codex-retry>
       <RotateCwIcon className="mt-px size-3 shrink-0" aria-hidden />
       <span className="min-w-0 break-words whitespace-pre-wrap">
-        {event.message
-          ? t("session.codex.retrying", { message: event.message, agent: agentName(agent) })
-          : t("session.codex.retryingNoMessage", { agent: agentName(agent) })}
+        {t("session.codex.retrying", { agent: agentName(agent) })}
+        {event.message && <DevOnly>{t("common.detailAfterClause", { detail: event.message })}</DevOnly>}
       </span>
     </p>
   )

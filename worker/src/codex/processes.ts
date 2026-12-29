@@ -9,6 +9,7 @@ import { isParentClaudeSessionVariable } from "../agents/claude-env.js";
 import { CODEX_VERSION } from "../agents/codex.generated.js";
 import { dataDirectory } from "../agents/install.js";
 import { readBoundedFile } from "../config.js";
+import { CodedError } from "../runner/events.js";
 import { ensureStateDirectory, spawnGuardedStdio } from "../process.js";
 import { AppServerClient, ORIGINATOR, REQUEST_MS } from "./client.js";
 import { apiKeyLogin } from "./login.js";
@@ -129,7 +130,7 @@ export class CodexProcesses {
       remote?.closed.throwIfAborted();
       if (this.#closed) throw new Error("Codex process manager is closed");
       const binary = this.options.executable();
-      if (!binary) throw new Error("Codex is not installed");
+      if (!binary) throw new CodedError("Codex is not installed", "agent_not_installed");
       if (version < this.#versions.get(launch.providerId)!) throw new Error("Codex provider configuration was superseded");
       provider.latestVersion = version;
       provider.wanted = launch.providerId;

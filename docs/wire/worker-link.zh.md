@@ -183,7 +183,7 @@ Team 和 SendPeer。agent 调用 Read、Team 或 SendPeer 时，控制面在查�
 只要会话持有当前未过期的租约且既未归档也不在删除中，其 CLI 就处于
 存活状态。Create 必须指定主会话设备上已有的目录 `cwd`。相对路径以主会话起始目录为基准。设备离线时返回 `DEVICE_UNAVAILABLE`，路径不存在或不是目录时返回 `CWD_INVALID`，并说明路径和原因。检查通过后，控制面将绝对路径存入 `AgentInfo.path`，创建会话并投递第一条输入，然后应答。Unwatch 释放两个操作槽位。若回复丢失，先用 List 核实再重试。
 
-Claude Code 和 Codex 在启动时检查工作目录，远程会话通过项目上下文检查。目录缺失时，worker 发布 `KIND_ERROR`，在轮次开始前以 ERROR 释放租约。如果是 agent，控制面会在释放事务中写入一条状态为 `start_failed` 的 `agent_stopped` 通知，附上错误文字。即使换了租约，自动重试也不会重发通知。主会话发送新输入或 agent 开始新一轮后，才允许再次通知。保活租约或没有记录错误文字的释放不会触发启动失败通知。
+Claude Code 和 Codex 在启动时检查工作目录，远程会话通过项目上下文检查。目录缺失时，worker 发布带 code `cwd_not_directory` 的 `KIND_ERROR`（见 [turns.zh.md](turns.zh.md#worker-事件载荷) 中的 ERROR），在轮次开始前以 ERROR 释放租约。如果是 agent，控制面会在释放事务中写入一条状态为 `start_failed` 的 `agent_stopped` 通知，附上错误文字。即使换了租约，自动重试也不会重发通知。主会话发送新输入或 agent 开始新一轮后，才允许再次通知。保活租约或没有记录错误文字的释放不会触发启动失败通知。
 请求和回复可以跨多个帧，直至协商的消息限制，并使用共享发送
 预算。
 

@@ -29,7 +29,7 @@ describe("the session's agent", () => {
     expect(await h.done).toBe("failed");
     expect(h.link.released).toEqual([ReleaseLease_Reason.ERROR]);
     expect(h.replay.instances).toEqual([]);
-    expect(h.link.durable().find((e) => e.kind === Kind.ERROR)?.payload).toMatchObject({ message: expect.stringContaining("not installed") });
+    expect(h.link.durable().find((e) => e.kind === Kind.ERROR)?.payload).toEqual({ message: expect.stringContaining("not installed"), code: "agent_not_installed" });
     expect(h.log.lines.some((l) => l.level === "error" && l.message.includes("not installed"))).toBe(true);
   });
 

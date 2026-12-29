@@ -52,7 +52,8 @@ function conversation(): string[] {
   while (row && row.parentElement?.className.includes("@container/conversation") === false) row = row.parentElement
   const rows: string[] = []
   for (let el: Element | null = row; el; el = el.nextElementSibling) {
-    if (el.hasAttribute("data-request-usage")) rows.push("line")
+    // A request's line is developer-only content, in its DevOnly row.
+    if (el.querySelector("[data-request-usage]")) rows.push("line")
     else if (el.querySelector("[data-user-message]") || el.hasAttribute("data-user-message")) rows.push("user")
     else if (el.hasAttribute("data-tool-group")) rows.push("tools")
     else if (el.hasAttribute("data-narration")) rows.push("narration")

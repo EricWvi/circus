@@ -291,7 +291,21 @@ describe("turns that end early", () => {
 
   it("shows a worker error", () => {
     const t = run(raw("error"))
-    expect(ofKind(t, "turn_error")).toEqual([expect.objectContaining({ message: "scripted worker error" })])
+    expect(ofKind(t, "turn_error")).toEqual([expect.objectContaining({ message: "scripted worker error", code: "" })])
+  })
+
+  it("keeps a worker error's code", () => {
+    const error: RawSessionEvent = {
+      seq: 1,
+      tsUnixMs: 1_700_000_000_000,
+      kind: "error",
+      payloadJson: JSON.stringify({ message: "Claude Code is not installed on this worker.", code: "agent_not_installed" }),
+      ephemeral: false,
+      truncated: false,
+    }
+    expect(ofKind(run([error]), "turn_error")).toEqual([
+      expect.objectContaining({ message: "Claude Code is not installed on this worker.", code: "agent_not_installed" }),
+    ])
   })
 
   it("shows a worker error once, though the turn's RESULT is an error too", () => {
@@ -1108,7 +1122,7 @@ describe("a turn that fails", () => {
     expect(kinds(t)).toEqual(["user_message", "assistant_text", "turn_error"])
     expect(t.events[1]).toMatchObject({ text: AUTH, failed: true })
     // The text already says what went wrong.
-    expect(t.events[2]).toMatchObject({ kind: "turn_error", message: "" })
+    expect(t.events[2]).toMatchObject({ kind: "turn_error", message: "", code: "" })
     expect(t.turnOpen).toBe(false)
   })
 
@@ -1125,7 +1139,7 @@ describe("a turn that fails", () => {
   it("shows the RESULT's text when no assistant text said it", () => {
     const t = run([...start, result(4, { subtype: "success", is_error: true, result: AUTH })])
     expect(kinds(t)).toEqual(["user_message", "turn_error"])
-    expect(t.events[1]).toMatchObject({ message: AUTH })
+    expect(t.events[1]).toMatchObject({ message: AUTH, code: "" })
   })
 
   it("leaves a successful turn without a failure", () => {
