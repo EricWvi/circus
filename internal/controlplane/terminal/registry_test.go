@@ -324,3 +324,76 @@ func TestStoreOutsideRegistryLock(t *testing.T) {
 		t.Fatal("duplicate or lost notification")
 	}
 }
+
+func TestCheckTerminalBusy(t *testing.T) {
+	r, p, st := fixture(t)
+	q := &pb.CheckTerminalBusyRequest{SessionId: "session", TerminalIds: []string{"b", "gone", "a", "b", "elsewhere", "idle"}}
+	if _, err := r.CheckTerminalBusy(t.Context(), connect.NewRequest(q)); connect.CodeOf(err) != connect.CodeUnauthenticated {
+		t.Fatalf("anonymous check: %v", err)
+	}
+	for _, tc := range []struct{ user, session string }{{"other", "session"}, {"owner", "missing"}} {
+		if _, err := r.checkBusy(t.Context(), tc.user, &pb.CheckTerminalBusyRequest{SessionId: tc.session}); connect.CodeOf(err) != connect.CodeNotFound {
+			t.Fatalf("foreign or missing session: %v", err)
+		}
+	}
+	st.session.ParentSessionID = "parent"
+	if _, err := r.checkBusy(t.Context(), "owner", q); connect.CodeOf(err) != connect.CodeInvalidArgument || err.(*connect.Error).Message() != "TERMINAL_MAIN_SESSION_ONLY" {
+		t.Fatalf("agent session: %v", err)
+	}
+	st.session.ParentSessionID = ""
+	rep := &pb.TerminalReport{ProcessId: "boot", Live: []*pb.TerminalRecord{record("a"), record("b"), record("idle")}}
+	l, read := attach(t, r, rep)
+	for range rep.Live {
+		p.pop()
+	}
+	r.live["elsewhere"] = &entry{user: "owner", device: "device", info: &pb.Terminal{TerminalId: "elsewhere", SessionId: "other"}}
+	if got, err := r.checkBusy(t.Context(), "owner", &pb.CheckTerminalBusyRequest{SessionId: "session"}); err != nil || !proto.Equal(got, &pb.CheckTerminalBusyResponse{}) {
+		t.Fatalf("empty check: %v %v", got, err)
+	}
+	type answer struct {
+		msg *pb.CheckTerminalBusyResponse
+		err error
+	}
+	start := func(ctx context.Context) (*pb.TerminalCheck, chan answer) {
+		done := make(chan answer, 1)
+		go func() {
+			msg, err := r.checkBusy(ctx, "owner", q)
+			done <- answer{msg, err}
+		}()
+		order := read().GetTerminalCheck()
+		want := &pb.CheckTerminalBusyRequest{SessionId: "session", TerminalIds: []string{"b", "a", "idle"}}
+		if order.GetRequestId() == "" || !proto.Equal(order.GetCheck(), want) {
+			t.Fatalf("unexpected check: %v", order)
+		}
+		return order, done
+	}
+	order, done := start(t.Context())
+	result := &pb.TerminalResult{RequestId: order.RequestId, BusyTerminalIds: []string{"a", "elsewhere", "b", "a", "gone"}}
+	if !r.Receive(t.Context(), "device", l, &pb.DaemonUplink{Payload: &pb.DaemonUplink_TerminalResult{TerminalResult: result}}) {
+		t.Fatal("result refused")
+	}
+	if got := wait.Recv(t, done); got.err != nil || !proto.Equal(got.msg, &pb.CheckTerminalBusyResponse{BusyTerminalIds: []string{"b", "a"}}) {
+		t.Fatalf("busy: %v %v", got.msg, got.err)
+	}
+	if len(r.live) != 4 || len(r.closing) != 0 || p.pop() != nil {
+		t.Fatal("check affected terminals")
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	_, done = start(ctx)
+	cancel()
+	if got := wait.Recv(t, done); got.err != context.Canceled || len(r.pending) != 0 {
+		t.Fatalf("canceled check: %v, %d pending", got.err, len(r.pending))
+	}
+	_, done = start(t.Context())
+	r.Disconnect("device", l)
+	unknown := &pb.CheckTerminalBusyResponse{UnknownTerminalIds: []string{"b", "a", "idle"}}
+	if got := wait.Recv(t, done); got.err != nil || !proto.Equal(got.msg, unknown) {
+		t.Fatalf("disconnect: %v %v", got.msg, got.err)
+	}
+	if got, err := r.checkBusy(t.Context(), "owner", q); err != nil || !proto.Equal(got, unknown) {
+		t.Fatalf("offline: %v %v", got, err)
+	}
+	if len(r.live) != 4 || len(r.closing) != 0 || len(r.pending) != 0 {
+		t.Fatal("offline check scheduled a close or leaked a request")
+	}
+}

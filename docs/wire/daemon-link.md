@@ -107,21 +107,35 @@ listings and session file previews.
 `list_session_files` and `preview_session_file` require the respective
 Hello features `device_query.list_session_files` and
 `device_query.preview_session_file`. Both carry a `SessionFileQuery` with
-the absolute session root and a relative path, each at most 4096 UTF-8
-bytes without NUL. Only the empty path can name the root directly.
-The daemon pins the resolved root and reads each symbolic link through
-that handle. It rejects an escaping target before probing it, including
-at intermediate links. Listings mark such links as `OTHER`. Direct access
-returns `CODE_FILES_OUTSIDE_ROOT`. A loop or a chain exceeding 40 links
-appears as `OTHER` and returns `CODE_FILES_NOT_FOUND` on access.
+the absolute working directory in `root` and the requested `path`, each
+at most 4096 UTF-8 bytes without NUL. An empty path names the working
+directory. Paths have no empty names, `.` or `..` components.
+
+Listings require a relative path. The daemon pins the resolved root and
+reads each symbolic link through that handle. An absolute link may name
+the root by its supplied or resolved path. The daemon strips the matching
+prefix at a component boundary and walks the rest from the pinned root.
+It rejects an escaping target before probing it, including at intermediate
+links. Listings mark such links as `OTHER`. Listing through one returns
+`CODE_FILES_OUTSIDE_ROOT`. A loop or a chain exceeding 40 links appears
+as `OTHER` and returns `CODE_FILES_NOT_FOUND` on access.
 
 A listing returns one `ListSessionFilesResponse` in a query result.
 The daemon reads up to 20,000 names in batches of 256 and returns at most
 5,000 entries in [Files order](../features/files.md#limits). The 4 MiB
 query result envelope limit still applies.
 
+For previews, a leading `/` in `path` selects an absolute device path.
+Otherwise the path is relative to `root`. The OS follows links in either
+form, including links outside the working directory. A missing component,
+a loop or a chain exceeding the OS limit returns `CODE_FILES_NOT_FOUND`.
+Only regular files can be read. Directories and special files return
+`CODE_FILES_NOT_REGULAR`.
+
 A preview returns one or more `SessionFilePreview` results with the same
-request ID and whole file size. Each carries a byte offset starting at
+request ID and file size. For Linux procfs and sysfs, the size is the
+number of bytes read, capped at one byte beyond the type's limit.
+Each chunk carries a byte offset starting at
 zero and up to 192 KiB of data. A chunk with `more` set must be full.
 Only an empty file has a zero-length chunk. The daemon waits for each
 socket write before sending the next chunk on the same ordering key.
@@ -132,7 +146,8 @@ chunk renews the gateway's ten-second wait. The entire preview query
 expires five minutes after it starts, even if data is still arriving.
 
 Both operations allow five seconds for filesystem work. A blocked syscall
-keeps its slot until it returns. The daemon allows five seconds for
+keeps its slot until it returns. Previews may occupy at most three of the
+four device query slots. The daemon allows five seconds for
 each preview chunk's socket write. Failures use `DeviceQueryError` with the
 `CODE_FILES_` codes in `daemon_link.proto` or a common query error.
 
@@ -615,6 +630,12 @@ process has exited. A changed process ID ends missing terminals with
 `REASON_DAEMON_EXITED` and produces one notification for the device.
 `TerminalExit` reports a shell exit or completed close. `terminal_forget_exit`
 acknowledges a status so the daemon can discard it.
+
+`TerminalCheck` carries a request ID and up to eight live terminal IDs in
+one session. The daemon uses the same foreground process group check as
+a non-forced stop and replies with `TerminalResult.busy_terminal_ids`.
+The check neither stops a shell nor cancels a start. Link loss leaves
+the terminals open and the control plane reports their status as unknown.
 
 `TerminalOpen` supplies the record and working directory. `TerminalStop`
 supplies the force flag and a request ID. `TerminalResult` answers either

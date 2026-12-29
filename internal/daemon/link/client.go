@@ -225,6 +225,7 @@ type Client struct {
 	// The last accepted Welcome also applies while calls survive a disconnect.
 	maxUplink         atomic.Int64
 	querySlots        chan struct{}
+	previewSlots      chan struct{}
 	nativeMemorySlots chan struct{}
 	queryCtx          context.Context
 	stopQueries       context.CancelFunc
@@ -331,7 +332,8 @@ func New(o Options) (*Client, error) {
 	}
 	c := &Client{opts: o, bootID: id.String(), endpoint: endpoint, http: httpClient, machineID: machine, hostname: hostname,
 		osUser: machineid.OSUser(), hostBootID: machineid.HostBootID(),
-		querySlots: make(chan struct{}, maxDeviceQueries), nativeMemorySlots: make(chan struct{}, maxNativeMemoryScans), directories: dirlist.New(o.DirectoryFS, o.Logger),
+		querySlots: make(chan struct{}, maxDeviceQueries), previewSlots: make(chan struct{}, maxDeviceQueries-1),
+		nativeMemorySlots: make(chan struct{}, maxNativeMemoryScans), directories: dirlist.New(o.DirectoryFS, o.Logger),
 		gitQueries: make(map[chan struct{}]struct{})}
 	if o.Terminals {
 		c.terminals = terminal.New(o.Clock, c.bootID)
@@ -736,7 +738,7 @@ func (c *Client) reader(a *connection) (time.Duration, error) {
 			a.library.Reply(p.AttachmentTransferReply)
 		case *circusv1.DaemonDownlink_CancelAttachmentTransfer:
 			a.library.Cancel(p.CancelAttachmentTransfer.GetTransferId())
-		case *circusv1.DaemonDownlink_TerminalOpen, *circusv1.DaemonDownlink_TerminalStop, *circusv1.DaemonDownlink_TerminalInput, *circusv1.DaemonDownlink_TerminalResize, *circusv1.DaemonDownlink_TerminalWatch, *circusv1.DaemonDownlink_TerminalUnwatch, *circusv1.DaemonDownlink_TerminalConsumed, *circusv1.DaemonDownlink_TerminalForgetExit:
+		case *circusv1.DaemonDownlink_TerminalOpen, *circusv1.DaemonDownlink_TerminalCheck, *circusv1.DaemonDownlink_TerminalStop, *circusv1.DaemonDownlink_TerminalInput, *circusv1.DaemonDownlink_TerminalResize, *circusv1.DaemonDownlink_TerminalWatch, *circusv1.DaemonDownlink_TerminalUnwatch, *circusv1.DaemonDownlink_TerminalConsumed, *circusv1.DaemonDownlink_TerminalForgetExit:
 			if c.terminals != nil {
 				c.terminals.Handle(a.link, d)
 			}

@@ -157,6 +157,15 @@ func (m *Manager) Handle(l *wire.Link, d *pb.DaemonDownlink) {
 		m.open(l, o)
 	case *pb.DaemonDownlink_TerminalForgetExit:
 		delete(m.exited, v.TerminalForgetExit.TerminalId)
+	case *pb.DaemonDownlink_TerminalCheck:
+		q := v.TerminalCheck
+		r := &pb.TerminalResult{RequestId: q.GetRequestId()}
+		for _, id := range q.GetCheck().GetTerminalIds() {
+			if t := m.live[id]; t != nil && t.record.Terminal.SessionId == q.Check.SessionId && t.busy() {
+				r.BusyTerminalIds = append(r.BusyTerminalIds, id)
+			}
+		}
+		m.result(r)
 	case *pb.DaemonDownlink_TerminalStop:
 		q := v.TerminalStop
 		r := &pb.TerminalResult{RequestId: q.RequestId}
@@ -164,7 +173,7 @@ func (m *Manager) Handle(l *wire.Link, d *pb.DaemonDownlink) {
 			start.cancel()
 		}
 		if t := m.live[q.Close.TerminalId]; t != nil {
-			if !q.Close.Force && !t.stopping && t.busy() {
+			if !q.Close.Force && t.busy() {
 				r.Busy = true
 			} else {
 				t.stop()

@@ -16,6 +16,8 @@ var repeatedLimits = [...]struct {
 	name  protoreflect.FullName
 	limit int
 }{
+	{"circus.v1.CheckTerminalBusyRequest.terminal_ids", 8},
+	{"circus.v1.TerminalResult.busy_terminal_ids", 8},
 	{"circus.v1.TerminalReport.live", 4094}, {"circus.v1.TerminalReport.exited", 8190},
 	{"circus.v1.JobSnapshot.jobs", MaxSnapshotJobs},
 	{"circus.v1.ListDirectoryResult.entries", MaxDirectoryEntries},

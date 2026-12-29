@@ -83,7 +83,7 @@ func (x TerminalClosed_Reason) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use TerminalClosed_Reason.Descriptor instead.
 func (TerminalClosed_Reason) EnumDescriptor() ([]byte, []int) {
-	return file_circus_v1_terminal_proto_rawDescGZIP(), []int{15, 0}
+	return file_circus_v1_terminal_proto_rawDescGZIP(), []int{17, 0}
 }
 
 type Terminal struct {
@@ -308,6 +308,116 @@ func (x *CreateTerminalResponse) GetTerminal() *Terminal {
 	return nil
 }
 
+type CheckTerminalBusyRequest struct {
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	SessionId string                 `protobuf:"bytes,1,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
+	// Gone IDs and IDs outside this session are ignored. An empty list
+	// checks nothing. Each matching ID appears at most once, in input order.
+	TerminalIds   []string `protobuf:"bytes,2,rep,name=terminal_ids,json=terminalIds,proto3" json:"terminal_ids,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CheckTerminalBusyRequest) Reset() {
+	*x = CheckTerminalBusyRequest{}
+	mi := &file_circus_v1_terminal_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CheckTerminalBusyRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CheckTerminalBusyRequest) ProtoMessage() {}
+
+func (x *CheckTerminalBusyRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_circus_v1_terminal_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CheckTerminalBusyRequest.ProtoReflect.Descriptor instead.
+func (*CheckTerminalBusyRequest) Descriptor() ([]byte, []int) {
+	return file_circus_v1_terminal_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *CheckTerminalBusyRequest) GetSessionId() string {
+	if x != nil {
+		return x.SessionId
+	}
+	return ""
+}
+
+func (x *CheckTerminalBusyRequest) GetTerminalIds() []string {
+	if x != nil {
+		return x.TerminalIds
+	}
+	return nil
+}
+
+type CheckTerminalBusyResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// A non-forced close would have returned TERMINAL_BUSY at check time.
+	BusyTerminalIds []string `protobuf:"bytes,1,rep,name=busy_terminal_ids,json=busyTerminalIds,proto3" json:"busy_terminal_ids,omitempty"`
+	// The device was offline or disconnected before replying. Include these
+	// IDs in the same confirmation as busy terminals. Even a non-forced
+	// offline close removes the tab and ends the shell on reconnect.
+	UnknownTerminalIds []string `protobuf:"bytes,2,rep,name=unknown_terminal_ids,json=unknownTerminalIds,proto3" json:"unknown_terminal_ids,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
+}
+
+func (x *CheckTerminalBusyResponse) Reset() {
+	*x = CheckTerminalBusyResponse{}
+	mi := &file_circus_v1_terminal_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CheckTerminalBusyResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CheckTerminalBusyResponse) ProtoMessage() {}
+
+func (x *CheckTerminalBusyResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_circus_v1_terminal_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CheckTerminalBusyResponse.ProtoReflect.Descriptor instead.
+func (*CheckTerminalBusyResponse) Descriptor() ([]byte, []int) {
+	return file_circus_v1_terminal_proto_rawDescGZIP(), []int{4}
+}
+
+func (x *CheckTerminalBusyResponse) GetBusyTerminalIds() []string {
+	if x != nil {
+		return x.BusyTerminalIds
+	}
+	return nil
+}
+
+func (x *CheckTerminalBusyResponse) GetUnknownTerminalIds() []string {
+	if x != nil {
+		return x.UnknownTerminalIds
+	}
+	return nil
+}
+
 type CloseTerminalRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	TerminalId    string                 `protobuf:"bytes,1,opt,name=terminal_id,json=terminalId,proto3" json:"terminal_id,omitempty"`
@@ -318,7 +428,7 @@ type CloseTerminalRequest struct {
 
 func (x *CloseTerminalRequest) Reset() {
 	*x = CloseTerminalRequest{}
-	mi := &file_circus_v1_terminal_proto_msgTypes[3]
+	mi := &file_circus_v1_terminal_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -330,7 +440,7 @@ func (x *CloseTerminalRequest) String() string {
 func (*CloseTerminalRequest) ProtoMessage() {}
 
 func (x *CloseTerminalRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_terminal_proto_msgTypes[3]
+	mi := &file_circus_v1_terminal_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -343,7 +453,7 @@ func (x *CloseTerminalRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CloseTerminalRequest.ProtoReflect.Descriptor instead.
 func (*CloseTerminalRequest) Descriptor() ([]byte, []int) {
-	return file_circus_v1_terminal_proto_rawDescGZIP(), []int{3}
+	return file_circus_v1_terminal_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *CloseTerminalRequest) GetTerminalId() string {
@@ -368,7 +478,7 @@ type CloseTerminalResponse struct {
 
 func (x *CloseTerminalResponse) Reset() {
 	*x = CloseTerminalResponse{}
-	mi := &file_circus_v1_terminal_proto_msgTypes[4]
+	mi := &file_circus_v1_terminal_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -380,7 +490,7 @@ func (x *CloseTerminalResponse) String() string {
 func (*CloseTerminalResponse) ProtoMessage() {}
 
 func (x *CloseTerminalResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_terminal_proto_msgTypes[4]
+	mi := &file_circus_v1_terminal_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -393,7 +503,7 @@ func (x *CloseTerminalResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CloseTerminalResponse.ProtoReflect.Descriptor instead.
 func (*CloseTerminalResponse) Descriptor() ([]byte, []int) {
-	return file_circus_v1_terminal_proto_rawDescGZIP(), []int{4}
+	return file_circus_v1_terminal_proto_rawDescGZIP(), []int{6}
 }
 
 // The terminal channel is one WebSocket per browser page at
@@ -428,7 +538,7 @@ type TerminalClientMessage struct {
 
 func (x *TerminalClientMessage) Reset() {
 	*x = TerminalClientMessage{}
-	mi := &file_circus_v1_terminal_proto_msgTypes[5]
+	mi := &file_circus_v1_terminal_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -440,7 +550,7 @@ func (x *TerminalClientMessage) String() string {
 func (*TerminalClientMessage) ProtoMessage() {}
 
 func (x *TerminalClientMessage) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_terminal_proto_msgTypes[5]
+	mi := &file_circus_v1_terminal_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -453,7 +563,7 @@ func (x *TerminalClientMessage) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TerminalClientMessage.ProtoReflect.Descriptor instead.
 func (*TerminalClientMessage) Descriptor() ([]byte, []int) {
-	return file_circus_v1_terminal_proto_rawDescGZIP(), []int{5}
+	return file_circus_v1_terminal_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *TerminalClientMessage) GetMessage() isTerminalClientMessage_Message {
@@ -560,7 +670,7 @@ type TerminalSubscribe struct {
 
 func (x *TerminalSubscribe) Reset() {
 	*x = TerminalSubscribe{}
-	mi := &file_circus_v1_terminal_proto_msgTypes[6]
+	mi := &file_circus_v1_terminal_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -572,7 +682,7 @@ func (x *TerminalSubscribe) String() string {
 func (*TerminalSubscribe) ProtoMessage() {}
 
 func (x *TerminalSubscribe) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_terminal_proto_msgTypes[6]
+	mi := &file_circus_v1_terminal_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -585,7 +695,7 @@ func (x *TerminalSubscribe) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TerminalSubscribe.ProtoReflect.Descriptor instead.
 func (*TerminalSubscribe) Descriptor() ([]byte, []int) {
-	return file_circus_v1_terminal_proto_rawDescGZIP(), []int{6}
+	return file_circus_v1_terminal_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *TerminalSubscribe) GetTerminalId() string {
@@ -611,7 +721,7 @@ type TerminalUnsubscribe struct {
 
 func (x *TerminalUnsubscribe) Reset() {
 	*x = TerminalUnsubscribe{}
-	mi := &file_circus_v1_terminal_proto_msgTypes[7]
+	mi := &file_circus_v1_terminal_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -623,7 +733,7 @@ func (x *TerminalUnsubscribe) String() string {
 func (*TerminalUnsubscribe) ProtoMessage() {}
 
 func (x *TerminalUnsubscribe) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_terminal_proto_msgTypes[7]
+	mi := &file_circus_v1_terminal_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -636,7 +746,7 @@ func (x *TerminalUnsubscribe) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TerminalUnsubscribe.ProtoReflect.Descriptor instead.
 func (*TerminalUnsubscribe) Descriptor() ([]byte, []int) {
-	return file_circus_v1_terminal_proto_rawDescGZIP(), []int{7}
+	return file_circus_v1_terminal_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *TerminalUnsubscribe) GetTerminalId() string {
@@ -663,7 +773,7 @@ type TerminalAck struct {
 
 func (x *TerminalAck) Reset() {
 	*x = TerminalAck{}
-	mi := &file_circus_v1_terminal_proto_msgTypes[8]
+	mi := &file_circus_v1_terminal_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -675,7 +785,7 @@ func (x *TerminalAck) String() string {
 func (*TerminalAck) ProtoMessage() {}
 
 func (x *TerminalAck) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_terminal_proto_msgTypes[8]
+	mi := &file_circus_v1_terminal_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -688,7 +798,7 @@ func (x *TerminalAck) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TerminalAck.ProtoReflect.Descriptor instead.
 func (*TerminalAck) Descriptor() ([]byte, []int) {
-	return file_circus_v1_terminal_proto_rawDescGZIP(), []int{8}
+	return file_circus_v1_terminal_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *TerminalAck) GetTerminalId() string {
@@ -718,7 +828,7 @@ type TerminalInput struct {
 
 func (x *TerminalInput) Reset() {
 	*x = TerminalInput{}
-	mi := &file_circus_v1_terminal_proto_msgTypes[9]
+	mi := &file_circus_v1_terminal_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -730,7 +840,7 @@ func (x *TerminalInput) String() string {
 func (*TerminalInput) ProtoMessage() {}
 
 func (x *TerminalInput) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_terminal_proto_msgTypes[9]
+	mi := &file_circus_v1_terminal_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -743,7 +853,7 @@ func (x *TerminalInput) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TerminalInput.ProtoReflect.Descriptor instead.
 func (*TerminalInput) Descriptor() ([]byte, []int) {
-	return file_circus_v1_terminal_proto_rawDescGZIP(), []int{9}
+	return file_circus_v1_terminal_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *TerminalInput) GetTerminalId() string {
@@ -774,7 +884,7 @@ type TerminalResize struct {
 
 func (x *TerminalResize) Reset() {
 	*x = TerminalResize{}
-	mi := &file_circus_v1_terminal_proto_msgTypes[10]
+	mi := &file_circus_v1_terminal_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -786,7 +896,7 @@ func (x *TerminalResize) String() string {
 func (*TerminalResize) ProtoMessage() {}
 
 func (x *TerminalResize) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_terminal_proto_msgTypes[10]
+	mi := &file_circus_v1_terminal_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -799,7 +909,7 @@ func (x *TerminalResize) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TerminalResize.ProtoReflect.Descriptor instead.
 func (*TerminalResize) Descriptor() ([]byte, []int) {
-	return file_circus_v1_terminal_proto_rawDescGZIP(), []int{10}
+	return file_circus_v1_terminal_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *TerminalResize) GetTerminalId() string {
@@ -839,7 +949,7 @@ type TerminalServerMessage struct {
 
 func (x *TerminalServerMessage) Reset() {
 	*x = TerminalServerMessage{}
-	mi := &file_circus_v1_terminal_proto_msgTypes[11]
+	mi := &file_circus_v1_terminal_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -851,7 +961,7 @@ func (x *TerminalServerMessage) String() string {
 func (*TerminalServerMessage) ProtoMessage() {}
 
 func (x *TerminalServerMessage) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_terminal_proto_msgTypes[11]
+	mi := &file_circus_v1_terminal_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -864,7 +974,7 @@ func (x *TerminalServerMessage) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TerminalServerMessage.ProtoReflect.Descriptor instead.
 func (*TerminalServerMessage) Descriptor() ([]byte, []int) {
-	return file_circus_v1_terminal_proto_rawDescGZIP(), []int{11}
+	return file_circus_v1_terminal_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *TerminalServerMessage) GetMessage() isTerminalServerMessage_Message {
@@ -963,7 +1073,7 @@ type TerminalList struct {
 
 func (x *TerminalList) Reset() {
 	*x = TerminalList{}
-	mi := &file_circus_v1_terminal_proto_msgTypes[12]
+	mi := &file_circus_v1_terminal_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -975,7 +1085,7 @@ func (x *TerminalList) String() string {
 func (*TerminalList) ProtoMessage() {}
 
 func (x *TerminalList) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_terminal_proto_msgTypes[12]
+	mi := &file_circus_v1_terminal_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -988,7 +1098,7 @@ func (x *TerminalList) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TerminalList.ProtoReflect.Descriptor instead.
 func (*TerminalList) Descriptor() ([]byte, []int) {
-	return file_circus_v1_terminal_proto_rawDescGZIP(), []int{12}
+	return file_circus_v1_terminal_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *TerminalList) GetTerminals() []*Terminal {
@@ -1007,7 +1117,7 @@ type TerminalOpened struct {
 
 func (x *TerminalOpened) Reset() {
 	*x = TerminalOpened{}
-	mi := &file_circus_v1_terminal_proto_msgTypes[13]
+	mi := &file_circus_v1_terminal_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1019,7 +1129,7 @@ func (x *TerminalOpened) String() string {
 func (*TerminalOpened) ProtoMessage() {}
 
 func (x *TerminalOpened) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_terminal_proto_msgTypes[13]
+	mi := &file_circus_v1_terminal_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1032,7 +1142,7 @@ func (x *TerminalOpened) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TerminalOpened.ProtoReflect.Descriptor instead.
 func (*TerminalOpened) Descriptor() ([]byte, []int) {
-	return file_circus_v1_terminal_proto_rawDescGZIP(), []int{13}
+	return file_circus_v1_terminal_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *TerminalOpened) GetTerminal() *Terminal {
@@ -1055,7 +1165,7 @@ type TerminalUpdated struct {
 
 func (x *TerminalUpdated) Reset() {
 	*x = TerminalUpdated{}
-	mi := &file_circus_v1_terminal_proto_msgTypes[14]
+	mi := &file_circus_v1_terminal_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1067,7 +1177,7 @@ func (x *TerminalUpdated) String() string {
 func (*TerminalUpdated) ProtoMessage() {}
 
 func (x *TerminalUpdated) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_terminal_proto_msgTypes[14]
+	mi := &file_circus_v1_terminal_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1080,7 +1190,7 @@ func (x *TerminalUpdated) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TerminalUpdated.ProtoReflect.Descriptor instead.
 func (*TerminalUpdated) Descriptor() ([]byte, []int) {
-	return file_circus_v1_terminal_proto_rawDescGZIP(), []int{14}
+	return file_circus_v1_terminal_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *TerminalUpdated) GetTerminal() *Terminal {
@@ -1104,7 +1214,7 @@ type TerminalClosed struct {
 
 func (x *TerminalClosed) Reset() {
 	*x = TerminalClosed{}
-	mi := &file_circus_v1_terminal_proto_msgTypes[15]
+	mi := &file_circus_v1_terminal_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1116,7 +1226,7 @@ func (x *TerminalClosed) String() string {
 func (*TerminalClosed) ProtoMessage() {}
 
 func (x *TerminalClosed) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_terminal_proto_msgTypes[15]
+	mi := &file_circus_v1_terminal_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1129,7 +1239,7 @@ func (x *TerminalClosed) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TerminalClosed.ProtoReflect.Descriptor instead.
 func (*TerminalClosed) Descriptor() ([]byte, []int) {
-	return file_circus_v1_terminal_proto_rawDescGZIP(), []int{15}
+	return file_circus_v1_terminal_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *TerminalClosed) GetTerminalId() string {
@@ -1169,7 +1279,7 @@ type TerminalOutput struct {
 
 func (x *TerminalOutput) Reset() {
 	*x = TerminalOutput{}
-	mi := &file_circus_v1_terminal_proto_msgTypes[16]
+	mi := &file_circus_v1_terminal_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1181,7 +1291,7 @@ func (x *TerminalOutput) String() string {
 func (*TerminalOutput) ProtoMessage() {}
 
 func (x *TerminalOutput) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_terminal_proto_msgTypes[16]
+	mi := &file_circus_v1_terminal_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1194,7 +1304,7 @@ func (x *TerminalOutput) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TerminalOutput.ProtoReflect.Descriptor instead.
 func (*TerminalOutput) Descriptor() ([]byte, []int) {
-	return file_circus_v1_terminal_proto_rawDescGZIP(), []int{16}
+	return file_circus_v1_terminal_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *TerminalOutput) GetTerminalId() string {
@@ -1248,7 +1358,14 @@ const file_circus_v1_terminal_proto_rawDesc = "" +
 	"\x04rows\x18\x03 \x01(\rR\x04rows\x12*\n" +
 	"\x11client_request_id\x18\x04 \x01(\tR\x0fclientRequestId\"I\n" +
 	"\x16CreateTerminalResponse\x12/\n" +
-	"\bterminal\x18\x01 \x01(\v2\x13.circus.v1.TerminalR\bterminal\"M\n" +
+	"\bterminal\x18\x01 \x01(\v2\x13.circus.v1.TerminalR\bterminal\"\\\n" +
+	"\x18CheckTerminalBusyRequest\x12\x1d\n" +
+	"\n" +
+	"session_id\x18\x01 \x01(\tR\tsessionId\x12!\n" +
+	"\fterminal_ids\x18\x02 \x03(\tR\vterminalIds\"y\n" +
+	"\x19CheckTerminalBusyResponse\x12*\n" +
+	"\x11busy_terminal_ids\x18\x01 \x03(\tR\x0fbusyTerminalIds\x120\n" +
+	"\x14unknown_terminal_ids\x18\x02 \x03(\tR\x12unknownTerminalIds\"M\n" +
 	"\x14CloseTerminalRequest\x12\x1f\n" +
 	"\vterminal_id\x18\x01 \x01(\tR\n" +
 	"terminalId\x12\x14\n" +
@@ -1313,9 +1430,10 @@ const file_circus_v1_terminal_proto_rawDesc = "" +
 	"terminalId\x12\x16\n" +
 	"\x06offset\x18\x02 \x01(\x04R\x06offset\x12\x12\n" +
 	"\x04data\x18\x03 \x01(\fR\x04data\x12\x14\n" +
-	"\x05reset\x18\x04 \x01(\bR\x05reset2\xbc\x01\n" +
+	"\x05reset\x18\x04 \x01(\bR\x05reset2\x9c\x02\n" +
 	"\x0fTerminalService\x12U\n" +
-	"\x0eCreateTerminal\x12 .circus.v1.CreateTerminalRequest\x1a!.circus.v1.CreateTerminalResponse\x12R\n" +
+	"\x0eCreateTerminal\x12 .circus.v1.CreateTerminalRequest\x1a!.circus.v1.CreateTerminalResponse\x12^\n" +
+	"\x11CheckTerminalBusy\x12#.circus.v1.CheckTerminalBusyRequest\x1a$.circus.v1.CheckTerminalBusyResponse\x12R\n" +
 	"\rCloseTerminal\x12\x1f.circus.v1.CloseTerminalRequest\x1a .circus.v1.CloseTerminalResponseB5Z3github.com/EricWvi/circus/gen/go/circus/v1;circusv1b\x06proto3"
 
 var (
@@ -1331,49 +1449,53 @@ func file_circus_v1_terminal_proto_rawDescGZIP() []byte {
 }
 
 var file_circus_v1_terminal_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_circus_v1_terminal_proto_msgTypes = make([]protoimpl.MessageInfo, 17)
+var file_circus_v1_terminal_proto_msgTypes = make([]protoimpl.MessageInfo, 19)
 var file_circus_v1_terminal_proto_goTypes = []any{
-	(TerminalClosed_Reason)(0),     // 0: circus.v1.TerminalClosed.Reason
-	(*Terminal)(nil),               // 1: circus.v1.Terminal
-	(*CreateTerminalRequest)(nil),  // 2: circus.v1.CreateTerminalRequest
-	(*CreateTerminalResponse)(nil), // 3: circus.v1.CreateTerminalResponse
-	(*CloseTerminalRequest)(nil),   // 4: circus.v1.CloseTerminalRequest
-	(*CloseTerminalResponse)(nil),  // 5: circus.v1.CloseTerminalResponse
-	(*TerminalClientMessage)(nil),  // 6: circus.v1.TerminalClientMessage
-	(*TerminalSubscribe)(nil),      // 7: circus.v1.TerminalSubscribe
-	(*TerminalUnsubscribe)(nil),    // 8: circus.v1.TerminalUnsubscribe
-	(*TerminalAck)(nil),            // 9: circus.v1.TerminalAck
-	(*TerminalInput)(nil),          // 10: circus.v1.TerminalInput
-	(*TerminalResize)(nil),         // 11: circus.v1.TerminalResize
-	(*TerminalServerMessage)(nil),  // 12: circus.v1.TerminalServerMessage
-	(*TerminalList)(nil),           // 13: circus.v1.TerminalList
-	(*TerminalOpened)(nil),         // 14: circus.v1.TerminalOpened
-	(*TerminalUpdated)(nil),        // 15: circus.v1.TerminalUpdated
-	(*TerminalClosed)(nil),         // 16: circus.v1.TerminalClosed
-	(*TerminalOutput)(nil),         // 17: circus.v1.TerminalOutput
+	(TerminalClosed_Reason)(0),        // 0: circus.v1.TerminalClosed.Reason
+	(*Terminal)(nil),                  // 1: circus.v1.Terminal
+	(*CreateTerminalRequest)(nil),     // 2: circus.v1.CreateTerminalRequest
+	(*CreateTerminalResponse)(nil),    // 3: circus.v1.CreateTerminalResponse
+	(*CheckTerminalBusyRequest)(nil),  // 4: circus.v1.CheckTerminalBusyRequest
+	(*CheckTerminalBusyResponse)(nil), // 5: circus.v1.CheckTerminalBusyResponse
+	(*CloseTerminalRequest)(nil),      // 6: circus.v1.CloseTerminalRequest
+	(*CloseTerminalResponse)(nil),     // 7: circus.v1.CloseTerminalResponse
+	(*TerminalClientMessage)(nil),     // 8: circus.v1.TerminalClientMessage
+	(*TerminalSubscribe)(nil),         // 9: circus.v1.TerminalSubscribe
+	(*TerminalUnsubscribe)(nil),       // 10: circus.v1.TerminalUnsubscribe
+	(*TerminalAck)(nil),               // 11: circus.v1.TerminalAck
+	(*TerminalInput)(nil),             // 12: circus.v1.TerminalInput
+	(*TerminalResize)(nil),            // 13: circus.v1.TerminalResize
+	(*TerminalServerMessage)(nil),     // 14: circus.v1.TerminalServerMessage
+	(*TerminalList)(nil),              // 15: circus.v1.TerminalList
+	(*TerminalOpened)(nil),            // 16: circus.v1.TerminalOpened
+	(*TerminalUpdated)(nil),           // 17: circus.v1.TerminalUpdated
+	(*TerminalClosed)(nil),            // 18: circus.v1.TerminalClosed
+	(*TerminalOutput)(nil),            // 19: circus.v1.TerminalOutput
 }
 var file_circus_v1_terminal_proto_depIdxs = []int32{
 	1,  // 0: circus.v1.CreateTerminalResponse.terminal:type_name -> circus.v1.Terminal
-	7,  // 1: circus.v1.TerminalClientMessage.subscribe:type_name -> circus.v1.TerminalSubscribe
-	8,  // 2: circus.v1.TerminalClientMessage.unsubscribe:type_name -> circus.v1.TerminalUnsubscribe
-	9,  // 3: circus.v1.TerminalClientMessage.ack:type_name -> circus.v1.TerminalAck
-	10, // 4: circus.v1.TerminalClientMessage.input:type_name -> circus.v1.TerminalInput
-	11, // 5: circus.v1.TerminalClientMessage.resize:type_name -> circus.v1.TerminalResize
-	13, // 6: circus.v1.TerminalServerMessage.list:type_name -> circus.v1.TerminalList
-	14, // 7: circus.v1.TerminalServerMessage.opened:type_name -> circus.v1.TerminalOpened
-	15, // 8: circus.v1.TerminalServerMessage.updated:type_name -> circus.v1.TerminalUpdated
-	16, // 9: circus.v1.TerminalServerMessage.closed:type_name -> circus.v1.TerminalClosed
-	17, // 10: circus.v1.TerminalServerMessage.output:type_name -> circus.v1.TerminalOutput
+	9,  // 1: circus.v1.TerminalClientMessage.subscribe:type_name -> circus.v1.TerminalSubscribe
+	10, // 2: circus.v1.TerminalClientMessage.unsubscribe:type_name -> circus.v1.TerminalUnsubscribe
+	11, // 3: circus.v1.TerminalClientMessage.ack:type_name -> circus.v1.TerminalAck
+	12, // 4: circus.v1.TerminalClientMessage.input:type_name -> circus.v1.TerminalInput
+	13, // 5: circus.v1.TerminalClientMessage.resize:type_name -> circus.v1.TerminalResize
+	15, // 6: circus.v1.TerminalServerMessage.list:type_name -> circus.v1.TerminalList
+	16, // 7: circus.v1.TerminalServerMessage.opened:type_name -> circus.v1.TerminalOpened
+	17, // 8: circus.v1.TerminalServerMessage.updated:type_name -> circus.v1.TerminalUpdated
+	18, // 9: circus.v1.TerminalServerMessage.closed:type_name -> circus.v1.TerminalClosed
+	19, // 10: circus.v1.TerminalServerMessage.output:type_name -> circus.v1.TerminalOutput
 	1,  // 11: circus.v1.TerminalList.terminals:type_name -> circus.v1.Terminal
 	1,  // 12: circus.v1.TerminalOpened.terminal:type_name -> circus.v1.Terminal
 	1,  // 13: circus.v1.TerminalUpdated.terminal:type_name -> circus.v1.Terminal
 	0,  // 14: circus.v1.TerminalClosed.reason:type_name -> circus.v1.TerminalClosed.Reason
 	2,  // 15: circus.v1.TerminalService.CreateTerminal:input_type -> circus.v1.CreateTerminalRequest
-	4,  // 16: circus.v1.TerminalService.CloseTerminal:input_type -> circus.v1.CloseTerminalRequest
-	3,  // 17: circus.v1.TerminalService.CreateTerminal:output_type -> circus.v1.CreateTerminalResponse
-	5,  // 18: circus.v1.TerminalService.CloseTerminal:output_type -> circus.v1.CloseTerminalResponse
-	17, // [17:19] is the sub-list for method output_type
-	15, // [15:17] is the sub-list for method input_type
+	4,  // 16: circus.v1.TerminalService.CheckTerminalBusy:input_type -> circus.v1.CheckTerminalBusyRequest
+	6,  // 17: circus.v1.TerminalService.CloseTerminal:input_type -> circus.v1.CloseTerminalRequest
+	3,  // 18: circus.v1.TerminalService.CreateTerminal:output_type -> circus.v1.CreateTerminalResponse
+	5,  // 19: circus.v1.TerminalService.CheckTerminalBusy:output_type -> circus.v1.CheckTerminalBusyResponse
+	7,  // 20: circus.v1.TerminalService.CloseTerminal:output_type -> circus.v1.CloseTerminalResponse
+	18, // [18:21] is the sub-list for method output_type
+	15, // [15:18] is the sub-list for method input_type
 	15, // [15:15] is the sub-list for extension type_name
 	15, // [15:15] is the sub-list for extension extendee
 	0,  // [0:15] is the sub-list for field type_name
@@ -1384,15 +1506,15 @@ func file_circus_v1_terminal_proto_init() {
 	if File_circus_v1_terminal_proto != nil {
 		return
 	}
-	file_circus_v1_terminal_proto_msgTypes[5].OneofWrappers = []any{
+	file_circus_v1_terminal_proto_msgTypes[7].OneofWrappers = []any{
 		(*TerminalClientMessage_Subscribe)(nil),
 		(*TerminalClientMessage_Unsubscribe)(nil),
 		(*TerminalClientMessage_Ack)(nil),
 		(*TerminalClientMessage_Input)(nil),
 		(*TerminalClientMessage_Resize)(nil),
 	}
-	file_circus_v1_terminal_proto_msgTypes[6].OneofWrappers = []any{}
-	file_circus_v1_terminal_proto_msgTypes[11].OneofWrappers = []any{
+	file_circus_v1_terminal_proto_msgTypes[8].OneofWrappers = []any{}
+	file_circus_v1_terminal_proto_msgTypes[13].OneofWrappers = []any{
 		(*TerminalServerMessage_List)(nil),
 		(*TerminalServerMessage_Opened)(nil),
 		(*TerminalServerMessage_Updated)(nil),
@@ -1405,7 +1527,7 @@ func file_circus_v1_terminal_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_circus_v1_terminal_proto_rawDesc), len(file_circus_v1_terminal_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   17,
+			NumMessages:   19,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

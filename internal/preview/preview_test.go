@@ -28,3 +28,28 @@ func TestPreviewReadLimit(t *testing.T) {
 		})
 	}
 }
+
+func TestUnknownSizeLimits(t *testing.T) {
+	for _, tc := range []struct {
+		header        string
+		limit, prefix int
+	}{
+		{"text", MaxTextBytes, MaxTextBytes},
+		{"<svg>", MaxSVGBytes, MaxTextBytes},
+		{"GIF89a", MaxImageBytes, 12},
+	} {
+		src := bytes.Repeat([]byte{'x'}, tc.limit+2)
+		copy(src, tc.header)
+		for _, size := range []int{tc.limit, tc.limit + 2} {
+			body := bytes.NewReader(src[:size])
+			data, observed, err := ReadUnknownSize(body)
+			want := tc.limit
+			if size > tc.limit {
+				want = tc.prefix
+			}
+			if err != nil || observed != int64(min(size, tc.limit+1)) || body.Len() != size-int(observed) || !bytes.Equal(data, src[:want]) {
+				t.Errorf("%s size %d: read %d, kept %d, err %v", tc.header, size, observed, len(data), err)
+			}
+		}
+	}
+}

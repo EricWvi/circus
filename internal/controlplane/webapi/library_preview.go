@@ -20,8 +20,12 @@ const previewCSP = "sandbox; default-src 'none'"
 var errPreviewBinary = errors.New("unsupported preview type")
 
 func previewHeaders(next http.Handler) http.Handler {
+	return previewHeadersWithCache(next, "private")
+}
+
+func previewHeadersWithCache(next http.Handler, cache string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Cache-Control", "private")
+		w.Header().Set("Cache-Control", cache)
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Content-Security-Policy", previewCSP)
 		next.ServeHTTP(w, r)

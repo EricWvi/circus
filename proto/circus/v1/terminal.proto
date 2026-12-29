@@ -4,7 +4,7 @@ package circus.v1;
 
 option go_package = "github.com/EricWvi/circus/gen/go/circus/v1;circusv1";
 
-// TerminalService opens and closes the user's terminals: interactive
+// TerminalService opens, checks and closes the user's terminals: interactive
 // shells on a main session's device, started in the session's directory by
 // the device daemon. A terminal belongs to its session, not to a browser
 // page: it keeps running while no page shows it and ends when it is closed,
@@ -28,6 +28,13 @@ service TerminalService {
   // Repeating a request with the same nonempty client_request_id for the
   // same session returns the terminal the first one created while it lives.
   rpc CreateTerminal(CreateTerminalRequest) returns (CreateTerminalResponse);
+  // Checks foreground programs in the caller's main session without
+  // closing anything. Results are a snapshot. CloseTerminal without force
+  // still checks again and can refuse with TERMINAL_BUSY.
+  // ErrorInfo reasons: UNAUTHENTICATED, NOT_FOUND (missing, deleting or
+  // foreign session), TERMINAL_MAIN_SESSION_ONLY (INVALID_ARGUMENT for
+  // an agent session), INTERNAL (session lookup failed).
+  rpc CheckTerminalBusy(CheckTerminalBusyRequest) returns (CheckTerminalBusyResponse);
   // Ends a terminal's processes and removes it. Closing one that is gone
   // succeeds. Without force, a terminal with a program running in the
   // foreground (anything but its shell waiting at the prompt) is refused
@@ -66,6 +73,20 @@ message CreateTerminalRequest {
 }
 message CreateTerminalResponse {
   Terminal terminal = 1;
+}
+message CheckTerminalBusyRequest {
+  string session_id = 1;
+  // Gone IDs and IDs outside this session are ignored. An empty list
+  // checks nothing. Each matching ID appears at most once, in input order.
+  repeated string terminal_ids = 2;
+}
+message CheckTerminalBusyResponse {
+  // A non-forced close would have returned TERMINAL_BUSY at check time.
+  repeated string busy_terminal_ids = 1;
+  // The device was offline or disconnected before replying. Include these
+  // IDs in the same confirmation as busy terminals. Even a non-forced
+  // offline close removes the tab and ends the shell on reconnect.
+  repeated string unknown_terminal_ids = 2;
 }
 message CloseTerminalRequest {
   string terminal_id = 1;

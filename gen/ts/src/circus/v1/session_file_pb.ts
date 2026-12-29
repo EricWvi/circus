@@ -136,8 +136,9 @@ export const SessionFileEntry_KindSchema: GenEnum<SessionFileEntry_Kind> = /*@__
   enumDesc(file_circus_v1_session_file, 2, 0);
 
 /**
- * Read-only access to the caller's main session on its device. File previews
- * use GET /v1/sessions/{session}/files/preview?path=... with the same paths.
+ * List the working directory tree of the caller's main session on its device.
+ * GET /v1/sessions/{session}/files/preview?path=... also accepts clean absolute
+ * paths. Previews follow links to readable regular files anywhere on the device.
  *
  * @generated from service circus.v1.SessionFileService
  */

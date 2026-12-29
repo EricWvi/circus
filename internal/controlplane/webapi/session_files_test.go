@@ -40,7 +40,7 @@ func getFilePreview(t *testing.T, h *harness, c *client, id, query string) (*htt
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.Header.Get("X-Content-Type-Options") != "nosniff" || res.Header.Get("Cache-Control") != "private" || !strings.HasPrefix(res.Header.Get("Content-Security-Policy"), "sandbox; default-src 'none'") {
+	if res.Header.Get("X-Content-Type-Options") != "nosniff" || res.Header.Get("Cache-Control") != "no-store" || !strings.HasPrefix(res.Header.Get("Content-Security-Policy"), "sandbox; default-src 'none'") {
 		t.Fatalf("unsafe headers: %v", res.Header)
 	}
 	return res, data
@@ -49,6 +49,8 @@ func getFilePreview(t *testing.T, h *harness, c *client, id, query string) (*htt
 func TestSessionFilesAccess(t *testing.T) {
 	failures := map[string]pb.DeviceQueryError_Code{
 		"gone":    pb.DeviceQueryError_CODE_FILES_NOT_FOUND,
+		"/gone":   pb.DeviceQueryError_CODE_FILES_NOT_FOUND,
+		"/denied": pb.DeviceQueryError_CODE_FILES_PERMISSION_DENIED,
 		"file":    pb.DeviceQueryError_CODE_FILES_NOT_DIRECTORY,
 		"outside": pb.DeviceQueryError_CODE_FILES_OUTSIDE_ROOT,
 		"denied":  pb.DeviceQueryError_CODE_FILES_PERMISSION_DENIED,
@@ -84,7 +86,7 @@ func TestSessionFilesAccess(t *testing.T) {
 	if res, err := list(owner, main.ID, ""); err != nil || res.Msg.Root != "/work" || !res.Msg.Truncated {
 		t.Fatalf("listing %v, %v", res, err)
 	}
-	check := func(c *client, id, path string, code connect.Code, status int, reason string) {
+	checkList := func(c *client, id, path string, code connect.Code, reason string) {
 		t.Helper()
 		_, err := list(c, id, path)
 		var ce *connect.Error
@@ -95,10 +97,23 @@ func TestSessionFilesAccess(t *testing.T) {
 		if info, ok := detail.(*errdetails.ErrorInfo); !ok || info.Domain != "circus" || info.Reason != reason {
 			t.Fatalf("%s: detail %v, want %s", path, detail, reason)
 		}
+	}
+	checkPreview := func(c *client, id, path string, status int, reason string) {
+		t.Helper()
 		res, data := getFilePreview(t, h, c, id, "path="+url.QueryEscape(path))
 		if res.StatusCode != status || res.Header.Get("Circus-Error-Reason") != reason || string(data) != reason+"\n" {
 			t.Fatalf("%s: got %d %v %q", path, res.StatusCode, res.Header, data)
 		}
+	}
+	check := func(c *client, id, path string, code connect.Code, status int, reason string) {
+		t.Helper()
+		checkList(c, id, path, code, reason)
+		checkPreview(c, id, path, status, reason)
+	}
+	checkSession := func(c *client, id string, code connect.Code, status int, reason string) {
+		t.Helper()
+		check(c, id, "never", code, status, reason)
+		checkPreview(c, id, "/never", status, reason)
 	}
 	anonymous := h.browser(t)
 	_, err := list(anonymous, main.ID, "")
@@ -106,17 +121,20 @@ func TestSessionFilesAccess(t *testing.T) {
 	if res, _ := getFilePreview(t, h, anonymous, main.ID, "path=file"); res.StatusCode != 401 {
 		t.Fatal(res.Status)
 	}
-	check(h.signIn(t, "other", "other@example.com"), main.ID, "never", connect.CodeNotFound, 404, "NOT_FOUND")
-	check(owner, "absent", "never", connect.CodeNotFound, 404, "NOT_FOUND")
-	for _, path := range []string{".", "/one", "a//b", "a/../b", "a/", "./a", "x\x00", strings.Repeat("a", 4097)} {
+	checkSession(h.signIn(t, "other", "other@example.com"), main.ID, connect.CodeNotFound, 404, "NOT_FOUND")
+	checkSession(owner, "absent", connect.CodeNotFound, 404, "NOT_FOUND")
+	checkList(owner, main.ID, "/one", connect.CodeInvalidArgument, "FILES_INVALID_PATH")
+	for _, path := range []string{".", "//one", "/a//b", "/a/", "/.", "/a/./b", "/../b", "/a/..", "/a\x00", "/" + strings.Repeat("a", 4096), "a//b", "a/../b", "a/", "./a", "x\x00", strings.Repeat("a", 4097)} {
 		check(owner, main.ID, path, connect.CodeInvalidArgument, 400, "FILES_INVALID_PATH")
 	}
-	for _, query := range []string{"", "path=a&path=b", "path=%ff", "path=%"} {
+	for _, query := range []string{"", "path=a&path=b", "path=%ff", "path=/%ff", "path=%"} {
 		if res, _ := getFilePreview(t, h, owner, main.ID, query); res.StatusCode != 400 || res.Header.Get("Circus-Error-Reason") != "FILES_INVALID_PATH" {
 			t.Fatal(query, res.Status)
 		}
 	}
-	check(owner, main.ID, "outside", connect.CodeInvalidArgument, 400, "FILES_OUTSIDE_ROOT")
+	checkList(owner, main.ID, "outside", connect.CodeInvalidArgument, "FILES_OUTSIDE_ROOT")
+	checkPreview(owner, main.ID, "/gone", 404, "FILES_PATH_NOT_FOUND")
+	checkPreview(owner, main.ID, "/denied", 403, "FILES_PERMISSION_DENIED")
 	check(owner, main.ID, "gone", connect.CodeNotFound, 404, "FILES_PATH_NOT_FOUND")
 	check(owner, main.ID, "file", connect.CodeInvalidArgument, 400, "FILES_NOT_DIRECTORY")
 	check(owner, main.ID, "denied", connect.CodePermissionDenied, 403, "FILES_PERMISSION_DENIED")
@@ -124,27 +142,44 @@ func TestSessionFilesAccess(t *testing.T) {
 	check(owner, main.ID, "deadline", connect.CodeUnavailable, 503, "FILES_TIMEOUT")
 	check(owner, main.ID, "timeout", connect.CodeUnavailable, 503, "FILES_TIMEOUT")
 	check(owner, main.ID, "busy", connect.CodeResourceExhausted, 429, "FILES_BUSY")
-	if res, _ := getFilePreview(t, h, owner, main.ID, "path=special"); res.StatusCode != 415 || res.Header.Get("X-Circus-File-Size") != "" {
+	if res, _ := getFilePreview(t, h, owner, main.ID, "path=special"); res.StatusCode != 415 || res.Header.Get("Circus-Error-Reason") != "" || res.Header.Get("X-Circus-File-Size") != "" {
 		t.Fatal(res.Status)
 	}
 	h.setOnline("d1", false)
-	check(owner, main.ID, "never", connect.CodeUnavailable, 503, "FILES_DEVICE_OFFLINE")
+	checkSession(owner, main.ID, connect.CodeUnavailable, 503, "FILES_DEVICE_OFFLINE")
 	h.setOnline("d1", true)
 	agent := store.Session{ID: "agent", Name: "helper", ParentSessionID: main.ID, ProjectID: main.ProjectID, UserID: main.UserID, DeviceID: main.DeviceID, ClaudeSessionID: "child", Model: main.Model, CreatedAt: h.clock.Load(), StartDirectory: "/work"}
 	if _, err := h.st.CreateSession(t.Context(), agent, 100); err != nil {
 		t.Fatal(err)
 	}
-	check(owner, agent.ID, "never", connect.CodeInvalidArgument, 400, "FILES_MAIN_SESSION_ONLY")
+	checkSession(owner, agent.ID, connect.CodeInvalidArgument, 400, "FILES_MAIN_SESSION_ONLY")
 	workspace := main
 	workspace.ID, workspace.ClientRequestID, workspace.ClaudeSessionID, workspace.Workspace = "workspace", "ws", "ws", true
 	if _, err := h.st.CreateSession(t.Context(), workspace, 100); err != nil {
 		t.Fatal(err)
 	}
-	check(owner, workspace.ID, "never", connect.CodeFailedPrecondition, 409, "FILES_FOLDER_NOT_READY")
+	checkSession(owner, workspace.ID, connect.CodeFailedPrecondition, 409, "FILES_FOLDER_NOT_READY")
 	if err := owner.setArchived(t, true, main.ID); err != nil {
 		t.Fatal(err)
 	}
-	check(owner, main.ID, "never", connect.CodeFailedPrecondition, 409, "FILES_SESSION_ARCHIVED")
+	checkSession(owner, main.ID, connect.CodeFailedPrecondition, 409, "FILES_SESSION_ARCHIVED")
+}
+
+func TestSessionFileAbsolutePreview(t *testing.T) {
+	for _, path := range []string{"/work/file", "/other/a + b", "/" + strings.Repeat("a", 4095)} {
+		h, owner, main := filesHarness(t, func(_ context.Context, device string, q *pb.DeviceQuery) (*pb.DeviceQueryResult, error) {
+			target := q.GetPreviewSessionFile()
+			if device != "d1" || target.GetRoot() != "/work" || target.GetPath() != path {
+				t.Errorf("wrong query %s: %v", device, q)
+			}
+			file := &pb.SessionFilePreview{SizeBytes: 4, Data: []byte("text")}
+			return &pb.DeviceQueryResult{Outcome: &pb.DeviceQueryResult_PreviewSessionFile{PreviewSessionFile: file}}, nil
+		})
+		res, data := getFilePreview(t, h, owner, main.ID, "path="+url.QueryEscape(path))
+		if res.StatusCode != 200 || res.Header.Get("X-Circus-File-Size") != "4" || string(data) != "text" {
+			t.Fatalf("absolute preview: %s %v %q", res.Status, res.Header, data)
+		}
+	}
 }
 
 func TestSessionFilePreview(t *testing.T) {
@@ -180,6 +215,9 @@ func TestSessionFilePreview(t *testing.T) {
 			res, data := getFilePreview(t, h, owner, main.ID, "path=dir%2Fa+%2B+b")
 			if res.StatusCode != tc.status || res.Header.Get("X-Circus-File-Size") != strconv.FormatInt(tc.size, 10) || (res.Header.Get("Circus-Truncated") == "true") != tc.truncated {
 				t.Fatalf("status %d, headers %v", res.StatusCode, res.Header)
+			}
+			if tc.status == 415 && res.Header.Get("Circus-Error-Reason") != "" {
+				t.Fatal(res.Header)
 			}
 			if tc.status == 413 && res.Header.Get("Circus-Error-Reason") != "FILE_TOO_LARGE" {
 				t.Fatal(res.Header)

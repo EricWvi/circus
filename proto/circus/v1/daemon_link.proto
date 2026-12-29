@@ -102,6 +102,7 @@ message DaemonDownlink {
     TerminalConsumed terminal_consumed = 34;
     TerminalUnsubscribe terminal_forget_exit = 35;
     CallOutputWanted call_output_wanted = 36;
+    TerminalCheck terminal_check = 37;
   }
 }
 
@@ -575,14 +576,14 @@ message DeviceQueryResult {
 }
 
 // List and preview use device_query.list_session_files and
-// device_query.preview_session_file respectively. Confine both operations
-// to the resolved root: walk the path through a handle on the root, read
-// each symbolic link there, and refuse a target outside the root before
-// touching it.
+// device_query.preview_session_file respectively. Listings walk the pinned
+// root and reject escaping links before touching their targets. Previews
+// follow links anywhere on the device and read only regular files.
 message SessionFileQuery {
   // The absolute working directory supplied by the control plane.
   string root = 1;
-  // As in ListSessionFilesRequest.
+  // As in ListSessionFilesRequest. For previews a leading slash selects an
+  // absolute path, with the same 4096-byte limit including the slash.
   string path = 2;
 }
 
@@ -591,7 +592,8 @@ message SessionFileQuery {
 // sends the Library preview prefix, extending it only for supported images
 // within their limits. The control plane determines the HTTP content type.
 message SessionFilePreview {
-  // Whole regular file size, identical across chunks.
+  // Identical across chunks. Whole file size, or bytes observed for Linux
+  // procfs and sysfs files (at most one byte beyond the type's limit).
   int64 size_bytes = 1;
   uint32 offset = 2;
   bytes data = 3;
@@ -1293,6 +1295,11 @@ message TerminalOpen {
   TerminalRecord record = 1;
   string cwd = 2;
 }
+// One read-only check for up to eight live terminals in one session.
+message TerminalCheck {
+  string request_id = 1;
+  CheckTerminalBusyRequest check = 2;
+}
 message TerminalStop {
   string request_id = 1;
   CloseTerminalRequest close = 2;
@@ -1303,6 +1310,8 @@ message TerminalResult {
   Terminal terminal = 2;
   string error = 3;
   bool busy = 4;
+  // Only for TerminalCheck, in request order.
+  repeated string busy_terminal_ids = 5;
 }
 message TerminalWatch {
   string subscription_id = 1;

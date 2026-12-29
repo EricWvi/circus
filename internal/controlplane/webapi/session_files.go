@@ -59,7 +59,7 @@ var (
 )
 
 func (s *Service) sessionFiles(ctx context.Context, userID, id, path string, list bool) (*pb.DeviceQueryResult, *fileFailure) {
-	if !wire.ValidSessionFilePath(path) {
+	if !wire.ValidSessionFilePath(path, list) {
 		return nil, &filesInvalid
 	}
 	sess, err := s.st.GetSession(ctx, id, s.now().UnixMilli())
@@ -120,6 +120,9 @@ func (s *Service) sessionFiles(ctx context.Context, userID, id, path string, lis
 	case pb.DeviceQueryError_CODE_FILES_NOT_DIRECTORY:
 		return nil, &fileFailure{connect.CodeInvalidArgument, "FILES_NOT_DIRECTORY"}
 	case pb.DeviceQueryError_CODE_FILES_OUTSIDE_ROOT:
+		if !list {
+			return nil, &filesInternal
+		}
 		return nil, &fileFailure{connect.CodeInvalidArgument, "FILES_OUTSIDE_ROOT"}
 	case pb.DeviceQueryError_CODE_FILES_PERMISSION_DENIED:
 		return nil, &fileFailure{connect.CodePermissionDenied, "FILES_PERMISSION_DENIED"}
@@ -146,11 +149,12 @@ func (s *Service) ListSessionFiles(ctx context.Context, req *connect.Request[pb.
 	return connect.NewResponse(result.GetListSessionFiles()), nil
 }
 
-// RegisterSessionFilePreview shares Library preview headers and browser
-// authentication without consulting the object store.
+// RegisterSessionFilePreview serves regular files on the session's device
+// with Library preview headers and browser authentication. Paths may be
+// absolute or relative to the working directory. Both follow symlinks.
 func (s *Service) RegisterSessionFilePreview(mux *http.ServeMux, webAuth *auth.WebService) {
 	next := withStreamWriter(http.HandlerFunc(s.previewSessionFile), libraryDownloadStall)
-	mux.Handle("GET /v1/sessions/{session}/files/preview", previewHeaders(webAuth.RequireWeb(previewHeaders(next))))
+	mux.Handle("GET /v1/sessions/{session}/files/preview", previewHeadersWithCache(webAuth.RequireWeb(next), "no-store"))
 }
 
 func (s *Service) previewSessionFile(w http.ResponseWriter, r *http.Request) {

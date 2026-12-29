@@ -122,6 +122,24 @@ func TestPTY(t *testing.T) {
 	if receive().GetTerminalState().GetTitle() != "ready" {
 		t.Fatal("title")
 	}
+	check := func(session string, wantBusy bool) {
+		t.Helper()
+		order := &pb.TerminalCheck{RequestId: "check", Check: &pb.CheckTerminalBusyRequest{SessionId: session, TerminalIds: []string{"gone", "id"}}}
+		m.Handle(l, &pb.DaemonDownlink{Payload: &pb.DaemonDownlink_TerminalCheck{TerminalCheck: order}})
+		for {
+			msg := receive()
+			if msg.GetTerminalExit() != nil {
+				t.Fatal("check closed the shell")
+			}
+			if r := msg.GetTerminalResult(); r != nil {
+				if r.RequestId != "check" || (wantBusy && (len(r.BusyTerminalIds) != 1 || r.BusyTerminalIds[0] != "id")) || (!wantBusy && len(r.BusyTerminalIds) != 0) {
+					t.Fatalf("check %q: %v", session, r)
+				}
+				return
+			}
+		}
+	}
+	check("session", false)
 	watch := func() {
 		m.Handle(l, &pb.DaemonDownlink{Payload: &pb.DaemonDownlink_TerminalWatch{TerminalWatch: &pb.TerminalWatch{SubscriptionId: "view", Subscribe: &pb.TerminalSubscribe{TerminalId: "id"}}}})
 	}
@@ -150,6 +168,8 @@ func TestPTY(t *testing.T) {
 	expect("busy")
 	watch()
 	expect("repaint\r\n")
+	check("other", false)
+	check("session", true)
 	closeShell := func(force bool) *pb.TerminalResult {
 		m.Handle(l, &pb.DaemonDownlink{Payload: &pb.DaemonDownlink_TerminalStop{TerminalStop: &pb.TerminalStop{RequestId: "stop", Close: &pb.CloseTerminalRequest{TerminalId: "id", Force: force}}}})
 		for {

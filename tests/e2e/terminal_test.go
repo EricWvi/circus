@@ -201,8 +201,26 @@ func TestTerminal(t *testing.T) {
 		flood := openFakeSession(t, sessions, project)
 		measureTerminals(t, h, p, id, flood.id, create, counter)
 	}
+	idle := create(session.id, "idle")
+	p.subscribe(idle)
+	p.typeIn(idle, "printf 'idle-%s\\n' ready\r")
+	p.expect(idle, "idle-ready")
+	check := func(want ...string) {
+		t.Helper()
+		req := &pb.CheckTerminalBusyRequest{SessionId: session.id, TerminalIds: []string{idle, id, "gone", id}}
+		res, err := service.CheckTerminalBusy(ctx, connect.NewRequest(req))
+		must(t, err)
+		if !slices.Equal(res.Msg.BusyTerminalIds, want) || len(res.Msg.UnknownTerminalIds) != 0 {
+			t.Fatalf("busy check: %v, want %v", res.Msg, want)
+		}
+	}
+	check()
 	p.typeIn(id, "sh -c 'trap \"\" HUP; echo b\"u\"sy; exec sleep 60'\r")
 	p.expect(id, "busy")
+	check(id)
+	// Canceling the batch leaves even the idle shell usable.
+	p.typeIn(idle, "printf 'still-%s\\n' running\r")
+	p.expect(idle, "still-running")
 	_, err := service.CloseTerminal(ctx, connect.NewRequest(&pb.CloseTerminalRequest{TerminalId: id}))
 	if connect.CodeOf(err) != connect.CodeFailedPrecondition {
 		t.Fatalf("busy close: %v", err)
@@ -210,6 +228,9 @@ func TestTerminal(t *testing.T) {
 	_, err = service.CloseTerminal(ctx, connect.NewRequest(&pb.CloseTerminalRequest{TerminalId: id, Force: true}))
 	must(t, err)
 	for p.read().GetClosed().GetReason() != pb.TerminalClosed_REASON_CLOSED {
+	}
+	p.typeIn(idle, "exit\r")
+	for p.read().GetClosed().GetTerminalId() != idle {
 	}
 	id = create(session.id, "key")
 	p.subscribe(id)

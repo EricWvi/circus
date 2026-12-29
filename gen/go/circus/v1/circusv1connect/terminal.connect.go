@@ -36,6 +36,9 @@ const (
 	// TerminalServiceCreateTerminalProcedure is the fully-qualified name of the TerminalService's
 	// CreateTerminal RPC.
 	TerminalServiceCreateTerminalProcedure = "/circus.v1.TerminalService/CreateTerminal"
+	// TerminalServiceCheckTerminalBusyProcedure is the fully-qualified name of the TerminalService's
+	// CheckTerminalBusy RPC.
+	TerminalServiceCheckTerminalBusyProcedure = "/circus.v1.TerminalService/CheckTerminalBusy"
 	// TerminalServiceCloseTerminalProcedure is the fully-qualified name of the TerminalService's
 	// CloseTerminal RPC.
 	TerminalServiceCloseTerminalProcedure = "/circus.v1.TerminalService/CloseTerminal"
@@ -60,6 +63,13 @@ type TerminalServiceClient interface {
 	// Repeating a request with the same nonempty client_request_id for the
 	// same session returns the terminal the first one created while it lives.
 	CreateTerminal(context.Context, *connect.Request[v1.CreateTerminalRequest]) (*connect.Response[v1.CreateTerminalResponse], error)
+	// Checks foreground programs in the caller's main session without
+	// closing anything. Results are a snapshot. CloseTerminal without force
+	// still checks again and can refuse with TERMINAL_BUSY.
+	// ErrorInfo reasons: UNAUTHENTICATED, NOT_FOUND (missing, deleting or
+	// foreign session), TERMINAL_MAIN_SESSION_ONLY (INVALID_ARGUMENT for
+	// an agent session), INTERNAL (session lookup failed).
+	CheckTerminalBusy(context.Context, *connect.Request[v1.CheckTerminalBusyRequest]) (*connect.Response[v1.CheckTerminalBusyResponse], error)
 	// Ends a terminal's processes and removes it. Closing one that is gone
 	// succeeds. Without force, a terminal with a program running in the
 	// foreground (anything but its shell waiting at the prompt) is refused
@@ -86,6 +96,12 @@ func NewTerminalServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 			connect.WithSchema(terminalServiceMethods.ByName("CreateTerminal")),
 			connect.WithClientOptions(opts...),
 		),
+		checkTerminalBusy: connect.NewClient[v1.CheckTerminalBusyRequest, v1.CheckTerminalBusyResponse](
+			httpClient,
+			baseURL+TerminalServiceCheckTerminalBusyProcedure,
+			connect.WithSchema(terminalServiceMethods.ByName("CheckTerminalBusy")),
+			connect.WithClientOptions(opts...),
+		),
 		closeTerminal: connect.NewClient[v1.CloseTerminalRequest, v1.CloseTerminalResponse](
 			httpClient,
 			baseURL+TerminalServiceCloseTerminalProcedure,
@@ -97,13 +113,19 @@ func NewTerminalServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 
 // terminalServiceClient implements TerminalServiceClient.
 type terminalServiceClient struct {
-	createTerminal *connect.Client[v1.CreateTerminalRequest, v1.CreateTerminalResponse]
-	closeTerminal  *connect.Client[v1.CloseTerminalRequest, v1.CloseTerminalResponse]
+	createTerminal    *connect.Client[v1.CreateTerminalRequest, v1.CreateTerminalResponse]
+	checkTerminalBusy *connect.Client[v1.CheckTerminalBusyRequest, v1.CheckTerminalBusyResponse]
+	closeTerminal     *connect.Client[v1.CloseTerminalRequest, v1.CloseTerminalResponse]
 }
 
 // CreateTerminal calls circus.v1.TerminalService.CreateTerminal.
 func (c *terminalServiceClient) CreateTerminal(ctx context.Context, req *connect.Request[v1.CreateTerminalRequest]) (*connect.Response[v1.CreateTerminalResponse], error) {
 	return c.createTerminal.CallUnary(ctx, req)
+}
+
+// CheckTerminalBusy calls circus.v1.TerminalService.CheckTerminalBusy.
+func (c *terminalServiceClient) CheckTerminalBusy(ctx context.Context, req *connect.Request[v1.CheckTerminalBusyRequest]) (*connect.Response[v1.CheckTerminalBusyResponse], error) {
+	return c.checkTerminalBusy.CallUnary(ctx, req)
 }
 
 // CloseTerminal calls circus.v1.TerminalService.CloseTerminal.
@@ -130,6 +152,13 @@ type TerminalServiceHandler interface {
 	// Repeating a request with the same nonempty client_request_id for the
 	// same session returns the terminal the first one created while it lives.
 	CreateTerminal(context.Context, *connect.Request[v1.CreateTerminalRequest]) (*connect.Response[v1.CreateTerminalResponse], error)
+	// Checks foreground programs in the caller's main session without
+	// closing anything. Results are a snapshot. CloseTerminal without force
+	// still checks again and can refuse with TERMINAL_BUSY.
+	// ErrorInfo reasons: UNAUTHENTICATED, NOT_FOUND (missing, deleting or
+	// foreign session), TERMINAL_MAIN_SESSION_ONLY (INVALID_ARGUMENT for
+	// an agent session), INTERNAL (session lookup failed).
+	CheckTerminalBusy(context.Context, *connect.Request[v1.CheckTerminalBusyRequest]) (*connect.Response[v1.CheckTerminalBusyResponse], error)
 	// Ends a terminal's processes and removes it. Closing one that is gone
 	// succeeds. Without force, a terminal with a program running in the
 	// foreground (anything but its shell waiting at the prompt) is refused
@@ -152,6 +181,12 @@ func NewTerminalServiceHandler(svc TerminalServiceHandler, opts ...connect.Handl
 		connect.WithSchema(terminalServiceMethods.ByName("CreateTerminal")),
 		connect.WithHandlerOptions(opts...),
 	)
+	terminalServiceCheckTerminalBusyHandler := connect.NewUnaryHandler(
+		TerminalServiceCheckTerminalBusyProcedure,
+		svc.CheckTerminalBusy,
+		connect.WithSchema(terminalServiceMethods.ByName("CheckTerminalBusy")),
+		connect.WithHandlerOptions(opts...),
+	)
 	terminalServiceCloseTerminalHandler := connect.NewUnaryHandler(
 		TerminalServiceCloseTerminalProcedure,
 		svc.CloseTerminal,
@@ -162,6 +197,8 @@ func NewTerminalServiceHandler(svc TerminalServiceHandler, opts ...connect.Handl
 		switch r.URL.Path {
 		case TerminalServiceCreateTerminalProcedure:
 			terminalServiceCreateTerminalHandler.ServeHTTP(w, r)
+		case TerminalServiceCheckTerminalBusyProcedure:
+			terminalServiceCheckTerminalBusyHandler.ServeHTTP(w, r)
 		case TerminalServiceCloseTerminalProcedure:
 			terminalServiceCloseTerminalHandler.ServeHTTP(w, r)
 		default:
@@ -175,6 +212,10 @@ type UnimplementedTerminalServiceHandler struct{}
 
 func (UnimplementedTerminalServiceHandler) CreateTerminal(context.Context, *connect.Request[v1.CreateTerminalRequest]) (*connect.Response[v1.CreateTerminalResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("circus.v1.TerminalService.CreateTerminal is not implemented"))
+}
+
+func (UnimplementedTerminalServiceHandler) CheckTerminalBusy(context.Context, *connect.Request[v1.CheckTerminalBusyRequest]) (*connect.Response[v1.CheckTerminalBusyResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("circus.v1.TerminalService.CheckTerminalBusy is not implemented"))
 }
 
 func (UnimplementedTerminalServiceHandler) CloseTerminal(context.Context, *connect.Request[v1.CloseTerminalRequest]) (*connect.Response[v1.CloseTerminalResponse], error) {

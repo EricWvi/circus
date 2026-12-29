@@ -94,6 +94,12 @@ still running in this terminal. Close it anyway?" "Close" ends it anyway.
 To tell, the device compares the terminal's foreground process group with
 the shell's own.
 
+When you close several tabs together, the page first checks all their
+terminals without closing any of them. It asks once about the ones with
+a program running and any it couldn't check because the device is offline.
+Canceling leaves every tab open, even one with an idle shell. If a program
+starts after the check, closing its terminal can still ask for confirmation.
+
 While the session's device is offline, its terminals keep running there.
 Each one keeps what it shows, dimmed, with the line "The device is offline.
 The terminal continues when it reconnects." Anything typed meanwhile is

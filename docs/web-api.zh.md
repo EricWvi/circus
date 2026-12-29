@@ -122,15 +122,23 @@ Library 资源拒绝会包含 `google.rpc.ErrorInfo`，域为 `circus`，原因�
 
 ## 会话文件
 
-[SessionFileService](../proto/circus/v1/session_file.proto) 的 `ListSessionFiles(session_id, path)` 列出一层目录，返回根目录绝对路径、排好序的条目和截断标记。每个条目都带名称、类型和符号链接标记，只有文件带 `size_bytes`。
+[SessionFileService](../proto/circus/v1/session_file.proto) 的 `ListSessionFiles(session_id, path)` 列出一层目录，返回根目录绝对路径、排好序的条目和截断标记。每个条目都带名称、类型和符号链接标记，只有文件带 `size_bytes`。路径相对于工作目录，空路径表示工作目录。离开目录树的链接显示为 `OTHER`，通过它列目录会返回 `FILES_OUTSIDE_ROOT`。
 
-`GET /v1/sessions/{session}/files/preview?path=...` 要求恰好一个 path 参数，沿用资料空间的预览类型和响应头，包括文本截断时的 `Circus-Truncated: true`。预览成功（200）、图片过大（413，`FILE_TOO_LARGE`）和普通文件类型不支持预览（415）时，`X-Circus-File-Size` 返回文件的十进制总字节数。目录或特殊文件的 415 响应以及其他错误响应都不带该头。
+`GET /v1/sessions/{session}/files/preview?path=...` 要求恰好一个 path 参数。除了上述相对路径，还可以用会话设备上以 `/` 开头的绝对路径。两种路径都会跟随符号链接，可以预览运行 daemon 的用户能读的任何普通文件。路径中的某一项不存在、链接成环或链接过多时返回 404（`FILES_PATH_NOT_FOUND`）。
 
-两种请求都要求所有者的浏览器登录会话。RPC 用 `google.rpc.ErrorInfo` 报告原因。HTTP 错误使用纯文本和 `Circus-Error-Reason`。参数无效返回 400，权限不足返回 403，会话或路径不存在返回 404，前置条件不满足返回 409，设备不可用或超时返回 503。查询槽位已满时返回 `RESOURCE_EXHAUSTED`（429）和 `FILES_BUSY`。详见[会话文件](features/files.zh.md)。
+路径必须是合法的 UTF-8，连同开头的斜杠在内最多 4096 字节。含 NUL、空名称、`.` 或 `..` 的路径无效（`FILES_INVALID_PATH`）。
+
+会话文件预览设置 `Cache-Control: no-store`，沿用资料空间的预览类型和响应头，包括文本截断时的 `Circus-Truncated: true`。预览成功（200）、图片过大（413，`FILE_TOO_LARGE`）和普通文件类型不支持预览（415）时，`X-Circus-File-Size` 返回文件的十进制总字节数。目录或特殊文件的 415 响应以及其他错误响应都不带该头。Linux 的 procfs 和 sysfs 文件按实际读到的字节数计大小，最多计到预览上限再加一个字节。所有 415 响应都不带 `Circus-Error-Reason`，包括不支持的二进制文件。
+
+两种请求都要求所有者的浏览器登录会话，且主会话未归档、工作目录已就绪、设备在线。RPC 用 `google.rpc.ErrorInfo` 报告原因。HTTP 错误使用纯文本和 `Circus-Error-Reason`。参数无效返回 400，权限不足返回 403，会话或路径不存在返回 404，前置条件不满足返回 409，设备不可用或超时返回 503。查询槽位已满时返回 `RESOURCE_EXHAUSTED`（429）和 `FILES_BUSY`。详见[会话文件](features/files.zh.md)。
 
 ## 交互式终端
 
-[TerminalService](../proto/circus/v1/terminal.proto) 使用浏览器会话 Cookie。`CreateTerminal` 接收主会话 ID 和列数、行数。可选的 `client_request_id` 最多包含 64 个 ASCII 字母、数字、下划线或连字符。在同一会话中用它重试会返回仍然存活的同一个终端。调用会等到 shell 启动后才返回终端 ID。`CloseTerminal` 可以重复调用。错误详情为 `TERMINAL_BUSY` 时，先请用户确认，再带 `force` 重试。其他错误原因见协议。daemon 重启导致终端结束时，用户会收到一条含设备名称和数量的 `TerminalsEnded` 通知。
+[TerminalService](../proto/circus/v1/terminal.proto) 使用浏览器会话 Cookie。`CreateTerminal` 接收主会话 ID 和列数、行数。可选的 `client_request_id` 最多包含 64 个 ASCII 字母、数字、下划线或连字符。在同一会话中用它重试会返回仍然存活的同一个终端。调用会等到 shell 启动后才返回终端 ID。
+
+批量关闭标签页前，对调用者自己的主会话调用一次 `CheckTerminalBusy(session_id, terminal_ids)`。查询不会关闭任何终端。`busy_terminal_ids` 列出有前台程序在运行的终端，`unknown_terminal_ids` 列出因设备离线或查询期间断线而无法检查的终端。两组都按请求顺序去重。已结束或不属于该会话的 ID 会被忽略，空列表不检查任何终端。会话不存在、正在删除或属于他人时返回 `NOT_FOUND`。agent 会话返回 `INVALID_ARGUMENT`，原因为 `TERMINAL_MAIN_SESSION_ONLY`。
+
+关闭任何标签页之前，先就这两组终端一起询问一次。设备离线时，即使不带 `force`，关闭也会立即移除标签页，重连后结束 shell。用户取消时不发送任何关闭请求。确认后，只对用户同意强制关闭的终端使用 `force`。`CloseTerminal` 可以重复调用。不带 `force` 时会再次检查，查询之后才启动的程序仍可能触发 `TERMINAL_BUSY`。先请用户确认，再带 `force` 重试。其他错误原因见协议。daemon 重启导致终端结束时，用户会收到一条含设备名称和数量的 `TerminalsEnded` 通知。
 
 每个页面用 Cookie 和符合[部署设置](operations.zh.md#终端限制)的 Origin 在 `GET /v1/web/terminal` 建立一条 WebSocket 连接。终端 ID 最长 64 字节。每条二进制消息编码一个 `TerminalClientMessage` 或 `TerminalServerMessage`。客户端消息无法解码、未选择消息类型或超过 128 KiB 时，服务器以状态码 1008 关闭连接。服务器每 20 秒发送一次 ping。每次收到 `TerminalList` 都替换整个列表，此后应用打开、更新和关闭事件。订阅、输入或调整大小时，如果 ID 不存在或属于别人，会收到原因为 `REASON_UNKNOWN` 的关闭事件。浏览器会话结束时（服务器每 30 秒检查一次），以及连接约一小时后（上下浮动 10%），服务器会以状态码 1008 关闭连接，客户端重新连接后以新的 `TerminalList` 为准。每个用户最多同时打开 16 条连接，第 17 条会让最早的一条被关闭。
 

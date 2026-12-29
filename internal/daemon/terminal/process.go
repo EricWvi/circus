@@ -61,6 +61,9 @@ func (t *term) resize(cols, rows uint32) error {
 }
 
 func (t *term) busy() bool {
+	if t.stopping {
+		return false
+	}
 	var group int
 	raw, err := t.master.SyscallConn()
 	if err != nil {

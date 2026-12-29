@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"regexp"
+	"slices"
 
 	"connectrpc.com/connect"
 	pb "github.com/EricWvi/circus/gen/go/circus/v1"
@@ -64,18 +65,26 @@ func (r *Registry) CreateTerminal(ctx context.Context, req *connect.Request[pb.C
 	return connect.NewResponse(&pb.CreateTerminalResponse{Terminal: t}), nil
 }
 
+func (r *Registry) mainSession(ctx context.Context, user, id string, now int64) (store.Session, error) {
+	sess, err := r.st.GetSession(ctx, id, now)
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		return store.Session{}, problem(connect.CodeInternal, "INTERNAL")
+	}
+	if err != nil || sess.UserID != user || sess.Deleting {
+		return store.Session{}, problem(connect.CodeNotFound, "NOT_FOUND")
+	}
+	if sess.ParentSessionID != "" {
+		return store.Session{}, problem(connect.CodeInvalidArgument, "TERMINAL_MAIN_SESSION_ONLY")
+	}
+	return sess, nil
+}
+
 // Reserve a slot before sending the order. Concurrent retries share its result.
 func (r *Registry) open(ctx context.Context, user string, q *pb.CreateTerminalRequest) (*operation, *pb.Terminal, error) {
 	now := r.clock.Now().UnixMilli()
-	sess, err := r.st.GetSession(ctx, q.SessionId, now)
-	if err != nil && !errors.Is(err, store.ErrNotFound) {
-		return nil, nil, problem(connect.CodeInternal, "INTERNAL")
-	}
-	if err != nil || sess.UserID != user || sess.Deleting {
-		return nil, nil, problem(connect.CodeNotFound, "NOT_FOUND")
-	}
-	if sess.ParentSessionID != "" {
-		return nil, nil, problem(connect.CodeInvalidArgument, "TERMINAL_MAIN_SESSION_ONLY")
+	sess, err := r.mainSession(ctx, user, q.SessionId, now)
+	if err != nil {
+		return nil, nil, err
 	}
 	if sess.ArchivedAt != 0 {
 		return nil, nil, problem(connect.CodeFailedPrecondition, "TERMINAL_SESSION_ARCHIVED")
@@ -130,6 +139,74 @@ func (r *Registry) open(ctx context.Context, user string, q *pb.CreateTerminalRe
 		return nil, nil, err
 	}
 	return op, nil, nil
+}
+
+func (r *Registry) CheckTerminalBusy(ctx context.Context, req *connect.Request[pb.CheckTerminalBusyRequest]) (*connect.Response[pb.CheckTerminalBusyResponse], error) {
+	u, ok := auth.WebUser(ctx)
+	if !ok {
+		return nil, problem(connect.CodeUnauthenticated, "UNAUTHENTICATED")
+	}
+	result, err := r.checkBusy(ctx, u.ID, req.Msg)
+	if err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(result), nil
+}
+
+func (r *Registry) checkBusy(ctx context.Context, user string, q *pb.CheckTerminalBusyRequest) (*pb.CheckTerminalBusyResponse, error) {
+	sess, err := r.mainSession(ctx, user, q.SessionId, r.clock.Now().UnixMilli())
+	if err != nil {
+		return nil, err
+	}
+	resp := &pb.CheckTerminalBusyResponse{}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	matches := func(id string) bool {
+		e := r.live[id]
+		return e != nil && e.user == user && e.device == sess.DeviceID && e.info.SessionId == sess.ID
+	}
+	// A session has at most eight live terminals. Never send unrelated
+	// IDs to the device or expose extra IDs from the device's reply.
+	check := &pb.CheckTerminalBusyRequest{SessionId: sess.ID}
+	for _, id := range q.TerminalIds {
+		if matches(id) && !slices.Contains(check.TerminalIds, id) {
+			check.TerminalIds = append(check.TerminalIds, id)
+		}
+	}
+	if len(check.TerminalIds) == 0 {
+		return resp, nil
+	}
+	key := uuid.NewString()
+	order := &pb.TerminalCheck{RequestId: key, Check: check}
+	d := r.devices[sess.DeviceID]
+	if d == nil || d.user != user || !d.send(&pb.DaemonDownlink{Payload: &pb.DaemonDownlink_TerminalCheck{TerminalCheck: order}}) {
+		resp.UnknownTerminalIds = check.TerminalIds
+		return resp, nil
+	}
+	// This operation has no closeID. A disconnect wakes the caller without
+	// marking any terminal for closure or removing it from the registry.
+	op := &operation{device: d.id, done: make(chan struct{})}
+	r.pending[key] = op
+	r.mu.Unlock()
+	select {
+	case <-ctx.Done():
+		r.mu.Lock()
+		delete(r.pending, key)
+		return nil, ctx.Err()
+	case <-op.done:
+		r.mu.Lock()
+	}
+	for _, id := range check.TerminalIds {
+		if !matches(id) {
+			continue
+		}
+		if op.result == nil {
+			resp.UnknownTerminalIds = append(resp.UnknownTerminalIds, id)
+		} else if slices.Contains(op.result.BusyTerminalIds, id) {
+			resp.BusyTerminalIds = append(resp.BusyTerminalIds, id)
+		}
+	}
+	return resp, nil
 }
 
 func (r *Registry) CloseTerminal(ctx context.Context, req *connect.Request[pb.CloseTerminalRequest]) (*connect.Response[pb.CloseTerminalResponse], error) {

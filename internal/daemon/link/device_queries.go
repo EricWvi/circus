@@ -29,12 +29,24 @@ func (c *Client) deviceQuery(a *connection, q *circusv1.DeviceQuery) {
 	case feature == "":
 		c.replyDeviceQuery(a, id, circusv1.DeviceQueryError_CODE_UNSUPPORTED, nil)
 	default:
+		// Even permanently blocked previews must leave one slot for other queries.
+		if feature == wire.FeaturePreviewSessionFile {
+			select {
+			case c.previewSlots <- struct{}{}:
+			default:
+				c.replyDeviceQuery(a, id, circusv1.DeviceQueryError_CODE_BUSY, nil)
+				return
+			}
+		}
 		select {
 		case c.querySlots <- struct{}{}:
 			started := c.opts.Clock.Now()
 			alarm := c.opts.Clock.After(deviceQueryBudget)
 			go c.runDeviceQuery(a, q, feature, started, alarm)
 		default:
+			if feature == wire.FeaturePreviewSessionFile {
+				<-c.previewSlots
+			}
 			c.replyDeviceQuery(a, id, circusv1.DeviceQueryError_CODE_BUSY, nil)
 		}
 	}
@@ -42,6 +54,9 @@ func (c *Client) deviceQuery(a *connection, q *circusv1.DeviceQuery) {
 
 func (c *Client) runDeviceQuery(a *connection, q *circusv1.DeviceQuery, feature string, started time.Time, alarm <-chan time.Time) {
 	defer func() { <-c.querySlots }()
+	if feature == wire.FeaturePreviewSessionFile {
+		defer func() { <-c.previewSlots }()
+	}
 	id := q.GetRequestId()
 	if a.ctx.Err() != nil {
 		return

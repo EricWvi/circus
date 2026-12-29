@@ -30,7 +30,9 @@ func TestSessionFilesOnDaemon(t *testing.T) {
 	copy(image, "GIF89a")
 	must(t, os.WriteFile(dir+"/.photo", image, 0600))
 	must(t, os.Symlink("files", h.dir+"/alias"))
-	must(t, os.Symlink("/etc/passwd", dir+"/outside"))
+	outside := t.TempDir() + "/outside file"
+	must(t, os.WriteFile(outside, []byte("outside"), 0600))
+	must(t, os.Symlink(outside, dir+"/outside"))
 	client := api.NewSessionFileServiceClient(browser, h.base)
 	res, err := client.ListSessionFiles(session.ctx, connect.NewRequest(&pb.ListSessionFilesRequest{SessionId: session.id, Path: "alias"}))
 	must(t, err)
@@ -51,8 +53,14 @@ func TestSessionFilesOnDaemon(t *testing.T) {
 	if resp, data := get("alias/.photo"); resp.StatusCode != 200 || resp.Header.Get("Content-Type") != "image/gif" || resp.Header.Get("X-Circus-File-Size") != strconv.Itoa(len(image)) || !bytes.Equal(data, image) {
 		t.Fatalf("preview %s, %v, %d bytes", resp.Status, resp.Header, len(data))
 	}
-	if resp, _ := get("files/outside"); resp.StatusCode != 400 || resp.Header.Get("Circus-Error-Reason") != "FILES_OUTSIDE_ROOT" {
-		t.Fatalf("outside root %s, %v", resp.Status, resp.Header)
+	for _, path := range []string{outside, "files/outside"} {
+		if resp, data := get(path); resp.StatusCode != 200 || resp.Header.Get("X-Circus-File-Size") != "7" || string(data) != "outside" {
+			t.Fatalf("preview %s: %s, %v, %q", path, resp.Status, resp.Header, data)
+		}
+	}
+	_, err = client.ListSessionFiles(session.ctx, connect.NewRequest(&pb.ListSessionFilesRequest{SessionId: session.id, Path: "files/outside"}))
+	if connect.CodeOf(err) != connect.CodeInvalidArgument {
+		t.Fatalf("outside listing: %v", err)
 	}
 	must(t, os.Truncate(dir+"/.photo", int64(len(image))+1))
 	if resp, _ := get("files/.photo"); resp.StatusCode != 413 || resp.Header.Get("X-Circus-File-Size") != strconv.Itoa(len(image)+1) {

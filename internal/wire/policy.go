@@ -25,8 +25,15 @@ const (
 )
 
 // ValidSessionFilePath accepts the empty root and clean relative paths.
-func ValidSessionFilePath(path string) bool {
-	return path == "" || len(path) <= 4096 && path != "." && fs.ValidPath(path) && !strings.ContainsRune(path, 0)
+// Only previews also accept an absolute path, including "/" itself.
+func ValidSessionFilePath(path string, list bool) bool {
+	if len(path) > 4096 || strings.ContainsRune(path, 0) {
+		return false
+	}
+	if !list {
+		path = strings.TrimPrefix(path, "/")
+	}
+	return path == "" || path != "." && fs.ValidPath(path)
 }
 
 // FeaturePrepareWorkspace is the daemon Hello capability for the

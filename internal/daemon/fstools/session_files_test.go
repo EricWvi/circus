@@ -1,7 +1,6 @@
 package fstools
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -20,27 +19,33 @@ import (
 )
 
 func TestSessionFiles(t *testing.T) {
-	// Resolved: an absolute link counts as inside the root only when it
-	// spells the resolved root, and macOS's temporary directory is reached
-	// through a symbolic link.
-	dir, err := filepath.EvalSymlinks(t.TempDir())
-	rawFixture(t, err)
-	root := filepath.Join(dir, "root")
+	dir := t.TempDir()
+	root, supplied := dir+"/root", dir+"/alias"
 	rawFixture(t, os.MkdirAll(root+"/z", 0700))
 	rawFixture(t, os.WriteFile(root+"/z/file", []byte("inside"), 0600))
 	rawFixture(t, os.WriteFile(root+"/.hidden", nil, 0600))
 	rawFixture(t, os.WriteFile(dir+"/outside", []byte("outside"), 0600))
 	rawFixture(t, unix.Mkfifo(root+"/pipe", 0600))
-	rawFixture(t, os.Symlink(root, dir+"/alias"))
-	for link, target := range map[string]string{"a": root + "/z", "broken": "missing", "link": "a/../z/file", "escape": "../outside", "far": dir + "/outside", "z/back": "../.hidden"} {
+	rawFixture(t, os.Symlink(root, supplied))
+	// The explicit alias exercises both spellings even when the temporary
+	// directory itself has no symlink components.
+	real, err := filepath.EvalSymlinks(supplied)
+	rawFixture(t, err)
+	for link, target := range map[string]string{
+		"a": real + "/z", "b": supplied + "/z", "self": supplied,
+		"broken": "missing", "link": "a/../z/file", "z/back": "../.hidden",
+		"escape": "../outside", "far": dir + "/outside",
+	} {
 		rawFixture(t, os.Symlink(target, root+"/"+link))
 	}
 	query := func(path string, list bool) *pb.DeviceQueryResult {
-		return SessionFiles(t.Context(), &pb.SessionFileQuery{Root: dir + "/alias", Path: path}, list)
+		return SessionFiles(t.Context(), &pb.SessionFileQuery{Root: supplied, Path: path}, list)
 	}
 	listing := query("", true).GetListSessionFiles()
-	want := &pb.ListSessionFilesResponse{Root: dir + "/alias", Entries: []*pb.SessionFileEntry{
+	want := &pb.ListSessionFilesResponse{Root: supplied, Entries: []*pb.SessionFileEntry{
 		{Name: "a", Kind: pb.SessionFileEntry_KIND_DIRECTORY, Symlink: true},
+		{Name: "b", Kind: pb.SessionFileEntry_KIND_DIRECTORY, Symlink: true},
+		{Name: "self", Kind: pb.SessionFileEntry_KIND_DIRECTORY, Symlink: true},
 		{Name: "z", Kind: pb.SessionFileEntry_KIND_DIRECTORY},
 		{Name: ".hidden", Kind: pb.SessionFileEntry_KIND_FILE, SizeBytes: proto.Int64(0)},
 		{Name: "broken", Kind: pb.SessionFileEntry_KIND_OTHER, Symlink: true},
@@ -52,12 +57,18 @@ func TestSessionFiles(t *testing.T) {
 	if !proto.Equal(listing, want) {
 		t.Fatalf("listing = %v, want %v", listing, want)
 	}
-	if got := query("a", true).GetListSessionFiles(); len(got.GetEntries()) != 2 || got.Entries[0].Name != "back" || got.Entries[0].Kind != pb.SessionFileEntry_KIND_FILE {
-		t.Fatalf("nested = %v", got)
+	for _, path := range []string{"a", "b", "self/z"} {
+		if got := query(path, true).GetListSessionFiles(); len(got.GetEntries()) != 2 || got.Entries[0].Name != "back" || got.Entries[0].Kind != pb.SessionFileEntry_KIND_FILE {
+			t.Fatalf("nested %s = %v", path, got)
+		}
 	}
-	for _, path := range []string{"a/file", "link", "z/file"} {
-		if got := query(path, false).GetPreviewSessionFile(); string(got.GetData()) != "inside" || got.GetSizeBytes() != 6 {
-			t.Fatalf("%s = %v", path, got)
+	for path, want := range map[string]string{
+		"a/file": "inside", "b/file": "inside", "link": "inside", "z/file": "inside",
+		root + "/z/file": "inside", supplied + "/z/file": "inside",
+		"escape": "outside", "far": "outside", dir + "/outside": "outside", root + "/escape": "outside",
+	} {
+		if got := query(path, false).GetPreviewSessionFile(); string(got.GetData()) != want || got.GetSizeBytes() != int64(len(want)) {
+			t.Fatalf("%s = %v, want %q", path, got, want)
 		}
 	}
 	for _, path := range []string{"/absolute", ".", "..", "z/../file", "z//file", "z/./file", "z/", "a\x00", string([]byte{255}), strings.Repeat("x", 4097)} {
@@ -72,7 +83,11 @@ func TestSessionFiles(t *testing.T) {
 	}{
 		{"broken", false, pb.DeviceQueryError_CODE_FILES_NOT_FOUND},
 		{"missing", true, pb.DeviceQueryError_CODE_FILES_NOT_FOUND},
-		{"escape", false, pb.DeviceQueryError_CODE_FILES_OUTSIDE_ROOT},
+		{dir + "/missing/file", false, pb.DeviceQueryError_CODE_FILES_NOT_FOUND},
+		{"escape", true, pb.DeviceQueryError_CODE_FILES_OUTSIDE_ROOT},
+		{root + "/pipe", false, pb.DeviceQueryError_CODE_FILES_NOT_REGULAR},
+		{"/", false, pb.DeviceQueryError_CODE_FILES_NOT_REGULAR},
+		{root + "/z", false, pb.DeviceQueryError_CODE_FILES_NOT_REGULAR},
 		{"far", true, pb.DeviceQueryError_CODE_FILES_OUTSIDE_ROOT},
 		{"escape/sub", true, pb.DeviceQueryError_CODE_FILES_OUTSIDE_ROOT},
 		{"pipe", true, pb.DeviceQueryError_CODE_FILES_NOT_DIRECTORY},
@@ -86,14 +101,39 @@ func TestSessionFiles(t *testing.T) {
 	}
 	if os.Geteuid() != 0 {
 		rawFixture(t, os.Chmod(root+"/z/file", 0))
-		if got := query("link", false).GetError().GetCode(); got != pb.DeviceQueryError_CODE_FILES_PERMISSION_DENIED {
-			t.Fatal(got)
+		rawFixture(t, os.Chmod(dir+"/outside", 0))
+		for _, path := range []string{"link", "escape", dir + "/outside"} {
+			if got := query(path, false).GetError().GetCode(); got != pb.DeviceQueryError_CODE_FILES_PERMISSION_DENIED {
+				t.Errorf("%s: %v", path, got)
+			}
 		}
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	if result := SessionFiles(ctx, &pb.SessionFileQuery{Root: root}, true); result.GetError().GetCode() != pb.DeviceQueryError_CODE_FILES_TIMEOUT {
 		t.Fatal(result)
+	}
+}
+
+func TestSessionPreviewPaths(t *testing.T) {
+	root := t.TempDir()
+	query := func(path string) *pb.DeviceQueryResult {
+		return SessionFiles(t.Context(), &pb.SessionFileQuery{Root: root, Path: path}, false)
+	}
+	for _, path := range []string{"//", "//a", "/a//b", "/a/", "/.", "/a/./b", "/..", "/a/../b", "/a\x00", "/\xff", "/" + strings.Repeat("x", 4096), "../file"} {
+		if got := query(path).GetError().GetCode(); got != pb.DeviceQueryError_CODE_FILES_INVALID_PATH {
+			t.Errorf("%q: %v", path, got)
+		}
+	}
+	target := root + "/file"
+	rawFixture(t, os.WriteFile(target, []byte("end"), 0600))
+	for i := range 41 {
+		link := fmt.Sprintf("%s/link%d", root, i)
+		rawFixture(t, os.Symlink(target, link))
+		target = link
+	}
+	if got := query(target).GetError().GetCode(); got != pb.DeviceQueryError_CODE_FILES_NOT_FOUND {
+		t.Errorf("long chain: %v", got)
 	}
 }
 
@@ -111,8 +151,40 @@ func TestSessionFilesSpecial(t *testing.T) {
 			t.Fatal(got)
 		}
 	}
-	if got := SessionFiles(t.Context(), &pb.SessionFileQuery{Root: "/dev", Path: "null"}, false); got.GetError().GetCode() != pb.DeviceQueryError_CODE_FILES_NOT_REGULAR {
-		t.Fatal(got)
+	rawFixture(t, os.Symlink("/dev/null", root+"/device"))
+	outside := t.TempDir() + "/pipe"
+	rawFixture(t, unix.Mkfifo(outside, 0600))
+	rawFixture(t, os.Symlink(outside, root+"/pipe"))
+	for _, path := range []string{"/dev/null", "device", outside, "pipe"} {
+		if got := SessionFiles(t.Context(), &pb.SessionFileQuery{Root: root, Path: path}, false); got.GetError().GetCode() != pb.DeviceQueryError_CODE_FILES_NOT_REGULAR {
+			t.Errorf("%s: %v", path, got)
+		}
+	}
+}
+
+func TestSessionPreviewReplacement(t *testing.T) {
+	dir := t.TempDir()
+	name := dir + "/file"
+	rawFixture(t, os.WriteFile(name, []byte("original"), 0600))
+	var before unix.Stat_t
+	rawFixture(t, unix.Stat(name, &before))
+	rawFixture(t, os.Rename(name, dir+"/original"))
+	rawFixture(t, unix.Mkfifo(dir+"/pipe", 0600))
+	rawFixture(t, os.Symlink("pipe", name))
+	if file, err := openSessionFile(unix.AT_FDCWD, name, &before); err == nil {
+		file.Close()
+		t.Fatal("opened a substituted FIFO")
+	}
+
+	// A different regular file must also fail the identity check before
+	// any bytes can be returned.
+	rawFixture(t, os.Remove(name))
+	rawFixture(t, os.WriteFile(name, []byte("replacement"), 0600))
+	file, err := os.Open(name)
+	rawFixture(t, err)
+	defer file.Close()
+	if got, err := readSessionPreview(t.Context(), file, &before); got != nil || !errors.Is(err, errRawChanged) {
+		t.Fatalf("replacement: %v, %v", got, err)
 	}
 }
 
@@ -152,7 +224,7 @@ func TestSessionFilesRawCap(t *testing.T) {
 		}
 		return names, nil
 	}
-	got, err := (sessionRoot{}).list(t.Context(), read, ".", "/work")
+	got, err := (sessionRoot{supplied: "/work"}).list(t.Context(), read, ".")
 	if err != nil || total != 20000 || !got.Truncated || len(got.Entries) != 0 {
 		t.Fatalf("scanned %d: %v, %v", total, got, err)
 	}
@@ -193,8 +265,8 @@ func TestSessionFilesSymlinkSwap(t *testing.T) {
 	defer func() { close(stop); rawFixture(t, <-done) }()
 	for range 150 {
 		got := SessionFiles(t.Context(), &pb.SessionFileQuery{Root: root, Path: "link/data"}, false)
-		if p := got.GetPreviewSessionFile(); p != nil && !bytes.Equal(p.Data, []byte("safe")) {
-			t.Fatal("read outside root")
+		if p := got.GetPreviewSessionFile(); p != nil && (string(p.Data) != "safe" && string(p.Data) != "secret" || p.SizeBytes != int64(len(p.Data))) {
+			t.Fatalf("inconsistent preview: %v", p)
 		}
 		got = SessionFiles(t.Context(), &pb.SessionFileQuery{Root: root, Path: "link"}, true)
 		if listing := got.GetListSessionFiles(); listing != nil && (len(listing.Entries) != 1 || listing.Entries[0].Name != "data" || listing.Entries[0].GetSizeBytes() != 4) {
@@ -210,15 +282,20 @@ func TestSessionFilesLinkBoundaries(t *testing.T) {
 	rawFixture(t, os.Mkdir(root, 0700))
 	rawFixture(t, os.Mkdir(root+"/nested", 0700))
 	rawFixture(t, os.WriteFile(root+"/file", []byte("inside"), 0600))
-	rawFixture(t, os.Mkdir(base+"/private", 0000))
+	rawFixture(t, os.Mkdir(base+"/private", 0700))
+	rawFixture(t, os.WriteFile(base+"/private/file", []byte("private"), 0600))
+	rawFixture(t, os.Chmod(base+"/private", 0000))
+	rawFixture(t, os.Symlink(root, base+"/alias"))
 	t.Cleanup(func() { rawFixture(t, os.Chmod(base+"/private", 0700)) })
-	// An outside link leading back to a readable file must never be resolved.
+	// Only the preview may follow an outside link back to a readable file.
 	// A lookup below private would instead fail with EACCES for a normal user.
 	rawFixture(t, os.Symlink(root+"/file", base+"/root-back"))
 	rawFixture(t, os.Symlink(base+"/private/file", root+"/indirect"))
 	rawFixture(t, os.Symlink("nested", root+"/dir"))
 	targets := map[string]string{
 		"back":           base + "/root-back",
+		"alias-escape":   base + "/alias/../root-back",
+		"alias-sibling":  base + "/alias-back",
 		"relative":       "../../root-back",
 		"denied":         base + "/private/file",
 		"indirect":       "../indirect",
@@ -229,7 +306,8 @@ func TestSessionFilesLinkBoundaries(t *testing.T) {
 	for name, target := range targets {
 		rawFixture(t, os.Symlink(target, root+"/nested/"+name))
 	}
-	q := &pb.SessionFileQuery{Root: root, Path: "nested"}
+	rawFixture(t, os.Symlink(root+"/file", base+"/alias-back"))
+	q := &pb.SessionFileQuery{Root: base + "/alias", Path: "nested"}
 	listing := SessionFiles(t.Context(), q, true).GetListSessionFiles()
 	if len(listing.GetEntries()) != len(targets) {
 		t.Fatalf("listing: %v", listing)
@@ -243,8 +321,23 @@ func TestSessionFilesLinkBoundaries(t *testing.T) {
 		if strings.HasPrefix(entry.Name, "loop-") {
 			want = pb.DeviceQueryError_CODE_FILES_NOT_FOUND
 		}
-		if got := SessionFiles(t.Context(), q, false).GetError().GetCode(); got != want {
-			t.Errorf("preview %s: got %v, want %v", entry.Name, got, want)
+		if got := SessionFiles(t.Context(), q, true).GetError().GetCode(); got != want {
+			t.Errorf("list %s: got %v, want %v", entry.Name, got, want)
+		}
+		result := SessionFiles(t.Context(), q, false)
+		switch entry.Name {
+		case "loop-a", "loop-b":
+			if result.GetError().GetCode() != pb.DeviceQueryError_CODE_FILES_NOT_FOUND {
+				t.Errorf("preview loop: %v", result)
+			}
+		case "denied", "indirect", "through-parent":
+			if os.Geteuid() != 0 && result.GetError().GetCode() != pb.DeviceQueryError_CODE_FILES_PERMISSION_DENIED {
+				t.Errorf("preview %s: %v", entry.Name, result)
+			}
+		default:
+			if string(result.GetPreviewSessionFile().GetData()) != "inside" {
+				t.Errorf("preview %s: %v", entry.Name, result)
+			}
 		}
 	}
 }
@@ -287,10 +380,10 @@ func TestSessionPreviewShrink(t *testing.T) {
 			defer file.Close()
 			_, err = file.WriteString(content)
 			rawFixture(t, err)
-			before, err := file.Stat()
-			rawFixture(t, err)
+			var before unix.Stat_t
+			rawFixture(t, unix.Fstat(int(file.Fd()), &before))
 			source := &shrinkingPreviewFile{File: file, sizes: tc.sizes}
-			got, err := readSessionPreview(t.Context(), source, before)
+			got, err := readSessionPreview(t.Context(), source, &before)
 			if source.stats != 2 {
 				t.Fatalf("stat count %d, want 2", source.stats)
 			}
@@ -304,5 +397,30 @@ func TestSessionPreviewShrink(t *testing.T) {
 				t.Fatalf("retry: %v, %v", got, err)
 			}
 		})
+	}
+}
+
+func TestSessionRelativeTarget(t *testing.T) {
+	for _, tc := range []struct{ root, target, want string }{
+		{"/alias/", "/alias/sub", "sub"},
+		{"/alias/", "/alias", "."},
+		{"/", "/sub", "sub"},
+		{"/", "/", ""},
+	} {
+		r := sessionRoot{supplied: tc.root, real: "/resolved"}
+		if got, ok := r.relativeTarget(tc.target); !ok || got != tc.want {
+			t.Errorf("root %q, target %q: got %q, %t", tc.root, tc.target, got, ok)
+		}
+	}
+}
+
+func TestPreviewComponentErrors(t *testing.T) {
+	root := t.TempDir()
+	rawFixture(t, os.WriteFile(root+"/file", nil, 0600))
+	for _, path := range []string{"file/x", root + "/file/x", "/" + strings.Repeat("a", 4095), strings.Repeat("b", 256)} {
+		got := SessionFiles(t.Context(), &pb.SessionFileQuery{Root: root, Path: path}, false)
+		if got.GetError().GetCode() != pb.DeviceQueryError_CODE_FILES_NOT_FOUND {
+			t.Errorf("path length %d: %v", len(path), got)
+		}
 	}
 }

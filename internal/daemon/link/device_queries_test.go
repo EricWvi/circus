@@ -429,3 +429,39 @@ func TestSessionFilesTimeoutHoldsSlots(t *testing.T) {
 		t.Fatalf("still blocked, slots = %d", got)
 	}
 }
+
+func TestBlockedPreviewsLeaveQuerySlot(t *testing.T) {
+	started := make(chan bool, 4)
+	release := make(chan struct{})
+	h := start(t, func(opts *daemonlink.Options) {
+		daemonlink.SetSessionFileHandlerForTest(opts, func(_ context.Context, _ *circusv1.SessionFileQuery, list bool) *circusv1.DeviceQueryResult {
+			started <- list
+			<-release
+			return &circusv1.DeviceQueryResult{}
+		})
+	}, nil)
+	defer close(release)
+	l, _, _ := h.handshake(t)
+	target := &circusv1.SessionFileQuery{Root: t.TempDir()}
+	preview := func(id string) {
+		sendDeviceQuery(t, l, &circusv1.DeviceQuery{RequestId: id, Query: &circusv1.DeviceQuery_PreviewSessionFile{PreviewSessionFile: target}})
+	}
+	for _, id := range []string{"a", "b", "c"} {
+		preview(id)
+		if recv(t, started) {
+			t.Fatal("expected preview")
+		}
+	}
+	h.clk.Advance(5 * time.Second)
+	for range 3 {
+		if result := receive(t, l).GetDeviceQueryResult(); result.GetError().GetCode() != circusv1.DeviceQueryError_CODE_FILES_TIMEOUT {
+			t.Fatal(result)
+		}
+	}
+	preview("fourth")
+	wantDeviceQueryError(t, l, "fourth", circusv1.DeviceQueryError_CODE_BUSY)
+	sendDeviceQuery(t, l, &circusv1.DeviceQuery{RequestId: "listing", Query: &circusv1.DeviceQuery_ListSessionFiles{ListSessionFiles: target}})
+	if !recv(t, started) || h.client.DeviceQuerySlotsInUseForTest() != 4 {
+		t.Fatal("listing did not get the reserved slot")
+	}
+}

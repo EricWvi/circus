@@ -463,17 +463,33 @@ during the ten-minute cleanup of enrollment tokens and Web sessions.
 [SessionFileService](../proto/circus/v1/session_file.proto) lists one
 directory with `ListSessionFiles(session_id, path)`. It returns the
 absolute root, sorted entries and a truncation flag. Each entry has a
-name, kind and symlink flag. Only files have `size_bytes`.
+name, kind and symlink flag. Only files have `size_bytes`. The path is
+relative to the working directory, with the empty path naming that
+directory. Links leaving the tree appear as `OTHER`. Trying to list
+through one returns `FILES_OUTSIDE_ROOT`.
 
 `GET /v1/sessions/{session}/files/preview?path=...` takes exactly one
-path parameter. It uses the Library preview types and headers, including
-`Circus-Truncated: true` for shortened text. `X-Circus-File-Size` gives
-the whole file size in decimal bytes on successful previews (200),
+path parameter. It accepts the same relative paths and also absolute paths
+starting with `/` on the session's device. Both forms follow symbolic links
+to any regular file the daemon's user can read. A missing component, a
+link loop or too many links returns 404 (`FILES_PATH_NOT_FOUND`).
+
+Paths must be clean UTF-8 of at most 4096 bytes, including any leading
+slash. NUL, empty name components, `.` and `..` are invalid
+(`FILES_INVALID_PATH`).
+
+Session previews set `Cache-Control: no-store`. They use the Library preview
+types and headers, including `Circus-Truncated: true` for shortened text.
+`X-Circus-File-Size` gives the whole file size in decimal bytes on
+successful previews (200),
 oversized images (413, `FILE_TOO_LARGE`) and regular files of unsupported
 type (415). A 415 for a directory or special file omits the header, as
-do other errors.
+do other errors. For Linux procfs and sysfs files, the size is the byte
+count observed up to one byte beyond the preview limit. All 415 responses
+omit `Circus-Error-Reason`, including unsupported binary files.
 
-Both requests require the owner's browser session. The RPC reports
+Both requests require the owner's browser session, an unarchived main
+session, a ready working directory and an online device. The RPC reports
 `google.rpc.ErrorInfo` reasons. HTTP errors use plain text and
 `Circus-Error-Reason`, with 400 for invalid arguments, 403 for permission
 denied, 404 for a missing session or path, 409 for failed preconditions
@@ -486,11 +502,27 @@ and 503 for an unavailable device or timeout. Query saturation returns
 `CreateTerminal` takes a main session ID, columns and rows. An optional
 `client_request_id` of up to 64 ASCII letters, digits, underscores or hyphens
 makes retries return the same live terminal in that session. The call
-returns once the device has started the shell. `CloseTerminal` is idempotent.
-If the error detail gives `TERMINAL_BUSY`, ask the user before retrying with
-`force`. The protocol lists the other error reasons. A daemon restart that
-ends terminals produces one `TerminalsEnded` notification with the device
-name and count.
+returns once the device has started the shell.
+
+Before closing several tabs, call `CheckTerminalBusy(session_id, terminal_ids)`
+once for the caller's main session. It closes nothing. The response lists
+`busy_terminal_ids` with a foreground program and `unknown_terminal_ids`
+whose device is offline or disconnected during the check. Both lists
+follow request order without duplicates. Gone IDs and IDs outside the
+session are ignored. An empty list checks nothing. A missing, deleting or
+foreign session returns `NOT_FOUND`. An agent session returns
+`INVALID_ARGUMENT` with `TERMINAL_MAIN_SESSION_ONLY`.
+
+Ask once about both lists before closing any tab. Even without `force`,
+an offline close removes the tab immediately and ends the shell on
+reconnect. On cancellation send no closes. After confirmation, use
+`force` only for terminals the user agreed to close despite the warning.
+`CloseTerminal` is idempotent. It checks again without `force`, so a
+program started since the check can still cause `TERMINAL_BUSY`. Ask
+before retrying with `force`. The protocol lists the other error reasons.
+
+A daemon restart that ends terminals produces one `TerminalsEnded`
+notification with the device name and count.
 
 Open one WebSocket per page at `GET /v1/web/terminal` with the cookie and
 an Origin matching the [deployment settings](operations.md#terminal-limits).

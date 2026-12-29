@@ -20,7 +20,8 @@ import (
 
 const maxSessionRawEntries = 20000
 
-// SessionFiles runs one read-only query against a pinned working directory.
+// SessionFiles confines listings to the working directory. Previews follow
+// the device's normal path resolution, even outside that directory.
 // The link splits a successful preview into chunks after the read completes.
 func SessionFiles(ctx context.Context, q *pb.SessionFileQuery, list bool) *pb.DeviceQueryResult {
 	fail := func(code pb.DeviceQueryError_Code) *pb.DeviceQueryResult {
@@ -28,7 +29,7 @@ func SessionFiles(ctx context.Context, q *pb.SessionFileQuery, list bool) *pb.De
 	}
 	root := q.GetRoot()
 	if !filepath.IsAbs(root) || !utf8.ValidString(root) || strings.ContainsRune(root, 0) ||
-		len(root) > rawFileMaxPath || !wire.ValidSessionFilePath(q.GetPath()) {
+		len(root) > rawFileMaxPath || !wire.ValidSessionFilePath(q.GetPath(), list) {
 		return fail(pb.DeviceQueryError_CODE_FILES_INVALID_PATH)
 	}
 	result, err := readSessionPath(ctx, q, list)
@@ -38,7 +39,7 @@ func SessionFiles(ctx context.Context, q *pb.SessionFileQuery, list bool) *pb.De
 	if ctx.Err() != nil {
 		return fail(pb.DeviceQueryError_CODE_FILES_TIMEOUT)
 	}
-	if errors.Is(err, syscall.ELOOP) {
+	if errors.Is(err, syscall.ELOOP) || !list && (errors.Is(err, syscall.ENOTDIR) || errors.Is(err, syscall.ENAMETOOLONG)) {
 		return fail(pb.DeviceQueryError_CODE_FILES_NOT_FOUND)
 	}
 	if errors.Is(err, errRawType) {
@@ -58,54 +59,42 @@ func SessionFiles(ctx context.Context, q *pb.SessionFileQuery, list bool) *pb.De
 	}
 }
 
-type sessionRoot struct {
-	*os.Root
-	real string
-}
-
 func readSessionPath(ctx context.Context, q *pb.SessionFileQuery, list bool) (*pb.DeviceQueryResult, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	// Require a directory even if the configured root has become a FIFO.
-	root, err := os.OpenRoot(q.Root + "/")
-	if err != nil {
-		return nil, err
-	}
-	defer root.Close()
-	real, err := resolvedRoot(root, q.Root)
-	if err != nil {
-		return nil, err
-	}
-	r := sessionRoot{root, real}
-	name, info, err := r.resolve(ctx, q.Path)
-	if err != nil {
-		return nil, err
-	}
 	if list {
-		if !info.IsDir() {
-			return nil, syscall.ENOTDIR
-		}
-		dir, err := root.OpenFile(name, unix.O_DIRECTORY|unix.O_NONBLOCK, 0)
-		if err != nil {
-			return nil, err
-		}
-		defer dir.Close()
-		listing, err := r.list(ctx, dir.Readdirnames, name, q.Root)
+		listing, err := listSessionFiles(ctx, q)
 		if err != nil {
 			return nil, err
 		}
 		return &pb.DeviceQueryResult{Outcome: &pb.DeviceQueryResult_ListSessionFiles{ListSessionFiles: listing}}, nil
 	}
-	if !info.Mode().IsRegular() {
+	dir, name := unix.AT_FDCWD, q.Path
+	if !filepath.IsAbs(name) {
+		fd, err := unix.Open(q.Root, sessionDirFlags, 0)
+		if err != nil {
+			return nil, err
+		}
+		defer unix.Close(fd)
+		dir = fd
+		if name == "" {
+			name = "."
+		}
+	}
+	var info unix.Stat_t
+	if err := unix.Fstatat(dir, name, &info, 0); err != nil {
+		return nil, err
+	}
+	if info.Mode&unix.S_IFMT != unix.S_IFREG {
 		return nil, errRawType
 	}
-	file, err := openSessionFile(root, name, info)
+	file, err := openSessionFile(dir, name, &info)
 	if err != nil {
 		return nil, err
 	}
 	defer file.Close()
-	data, err := readSessionPreview(ctx, file, info)
+	data, err := readSessionPreview(ctx, file, &info)
 	if err != nil {
 		return nil, err
 	}
@@ -113,13 +102,15 @@ func readSessionPath(ctx context.Context, q *pb.SessionFileQuery, list bool) (*p
 }
 
 type previewFile interface {
+	io.Reader
 	io.ReaderAt
+	Fd() uintptr
 	Stat() (os.FileInfo, error)
 }
 
 // An editor may truncate the file after Stat. Retry a short read once
 // from byte zero on the same pinned inode, including size and type checks.
-func readSessionPreview(ctx context.Context, file previewFile, before os.FileInfo) (*pb.SessionFilePreview, error) {
+func readSessionPreview(ctx context.Context, file previewFile, before *unix.Stat_t) (*pb.SessionFilePreview, error) {
 	for attempt := 0; ; attempt++ {
 		if err := ctx.Err(); err != nil {
 			return nil, err
@@ -128,8 +119,16 @@ func readSessionPreview(ctx context.Context, file previewFile, before os.FileInf
 		if err != nil {
 			return nil, err
 		}
-		if !opened.Mode().IsRegular() || !os.SameFile(before, opened) || opened.Size() < 0 {
+		st := opened.Sys().(*syscall.Stat_t)
+		if !opened.Mode().IsRegular() || before.Dev != st.Dev || before.Ino != st.Ino || opened.Size() < 0 {
 			return nil, errRawChanged
+		}
+		if virtualSessionFile(int(file.Fd())) {
+			data, size, err := preview.ReadUnknownSize(file)
+			if err != nil {
+				return nil, err
+			}
+			return &pb.SessionFilePreview{SizeBytes: size, Data: data}, nil
 		}
 		size := opened.Size()
 		data, err := preview.Read(io.NewSectionReader(file, 0, size), size)
@@ -141,6 +140,54 @@ func readSessionPreview(ctx context.Context, file previewFile, before os.FileInf
 		}
 		return &pb.SessionFilePreview{SizeBytes: size, Data: data}, nil
 	}
+}
+
+type sessionRoot struct {
+	*os.Root
+	supplied string
+	real     string
+}
+
+func listSessionFiles(ctx context.Context, q *pb.SessionFileQuery) (*pb.ListSessionFilesResponse, error) {
+	// Require a directory even if the configured root has become a FIFO.
+	root, err := os.OpenRoot(q.Root + "/")
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	real, err := resolvedRoot(root, q.Root)
+	if err != nil {
+		return nil, err
+	}
+	r := sessionRoot{root, q.Root, real}
+	name, info, err := r.resolve(ctx, q.Path)
+	if err != nil {
+		return nil, err
+	}
+	if !info.IsDir() {
+		return nil, syscall.ENOTDIR
+	}
+	dir, err := root.OpenFile(name, unix.O_DIRECTORY|unix.O_NONBLOCK, 0)
+	if err != nil {
+		return nil, err
+	}
+	defer dir.Close()
+	return r.list(ctx, dir.Readdirnames, name)
+}
+
+// Both spellings denote the pinned root. Strip only a complete prefix,
+// leaving any ".." for the walk after it has followed preceding links.
+func (r sessionRoot) relativeTarget(target string) (string, bool) {
+	for _, root := range []string{r.supplied, r.real} {
+		root = strings.TrimRight(root, "/")
+		if target == root {
+			return ".", true
+		}
+		if rel, ok := strings.CutPrefix(target, root+"/"); ok {
+			return rel, true
+		}
+	}
+	return "", false
 }
 
 // Walk link targets with the pinned root. Reject escapes before probing
@@ -187,17 +234,11 @@ func (r sessionRoot) resolve(ctx context.Context, path string) (string, os.FileI
 			return "", nil, err
 		}
 		if filepath.IsAbs(target) {
-			// Strip only the exact real root, preserving any ".." after a
-			// symlink until we know which directory that link denotes.
-			if target == r.real {
-				target = "."
-			} else {
-				rel, ok := strings.CutPrefix(target, strings.TrimSuffix(r.real, "/")+"/")
-				if !ok {
-					return "", nil, &outsideRootError{next, target, r.real}
-				}
-				target = rel
+			rel, ok := r.relativeTarget(target)
+			if !ok {
+				return "", nil, &outsideRootError{next, target, r.real}
 			}
+			target = rel
 			name = "."
 		}
 		if !filepath.IsLocal(filepath.Join(name, target)) {
@@ -212,8 +253,8 @@ func (r sessionRoot) resolve(ctx context.Context, path string) (string, os.FileI
 	return name, info, err
 }
 
-func (r sessionRoot) list(ctx context.Context, readNames func(int) ([]string, error), name, root string) (*pb.ListSessionFilesResponse, error) {
-	out := &pb.ListSessionFilesResponse{Root: root}
+func (r sessionRoot) list(ctx context.Context, readNames func(int) ([]string, error), name string) (*pb.ListSessionFilesResponse, error) {
+	out := &pb.ListSessionFilesResponse{Root: r.supplied}
 	for raw := 0; raw < maxSessionRawEntries; {
 		if err := ctx.Err(); err != nil {
 			return nil, err

@@ -10,7 +10,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file circus/v1/terminal.proto.
  */
 export const file_circus_v1_terminal: GenFile = /*@__PURE__*/
-  fileDesc("ChhjaXJjdXMvdjEvdGVybWluYWwucHJvdG8SCWNpcmN1cy52MSKcAQoIVGVybWluYWwSEwoLdGVybWluYWxfaWQYASABKAkSEgoKc2Vzc2lvbl9pZBgCIAEoCRINCgV0aXRsZRgDIAEoCRINCgVzaGVsbBgEIAEoCRIaChJjcmVhdGVkX2F0X3VuaXhfbXMYBSABKAMSDAoEY29scxgGIAEoDRIMCgRyb3dzGAcgASgNEhEKCXJlYWNoYWJsZRgIIAEoCCJiChVDcmVhdGVUZXJtaW5hbFJlcXVlc3QSEgoKc2Vzc2lvbl9pZBgBIAEoCRIMCgRjb2xzGAIgASgNEgwKBHJvd3MYAyABKA0SGQoRY2xpZW50X3JlcXVlc3RfaWQYBCABKAkiPwoWQ3JlYXRlVGVybWluYWxSZXNwb25zZRIlCgh0ZXJtaW5hbBgBIAEoCzITLmNpcmN1cy52MS5UZXJtaW5hbCI6ChRDbG9zZVRlcm1pbmFsUmVxdWVzdBITCgt0ZXJtaW5hbF9pZBgBIAEoCRINCgVmb3JjZRgCIAEoCCIXChVDbG9zZVRlcm1pbmFsUmVzcG9uc2UiiwIKFVRlcm1pbmFsQ2xpZW50TWVzc2FnZRIxCglzdWJzY3JpYmUYASABKAsyHC5jaXJjdXMudjEuVGVybWluYWxTdWJzY3JpYmVIABI1Cgt1bnN1YnNjcmliZRgCIAEoCzIeLmNpcmN1cy52MS5UZXJtaW5hbFVuc3Vic2NyaWJlSAASJQoDYWNrGAMgASgLMhYuY2lyY3VzLnYxLlRlcm1pbmFsQWNrSAASKQoFaW5wdXQYBCABKAsyGC5jaXJjdXMudjEuVGVybWluYWxJbnB1dEgAEisKBnJlc2l6ZRgFIAEoCzIZLmNpcmN1cy52MS5UZXJtaW5hbFJlc2l6ZUgAQgkKB21lc3NhZ2UiVgoRVGVybWluYWxTdWJzY3JpYmUSEwoLdGVybWluYWxfaWQYASABKAkSGgoNcmVzdW1lX29mZnNldBgCIAEoBEgAiAEBQhAKDl9yZXN1bWVfb2Zmc2V0IioKE1Rlcm1pbmFsVW5zdWJzY3JpYmUSEwoLdGVybWluYWxfaWQYASABKAkiMgoLVGVybWluYWxBY2sSEwoLdGVybWluYWxfaWQYASABKAkSDgoGb2Zmc2V0GAIgASgEIjIKDVRlcm1pbmFsSW5wdXQSEwoLdGVybWluYWxfaWQYASABKAkSDAoEZGF0YRgCIAEoDCJBCg5UZXJtaW5hbFJlc2l6ZRITCgt0ZXJtaW5hbF9pZBgBIAEoCRIMCgRjb2xzGAIgASgNEgwKBHJvd3MYAyABKA0igQIKFVRlcm1pbmFsU2VydmVyTWVzc2FnZRInCgRsaXN0GAEgASgLMhcuY2lyY3VzLnYxLlRlcm1pbmFsTGlzdEgAEisKBm9wZW5lZBgCIAEoCzIZLmNpcmN1cy52MS5UZXJtaW5hbE9wZW5lZEgAEi0KB3VwZGF0ZWQYAyABKAsyGi5jaXJjdXMudjEuVGVybWluYWxVcGRhdGVkSAASKwoGY2xvc2VkGAQgASgLMhkuY2lyY3VzLnYxLlRlcm1pbmFsQ2xvc2VkSAASKwoGb3V0cHV0GAUgASgLMhkuY2lyY3VzLnYxLlRlcm1pbmFsT3V0cHV0SABCCQoHbWVzc2FnZSI2CgxUZXJtaW5hbExpc3QSJgoJdGVybWluYWxzGAEgAygLMhMuY2lyY3VzLnYxLlRlcm1pbmFsIjcKDlRlcm1pbmFsT3BlbmVkEiUKCHRlcm1pbmFsGAEgASgLMhMuY2lyY3VzLnYxLlRlcm1pbmFsIjgKD1Rlcm1pbmFsVXBkYXRlZBIlCgh0ZXJtaW5hbBgBIAEoCzITLmNpcmN1cy52MS5UZXJtaW5hbCKaAgoOVGVybWluYWxDbG9zZWQSEwoLdGVybWluYWxfaWQYASABKAkSMAoGcmVhc29uGAIgASgOMiAuY2lyY3VzLnYxLlRlcm1pbmFsQ2xvc2VkLlJlYXNvbhIRCglleGl0X2NvZGUYAyABKAUirQEKBlJlYXNvbhIWChJSRUFTT05fVU5TUEVDSUZJRUQQABIRCg1SRUFTT05fQ0xPU0VEEAESEQoNUkVBU09OX0VYSVRFRBACEhsKF1JFQVNPTl9TRVNTSU9OX0FSQ0hJVkVEEAMSGgoWUkVBU09OX1NFU1NJT05fREVMRVRFRBAEEhgKFFJFQVNPTl9EQUVNT05fRVhJVEVEEAUSEgoOUkVBU09OX1VOS05PV04QBiJSCg5UZXJtaW5hbE91dHB1dBITCgt0ZXJtaW5hbF9pZBgBIAEoCRIOCgZvZmZzZXQYAiABKAQSDAoEZGF0YRgDIAEoDBINCgVyZXNldBgEIAEoCDK8AQoPVGVybWluYWxTZXJ2aWNlElUKDkNyZWF0ZVRlcm1pbmFsEiAuY2lyY3VzLnYxLkNyZWF0ZVRlcm1pbmFsUmVxdWVzdBohLmNpcmN1cy52MS5DcmVhdGVUZXJtaW5hbFJlc3BvbnNlElIKDUNsb3NlVGVybWluYWwSHy5jaXJjdXMudjEuQ2xvc2VUZXJtaW5hbFJlcXVlc3QaIC5jaXJjdXMudjEuQ2xvc2VUZXJtaW5hbFJlc3BvbnNlQjVaM2dpdGh1Yi5jb20vRXJpY1d2aS9jaXJjdXMvZ2VuL2dvL2NpcmN1cy92MTtjaXJjdXN2MWIGcHJvdG8z");
+  fileDesc("ChhjaXJjdXMvdjEvdGVybWluYWwucHJvdG8SCWNpcmN1cy52MSKcAQoIVGVybWluYWwSEwoLdGVybWluYWxfaWQYASABKAkSEgoKc2Vzc2lvbl9pZBgCIAEoCRINCgV0aXRsZRgDIAEoCRINCgVzaGVsbBgEIAEoCRIaChJjcmVhdGVkX2F0X3VuaXhfbXMYBSABKAMSDAoEY29scxgGIAEoDRIMCgRyb3dzGAcgASgNEhEKCXJlYWNoYWJsZRgIIAEoCCJiChVDcmVhdGVUZXJtaW5hbFJlcXVlc3QSEgoKc2Vzc2lvbl9pZBgBIAEoCRIMCgRjb2xzGAIgASgNEgwKBHJvd3MYAyABKA0SGQoRY2xpZW50X3JlcXVlc3RfaWQYBCABKAkiPwoWQ3JlYXRlVGVybWluYWxSZXNwb25zZRIlCgh0ZXJtaW5hbBgBIAEoCzITLmNpcmN1cy52MS5UZXJtaW5hbCJEChhDaGVja1Rlcm1pbmFsQnVzeVJlcXVlc3QSEgoKc2Vzc2lvbl9pZBgBIAEoCRIUCgx0ZXJtaW5hbF9pZHMYAiADKAkiVAoZQ2hlY2tUZXJtaW5hbEJ1c3lSZXNwb25zZRIZChFidXN5X3Rlcm1pbmFsX2lkcxgBIAMoCRIcChR1bmtub3duX3Rlcm1pbmFsX2lkcxgCIAMoCSI6ChRDbG9zZVRlcm1pbmFsUmVxdWVzdBITCgt0ZXJtaW5hbF9pZBgBIAEoCRINCgVmb3JjZRgCIAEoCCIXChVDbG9zZVRlcm1pbmFsUmVzcG9uc2UiiwIKFVRlcm1pbmFsQ2xpZW50TWVzc2FnZRIxCglzdWJzY3JpYmUYASABKAsyHC5jaXJjdXMudjEuVGVybWluYWxTdWJzY3JpYmVIABI1Cgt1bnN1YnNjcmliZRgCIAEoCzIeLmNpcmN1cy52MS5UZXJtaW5hbFVuc3Vic2NyaWJlSAASJQoDYWNrGAMgASgLMhYuY2lyY3VzLnYxLlRlcm1pbmFsQWNrSAASKQoFaW5wdXQYBCABKAsyGC5jaXJjdXMudjEuVGVybWluYWxJbnB1dEgAEisKBnJlc2l6ZRgFIAEoCzIZLmNpcmN1cy52MS5UZXJtaW5hbFJlc2l6ZUgAQgkKB21lc3NhZ2UiVgoRVGVybWluYWxTdWJzY3JpYmUSEwoLdGVybWluYWxfaWQYASABKAkSGgoNcmVzdW1lX29mZnNldBgCIAEoBEgAiAEBQhAKDl9yZXN1bWVfb2Zmc2V0IioKE1Rlcm1pbmFsVW5zdWJzY3JpYmUSEwoLdGVybWluYWxfaWQYASABKAkiMgoLVGVybWluYWxBY2sSEwoLdGVybWluYWxfaWQYASABKAkSDgoGb2Zmc2V0GAIgASgEIjIKDVRlcm1pbmFsSW5wdXQSEwoLdGVybWluYWxfaWQYASABKAkSDAoEZGF0YRgCIAEoDCJBCg5UZXJtaW5hbFJlc2l6ZRITCgt0ZXJtaW5hbF9pZBgBIAEoCRIMCgRjb2xzGAIgASgNEgwKBHJvd3MYAyABKA0igQIKFVRlcm1pbmFsU2VydmVyTWVzc2FnZRInCgRsaXN0GAEgASgLMhcuY2lyY3VzLnYxLlRlcm1pbmFsTGlzdEgAEisKBm9wZW5lZBgCIAEoCzIZLmNpcmN1cy52MS5UZXJtaW5hbE9wZW5lZEgAEi0KB3VwZGF0ZWQYAyABKAsyGi5jaXJjdXMudjEuVGVybWluYWxVcGRhdGVkSAASKwoGY2xvc2VkGAQgASgLMhkuY2lyY3VzLnYxLlRlcm1pbmFsQ2xvc2VkSAASKwoGb3V0cHV0GAUgASgLMhkuY2lyY3VzLnYxLlRlcm1pbmFsT3V0cHV0SABCCQoHbWVzc2FnZSI2CgxUZXJtaW5hbExpc3QSJgoJdGVybWluYWxzGAEgAygLMhMuY2lyY3VzLnYxLlRlcm1pbmFsIjcKDlRlcm1pbmFsT3BlbmVkEiUKCHRlcm1pbmFsGAEgASgLMhMuY2lyY3VzLnYxLlRlcm1pbmFsIjgKD1Rlcm1pbmFsVXBkYXRlZBIlCgh0ZXJtaW5hbBgBIAEoCzITLmNpcmN1cy52MS5UZXJtaW5hbCKaAgoOVGVybWluYWxDbG9zZWQSEwoLdGVybWluYWxfaWQYASABKAkSMAoGcmVhc29uGAIgASgOMiAuY2lyY3VzLnYxLlRlcm1pbmFsQ2xvc2VkLlJlYXNvbhIRCglleGl0X2NvZGUYAyABKAUirQEKBlJlYXNvbhIWChJSRUFTT05fVU5TUEVDSUZJRUQQABIRCg1SRUFTT05fQ0xPU0VEEAESEQoNUkVBU09OX0VYSVRFRBACEhsKF1JFQVNPTl9TRVNTSU9OX0FSQ0hJVkVEEAMSGgoWUkVBU09OX1NFU1NJT05fREVMRVRFRBAEEhgKFFJFQVNPTl9EQUVNT05fRVhJVEVEEAUSEgoOUkVBU09OX1VOS05PV04QBiJSCg5UZXJtaW5hbE91dHB1dBITCgt0ZXJtaW5hbF9pZBgBIAEoCRIOCgZvZmZzZXQYAiABKAQSDAoEZGF0YRgDIAEoDBINCgVyZXNldBgEIAEoCDKcAgoPVGVybWluYWxTZXJ2aWNlElUKDkNyZWF0ZVRlcm1pbmFsEiAuY2lyY3VzLnYxLkNyZWF0ZVRlcm1pbmFsUmVxdWVzdBohLmNpcmN1cy52MS5DcmVhdGVUZXJtaW5hbFJlc3BvbnNlEl4KEUNoZWNrVGVybWluYWxCdXN5EiMuY2lyY3VzLnYxLkNoZWNrVGVybWluYWxCdXN5UmVxdWVzdBokLmNpcmN1cy52MS5DaGVja1Rlcm1pbmFsQnVzeVJlc3BvbnNlElIKDUNsb3NlVGVybWluYWwSHy5jaXJjdXMudjEuQ2xvc2VUZXJtaW5hbFJlcXVlc3QaIC5jaXJjdXMudjEuQ2xvc2VUZXJtaW5hbFJlc3BvbnNlQjVaM2dpdGh1Yi5jb20vRXJpY1d2aS9jaXJjdXMvZ2VuL2dvL2NpcmN1cy92MTtjaXJjdXN2MWIGcHJvdG8z");
 
 /**
  * @generated from message circus.v1.Terminal
@@ -131,6 +131,59 @@ export const CreateTerminalResponseSchema: GenMessage<CreateTerminalResponse> = 
   messageDesc(file_circus_v1_terminal, 2);
 
 /**
+ * @generated from message circus.v1.CheckTerminalBusyRequest
+ */
+export type CheckTerminalBusyRequest = Message<"circus.v1.CheckTerminalBusyRequest"> & {
+  /**
+   * @generated from field: string session_id = 1;
+   */
+  sessionId: string;
+
+  /**
+   * Gone IDs and IDs outside this session are ignored. An empty list
+   * checks nothing. Each matching ID appears at most once, in input order.
+   *
+   * @generated from field: repeated string terminal_ids = 2;
+   */
+  terminalIds: string[];
+};
+
+/**
+ * Describes the message circus.v1.CheckTerminalBusyRequest.
+ * Use `create(CheckTerminalBusyRequestSchema)` to create a new message.
+ */
+export const CheckTerminalBusyRequestSchema: GenMessage<CheckTerminalBusyRequest> = /*@__PURE__*/
+  messageDesc(file_circus_v1_terminal, 3);
+
+/**
+ * @generated from message circus.v1.CheckTerminalBusyResponse
+ */
+export type CheckTerminalBusyResponse = Message<"circus.v1.CheckTerminalBusyResponse"> & {
+  /**
+   * A non-forced close would have returned TERMINAL_BUSY at check time.
+   *
+   * @generated from field: repeated string busy_terminal_ids = 1;
+   */
+  busyTerminalIds: string[];
+
+  /**
+   * The device was offline or disconnected before replying. Include these
+   * IDs in the same confirmation as busy terminals. Even a non-forced
+   * offline close removes the tab and ends the shell on reconnect.
+   *
+   * @generated from field: repeated string unknown_terminal_ids = 2;
+   */
+  unknownTerminalIds: string[];
+};
+
+/**
+ * Describes the message circus.v1.CheckTerminalBusyResponse.
+ * Use `create(CheckTerminalBusyResponseSchema)` to create a new message.
+ */
+export const CheckTerminalBusyResponseSchema: GenMessage<CheckTerminalBusyResponse> = /*@__PURE__*/
+  messageDesc(file_circus_v1_terminal, 4);
+
+/**
  * @generated from message circus.v1.CloseTerminalRequest
  */
 export type CloseTerminalRequest = Message<"circus.v1.CloseTerminalRequest"> & {
@@ -150,7 +203,7 @@ export type CloseTerminalRequest = Message<"circus.v1.CloseTerminalRequest"> & {
  * Use `create(CloseTerminalRequestSchema)` to create a new message.
  */
 export const CloseTerminalRequestSchema: GenMessage<CloseTerminalRequest> = /*@__PURE__*/
-  messageDesc(file_circus_v1_terminal, 3);
+  messageDesc(file_circus_v1_terminal, 5);
 
 /**
  * @generated from message circus.v1.CloseTerminalResponse
@@ -163,7 +216,7 @@ export type CloseTerminalResponse = Message<"circus.v1.CloseTerminalResponse"> &
  * Use `create(CloseTerminalResponseSchema)` to create a new message.
  */
 export const CloseTerminalResponseSchema: GenMessage<CloseTerminalResponse> = /*@__PURE__*/
-  messageDesc(file_circus_v1_terminal, 4);
+  messageDesc(file_circus_v1_terminal, 6);
 
 /**
  * The terminal channel is one WebSocket per browser page at
@@ -227,7 +280,7 @@ export type TerminalClientMessage = Message<"circus.v1.TerminalClientMessage"> &
  * Use `create(TerminalClientMessageSchema)` to create a new message.
  */
 export const TerminalClientMessageSchema: GenMessage<TerminalClientMessage> = /*@__PURE__*/
-  messageDesc(file_circus_v1_terminal, 5);
+  messageDesc(file_circus_v1_terminal, 7);
 
 /**
  * Starts this page's subscription to a terminal's output. Each page has
@@ -259,7 +312,7 @@ export type TerminalSubscribe = Message<"circus.v1.TerminalSubscribe"> & {
  * Use `create(TerminalSubscribeSchema)` to create a new message.
  */
 export const TerminalSubscribeSchema: GenMessage<TerminalSubscribe> = /*@__PURE__*/
-  messageDesc(file_circus_v1_terminal, 6);
+  messageDesc(file_circus_v1_terminal, 8);
 
 /**
  * @generated from message circus.v1.TerminalUnsubscribe
@@ -276,7 +329,7 @@ export type TerminalUnsubscribe = Message<"circus.v1.TerminalUnsubscribe"> & {
  * Use `create(TerminalUnsubscribeSchema)` to create a new message.
  */
 export const TerminalUnsubscribeSchema: GenMessage<TerminalUnsubscribe> = /*@__PURE__*/
-  messageDesc(file_circus_v1_terminal, 7);
+  messageDesc(file_circus_v1_terminal, 9);
 
 /**
  * Flow control: the page has consumed output up to (not including) offset.
@@ -306,7 +359,7 @@ export type TerminalAck = Message<"circus.v1.TerminalAck"> & {
  * Use `create(TerminalAckSchema)` to create a new message.
  */
 export const TerminalAckSchema: GenMessage<TerminalAck> = /*@__PURE__*/
-  messageDesc(file_circus_v1_terminal, 8);
+  messageDesc(file_circus_v1_terminal, 10);
 
 /**
  * Bytes for the terminal's input, at most 64 KiB; longer pastes are sent
@@ -332,7 +385,7 @@ export type TerminalInput = Message<"circus.v1.TerminalInput"> & {
  * Use `create(TerminalInputSchema)` to create a new message.
  */
 export const TerminalInputSchema: GenMessage<TerminalInput> = /*@__PURE__*/
-  messageDesc(file_circus_v1_terminal, 9);
+  messageDesc(file_circus_v1_terminal, 11);
 
 /**
  * Sets the terminal's size: 2 to 1000 columns, 1 to 500 rows. The last
@@ -363,7 +416,7 @@ export type TerminalResize = Message<"circus.v1.TerminalResize"> & {
  * Use `create(TerminalResizeSchema)` to create a new message.
  */
 export const TerminalResizeSchema: GenMessage<TerminalResize> = /*@__PURE__*/
-  messageDesc(file_circus_v1_terminal, 10);
+  messageDesc(file_circus_v1_terminal, 12);
 
 /**
  * @generated from message circus.v1.TerminalServerMessage
@@ -410,7 +463,7 @@ export type TerminalServerMessage = Message<"circus.v1.TerminalServerMessage"> &
  * Use `create(TerminalServerMessageSchema)` to create a new message.
  */
 export const TerminalServerMessageSchema: GenMessage<TerminalServerMessage> = /*@__PURE__*/
-  messageDesc(file_circus_v1_terminal, 11);
+  messageDesc(file_circus_v1_terminal, 13);
 
 /**
  * Every terminal of the user, each session's in creation order.
@@ -429,7 +482,7 @@ export type TerminalList = Message<"circus.v1.TerminalList"> & {
  * Use `create(TerminalListSchema)` to create a new message.
  */
 export const TerminalListSchema: GenMessage<TerminalList> = /*@__PURE__*/
-  messageDesc(file_circus_v1_terminal, 12);
+  messageDesc(file_circus_v1_terminal, 14);
 
 /**
  * @generated from message circus.v1.TerminalOpened
@@ -446,7 +499,7 @@ export type TerminalOpened = Message<"circus.v1.TerminalOpened"> & {
  * Use `create(TerminalOpenedSchema)` to create a new message.
  */
 export const TerminalOpenedSchema: GenMessage<TerminalOpened> = /*@__PURE__*/
-  messageDesc(file_circus_v1_terminal, 13);
+  messageDesc(file_circus_v1_terminal, 15);
 
 /**
  * A terminal's title, size or reachability changed; the whole Terminal.
@@ -468,7 +521,7 @@ export type TerminalUpdated = Message<"circus.v1.TerminalUpdated"> & {
  * Use `create(TerminalUpdatedSchema)` to create a new message.
  */
 export const TerminalUpdatedSchema: GenMessage<TerminalUpdated> = /*@__PURE__*/
-  messageDesc(file_circus_v1_terminal, 14);
+  messageDesc(file_circus_v1_terminal, 16);
 
 /**
  * The terminal is gone; its subscriptions end with it. Also the answer to
@@ -499,7 +552,7 @@ export type TerminalClosed = Message<"circus.v1.TerminalClosed"> & {
  * Use `create(TerminalClosedSchema)` to create a new message.
  */
 export const TerminalClosedSchema: GenMessage<TerminalClosed> = /*@__PURE__*/
-  messageDesc(file_circus_v1_terminal, 15);
+  messageDesc(file_circus_v1_terminal, 17);
 
 /**
  * @generated from enum circus.v1.TerminalClosed.Reason
@@ -552,7 +605,7 @@ export enum TerminalClosed_Reason {
  * Describes the enum circus.v1.TerminalClosed.Reason.
  */
 export const TerminalClosed_ReasonSchema: GenEnum<TerminalClosed_Reason> = /*@__PURE__*/
-  enumDesc(file_circus_v1_terminal, 15, 0);
+  enumDesc(file_circus_v1_terminal, 17, 0);
 
 /**
  * Consecutive bytes of a subscribed terminal's output. offset is the
@@ -589,10 +642,10 @@ export type TerminalOutput = Message<"circus.v1.TerminalOutput"> & {
  * Use `create(TerminalOutputSchema)` to create a new message.
  */
 export const TerminalOutputSchema: GenMessage<TerminalOutput> = /*@__PURE__*/
-  messageDesc(file_circus_v1_terminal, 16);
+  messageDesc(file_circus_v1_terminal, 18);
 
 /**
- * TerminalService opens and closes the user's terminals: interactive
+ * TerminalService opens, checks and closes the user's terminals: interactive
  * shells on a main session's device, started in the session's directory by
  * the device daemon. A terminal belongs to its session, not to a browser
  * page: it keeps running while no page shows it and ends when it is closed,
@@ -626,6 +679,21 @@ export const TerminalService: GenService<{
     methodKind: "unary";
     input: typeof CreateTerminalRequestSchema;
     output: typeof CreateTerminalResponseSchema;
+  },
+  /**
+   * Checks foreground programs in the caller's main session without
+   * closing anything. Results are a snapshot. CloseTerminal without force
+   * still checks again and can refuse with TERMINAL_BUSY.
+   * ErrorInfo reasons: UNAUTHENTICATED, NOT_FOUND (missing, deleting or
+   * foreign session), TERMINAL_MAIN_SESSION_ONLY (INVALID_ARGUMENT for
+   * an agent session), INTERNAL (session lookup failed).
+   *
+   * @generated from rpc circus.v1.TerminalService.CheckTerminalBusy
+   */
+  checkTerminalBusy: {
+    methodKind: "unary";
+    input: typeof CheckTerminalBusyRequestSchema;
+    output: typeof CheckTerminalBusyResponseSchema;
   },
   /**
    * Ends a terminal's processes and removes it. Closing one that is gone

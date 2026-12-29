@@ -27,12 +27,15 @@ A main session has one Files tab. Agent sessions have none.
 
 ## What can be read
 
-The root is the session's working directory, the directory a new
+The tree starts at the session's working directory, the directory a new
 [terminal](terminal.md) starts in. Changing directory in a shell doesn't
-change it. Nothing outside the root can be listed or opened.
+change it. The tree lists nothing outside that root.
 
 The device daemon, the circus program that runs on each device, does the
-reading, with the permissions of the operating system user that runs it.
+reading. You can preview any regular file on the device that the operating
+system user running the daemon can read. A preview follows symbolic links
+wherever they lead, just as a shell would.
+
 This is the same for local and remote sessions. The control plane looks up
 the session's device and directory for each request, holds a preview in
 memory only while it answers, and stores no file content.
@@ -44,26 +47,25 @@ Files can be read when:
   still be being prepared on the device);
 - the device is online, and its daemon is recent enough to answer.
 
-Symbolic links follow one rule: a link is followed only while it stays
-inside the root.
+The tree follows a symbolic link only while it stays inside the root.
 
 - A link to a directory or a regular file inside the root shows as that
   directory or file, marked as a link.
-- A link that leaves the root shows as an entry of another kind and can't
-  be opened, even if its target would lead back inside. The daemon decides
-  this from the link itself, without touching the target.
-- An absolute link counts as inside only when it is written with the
-  root's resolved path. If the working directory is itself reached through
-  a symbolic link (as `/tmp` is on macOS), a link written with the
-  unresolved path shows as another kind.
+- A link that leaves the root shows as an entry of another kind, even if
+  its target would lead back inside. When listing the directory, the
+  daemon decides this from the link itself, without touching the target.
+- If the working directory is itself reached through a symbolic link
+  (as `/tmp` is on macOS), an absolute link can use either the session's
+  path to the root or its resolved path.
 - Broken links, links that loop, sockets, devices and FIFOs show as
   another kind too. Only regular files have previews.
 
 ## Limits
 
-- **Paths**: a path is relative to the root, at most 4096 bytes of UTF-8;
-  the empty path is the root. Names are separated by `/`, with no slash at
-  the start or end, none repeated, no NUL, and no `.` or `..` component.
+- **Paths** are relative to the root. The empty path is the root. A
+  preview can also use an absolute path starting with `/`. Either form
+  takes at most 4096 bytes of UTF-8. Names are separated by `/`, with no
+  repeated or trailing slash, no NUL and no `.` or `..` component.
 - **Listings**: the daemon reads at most 20,000 entries of a directory and
   skips names that aren't valid UTF-8. It sorts directories first, then
   the rest, each by name in byte order, and returns the first 5,000. When
@@ -80,7 +82,12 @@ inside the root.
   sent only for an image within its limit. The control plane checks that
   text is valid. If the file gets shorter while it is read (an editor
   saving it, for example), the daemon checks its size again and reads once
-  more from the start.
+  more from the start. For Linux virtual files in `/proc` and `/sys`, the
+  daemon counts the bytes it reads, up to one byte past the preview limit
+  so it can tell when the file is too large.
+- **Concurrent requests** share four slots on the device. Previews can use
+  at most three. If a file system stops responding, a timed-out request
+  keeps its slot until the operation returns.
 - **Time**: the device has five seconds for its file system work. A
   preview travels in chunks of up to 192 KiB, and the device has five
   seconds to write each one to its link. The control plane waits ten

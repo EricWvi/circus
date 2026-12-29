@@ -4,8 +4,9 @@ package circus.v1;
 
 option go_package = "github.com/EricWvi/circus/gen/go/circus/v1;circusv1";
 
-// Read-only access to the caller's main session on its device. File previews
-// use GET /v1/sessions/{session}/files/preview?path=... with the same paths.
+// List the working directory tree of the caller's main session on its device.
+// GET /v1/sessions/{session}/files/preview?path=... also accepts clean absolute
+// paths. Previews follow links to readable regular files anywhere on the device.
 service SessionFileService {
   // Errors carry google.rpc.ErrorInfo:
   // NOT_FOUND: NOT_FOUND (session), FILES_PATH_NOT_FOUND.

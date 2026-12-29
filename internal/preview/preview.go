@@ -186,3 +186,32 @@ func skipPreviewXMLTag(r *bufio.Reader, doctype bool) bool {
 		}
 	}
 }
+
+// ReadUnknownSize reads a virtual file sequentially. One byte beyond the
+// type's limit distinguishes an exact fit from a truncated or oversized
+// file. Report bytes observed, retaining only the usual preview prefix.
+func ReadUnknownSize(body io.Reader) ([]byte, int64, error) {
+	var buf bytes.Buffer
+	if _, err := buf.ReadFrom(io.LimitReader(body, MaxTextBytes+1)); err != nil {
+		return nil, 0, err
+	}
+	if buf.Len() <= MaxTextBytes {
+		return buf.Bytes(), int64(buf.Len()), nil
+	}
+	prefix := buf.Bytes()[:MaxTextBytes]
+	limit, keep := MaxTextBytes, MaxTextBytes
+	if previewImageType(prefix) != "" {
+		limit, keep = MaxImageBytes, 12
+	} else if previewSVGRoot(bufio.NewReader(bytes.NewReader(prefix))) {
+		limit = MaxSVGBytes
+	}
+	if limit > MaxTextBytes {
+		if _, err := buf.ReadFrom(io.LimitReader(body, int64(limit+1-buf.Len()))); err != nil {
+			return nil, 0, err
+		}
+	}
+	if buf.Len() > limit {
+		return prefix[:keep], int64(buf.Len()), nil
+	}
+	return buf.Bytes(), int64(buf.Len()), nil
+}
