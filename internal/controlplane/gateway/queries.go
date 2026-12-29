@@ -1,12 +1,14 @@
 package gateway
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"time"
 
 	circusv1 "github.com/EricWvi/circus/gen/go/circus/v1"
 	"github.com/EricWvi/circus/internal/clock"
+	"github.com/EricWvi/circus/internal/preview"
 	"github.com/EricWvi/circus/internal/wire"
 	"github.com/google/uuid"
 )
@@ -22,19 +24,24 @@ var (
 )
 
 const (
-	maxLinkQueries = 16
-	queryTimeout   = 10 * time.Second
+	maxLinkQueries  = 16
+	queryTimeout    = 10 * time.Second
+	previewLifetime = 5 * time.Minute
 )
 
 type pendingQuery struct {
 	ctx      context.Context
 	deadline time.Time
+	expires  time.Time
 	feature  string
 	done     chan queryReply
+	chunks   [][]byte
+	size     int64
 }
 
 type queryReply struct {
 	result *circusv1.DeviceQueryResult
+	chunks [][]byte
 	err    error
 }
 
@@ -132,9 +139,15 @@ func (h *handler) Query(ctx context.Context, deviceID string, q *circusv1.Device
 		h.mu.Unlock()
 		return nil, ErrQueryBusy
 	}
-	deadline := h.config.Clock.Now().Add(queryTimeout)
-	queryCtx, cancel := clock.WithTimeout(ctx, h.config.Clock, queryTimeout)
-	pending := pendingQuery{ctx: queryCtx, deadline: deadline, feature: feature, done: make(chan queryReply, 1)}
+	now := h.config.Clock.Now()
+	lifetime := queryTimeout
+	var idle <-chan time.Time
+	if feature == wire.FeaturePreviewSessionFile {
+		lifetime = previewLifetime
+		idle = clock.Until(h.config.Clock, now.Add(queryTimeout))
+	}
+	queryCtx, cancel := clock.WithTimeout(ctx, h.config.Clock, lifetime)
+	pending := pendingQuery{ctx: queryCtx, deadline: now.Add(queryTimeout), expires: now.Add(lifetime), feature: feature, done: make(chan queryReply, 1)}
 	p.queries[requestID] = pending
 	h.mu.Unlock()
 	defer cancel()
@@ -165,38 +178,111 @@ func (h *handler) Query(ctx context.Context, deviceID string, q *circusv1.Device
 		}
 	}
 
-	select {
-	case reply := <-pending.done:
-		return reply.result, reply.err
-	case <-p.link.Done():
+	for {
 		select {
+		case <-idle:
+			// Progress advances the deadline under h.mu. Only rearm the timer
+			// when the previous deadline arrives, even for a fast transfer.
+			h.mu.Lock()
+			current, ok := p.queries[requestID]
+			expired := !h.config.Clock.Now().Before(current.deadline)
+			h.mu.Unlock()
+			if !ok {
+				// Completion and removal are atomic under h.mu.
+				return (<-pending.done).unpack()
+			}
+			if expired {
+				return nil, contextError()
+			}
+			idle = clock.Until(h.config.Clock, current.deadline)
 		case reply := <-pending.done:
-			return reply.result, reply.err
-		default:
-			return nil, ErrQueryLinkClosed
+			return reply.unpack()
+		case <-p.link.Done():
+			select {
+			case reply := <-pending.done:
+				return reply.unpack()
+			default:
+				return nil, ErrQueryLinkClosed
+			}
+		case <-queryCtx.Done():
+			return nil, contextError()
 		}
-	case <-queryCtx.Done():
-		return nil, contextError()
 	}
+}
+
+// Join only on the caller's goroutine, outside the registry lock.
+func (r queryReply) unpack() (*circusv1.DeviceQueryResult, error) {
+	if len(r.chunks) > 0 {
+		p := r.result.GetPreviewSessionFile()
+		p.Data = bytes.Join(r.chunks, nil)
+		p.Offset = 0
+	}
+	return r.result, r.err
+}
+
+func queryResultFeature(r *circusv1.DeviceQueryResult) string {
+	switch {
+	case r.GetListDirectory() != nil:
+		return wire.FeatureListDirectory
+	case r.GetGitRemote() != nil:
+		return wire.FeatureGitRemote
+	case r.GetListSessionFiles() != nil:
+		return wire.FeatureListSessionFiles
+	case r.GetPreviewSessionFile() != nil:
+		return wire.FeaturePreviewSessionFile
+	default:
+		return ""
+	}
+}
+
+// The only nonfinal reply is a full preview chunk. This also bounds the
+// number of retained slices, even for a peer sending malformed results.
+func (q *pendingQuery) accept(p *circusv1.SessionFilePreview) bool {
+	offset := len(q.chunks) * wire.SessionFileChunkBytes
+	end := offset + len(p.Data)
+	if int(p.Offset) != offset || len(p.Data) > wire.SessionFileChunkBytes ||
+		end > preview.MaxImageBytes || int64(end) > p.SizeBytes ||
+		(offset != 0 && p.SizeBytes != q.size) ||
+		(len(p.Data) == 0 && p.SizeBytes != 0) ||
+		(p.More && (len(p.Data) != wire.SessionFileChunkBytes || end >= preview.MaxImageBytes || int64(end) >= p.SizeBytes)) {
+		return false
+	}
+	q.size = p.SizeBytes
+	q.chunks = append(q.chunks, p.Data)
+	return true
 }
 
 func (h *handler) resolveQuery(p *peer, result *circusv1.DeviceQueryResult) {
 	id := result.GetRequestId()
 	h.mu.Lock()
 	pending, ok := p.queries[id]
-	if ok {
-		delete(p.queries, id)
-	}
-	if ok && pending.ctx.Err() == nil && h.config.Clock.Now().Before(pending.deadline) && p.link.Err() == nil {
+	now := h.config.Clock.Now()
+	if ok && pending.ctx.Err() == nil && now.Before(pending.deadline) && p.link.Err() == nil {
 		reply := queryReply{result: result}
+		feature := queryResultFeature(result)
 		switch {
 		case result.GetError() != nil:
-		case result.GetListDirectory() == nil && result.GetGitRemote() == nil:
+		case feature == "":
 			reply = queryReply{err: errQueryResult}
-		case pending.feature == wire.FeatureListDirectory && result.GetGitRemote() != nil,
-			pending.feature == wire.FeatureGitRemote && result.GetListDirectory() != nil:
+		case feature != pending.feature:
 			reply = queryReply{err: errQueryResultKind}
+		case feature == wire.FeaturePreviewSessionFile:
+			chunk := result.GetPreviewSessionFile()
+			if !pending.accept(chunk) {
+				reply = queryReply{err: errQueryResult}
+			} else if chunk.More {
+				pending.deadline = now.Add(queryTimeout)
+				if pending.expires.Before(pending.deadline) {
+					pending.deadline = pending.expires
+				}
+				p.queries[id] = pending
+				h.mu.Unlock()
+				return
+			} else if len(pending.chunks) > 1 {
+				reply.chunks = pending.chunks
+			}
 		}
+		delete(p.queries, id)
 		pending.done <- reply
 		h.mu.Unlock()
 		return

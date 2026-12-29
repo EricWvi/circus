@@ -130,6 +130,10 @@ daemon 和 worker 各自与控制面保持一条已认证的二进制 WebSocket�
 
 daemon 为每个[终端](features/terminal.zh.md)创建一个伪终端并启动登录 shell。控制面通过 daemon 链路转发各页面的订阅。daemon 在内存中保留最近的输出，在链路恢复时报告存活的 shell。worker 不参与这个过程。
 
+### 会话文件
+
+[文件](features/files.zh.md)功能由 Web API 按新开终端的规则确定设备和目录，通过[设备查询](wire/daemon-link.zh.md#会话文件)列出一层目录或预览一个普通文件。daemon 在 `internal/daemon/fstools` 中限制根目录范围。两端都用 `internal/preview` 识别内容。控制面在返回响应后不保留副本。
+
 ### 会话与租约
 
 worker 链路上的会话服务在单个存储事务中服务每一次会话操作，在每次写入时原子地检查栅栏（session、epoch、worker、boot、connection），把每个租约绑定到获取它或最后恢复它的连接，延长活动租约并使被放弃的租约过期（租约存活 60 秒，在其连接存活期间每 20 秒延长一次）。新的 worker 进程有新的 boot；它的第一个连接会释放该 worker 所有更早 boot 的租约。代码：`internal/controlplane/sessions`（[doc.go](../internal/controlplane/sessions/doc.go)），面向用户的那一半在 `internal/controlplane/webapi`（[doc.go](../internal/controlplane/webapi/doc.go)）、`internal/store`（[doc.go](../internal/store/doc.go)）和 `worker/src/runner`。协议：[wire/sessions.zh.md, "会话处理契约"](wire/sessions.zh.md#会话处理约定) 和 [wire/leases.zh.md, "栅栏与租约"](wire/leases.zh.md#围栏与租约)。

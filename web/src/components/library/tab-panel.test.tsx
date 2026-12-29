@@ -66,6 +66,8 @@ const panel = () => document.querySelector<HTMLElement>("[data-tab-panel]")
 /** What the selected tab shows. */
 const content = () => panel()?.querySelector<HTMLElement>("[role=tabpanel]:not([hidden])") ?? null
 const heading = () => content()?.querySelector("h2")?.textContent
+/** The selected preview's header row. */
+const header = () => content()?.querySelector<HTMLElement>("[data-preview-header]") ?? null
 const tabs = () => within(panel()!).queryAllByRole("tab")
 const tabTitles = () => tabs().map((tab) => tab.textContent)
 const selectedTab = () => tabs().find((tab) => tab.getAttribute("aria-selected") === "true")?.textContent
@@ -586,10 +588,16 @@ describe("previews", () => {
     expect(code().textContent).not.toContain("8080")
   })
 
-  it("says when text is cut, with a link to download the whole file", async () => {
+  it("says when text is cut in a tip after the name, with a link to download the whole file", async () => {
     const { client } = await renderPanel()
     await openRef("build.log")
-    const note = panel()!.querySelector<HTMLElement>("[data-truncated]")!
+    // In the header's one row, not a row of its own above the text.
+    const tip = header()!.querySelector<HTMLElement>("[data-preview-tip]")!
+    expect(tip.getAttribute("aria-label")).toBe("Only the first 1 MB is shown. Download the whole file.")
+    expect(panel()!.querySelector("[data-panel-body] [data-truncated]")).toBeNull()
+    fireEvent.click(tip)
+    await advance(50)
+    const note = document.querySelector<HTMLElement>("[data-truncated]")!
     expect(note.textContent).toBe("Only the first 1 MB is shown. Download the whole file.")
     const link = within(note).getByRole("link", { name: "Download" })
     expect(link.getAttribute("href")).toBe(client.library.downloadUrl({ itemId: "lib_buildlog" }))
@@ -743,12 +751,85 @@ describe("previews", () => {
     const preview: LibraryService["preview"] = async () => ({ kind: "text", text: long, truncated: false })
     await renderPanel({ wrapClient: (c) => ({ ...c, library: { ...c.library, preview } }) })
     await openRef("notes.md")
-    expect(panel()!.querySelector("[data-markdown-too-long]")!.textContent).toBe(
+    const tip = header()!.querySelector<HTMLElement>("[data-preview-tip]")!
+    expect(tip.getAttribute("aria-label")).toBe("This Markdown is too long to render here, so its source is shown.")
+    fireEvent.click(tip)
+    await advance(50)
+    expect(document.querySelector("[data-markdown-too-long]")!.textContent).toBe(
       "This Markdown is too long to render here, so its source is shown.",
     )
+    expect(header()!.querySelector("[data-preview-view]")).toBeNull()
     expect(panel()!.querySelector("[data-markdown-preview]")).toBeNull()
     expect(within(panel()!).queryByRole("button", { name: "Preview" })).toBeNull()
     expect(panel()!.querySelector("[data-code-preview]")!.textContent).toContain("# Big")
+  })
+
+  it("has one header row in every state, with the Markdown switch beside the actions", async () => {
+    let answer: (() => void) | null = null
+    const preview: LibraryService["preview"] = (req) =>
+      new Promise((resolve, reject) => {
+        answer = () => void realPreview(req).then(resolve, reject)
+      })
+    let realPreview: LibraryService["preview"] = async () => ({ kind: "unsupported" })
+    await renderPanel({
+      wrapClient: (c) => {
+        realPreview = c.library.preview
+        return { ...c, library: { ...c.library, preview } }
+      },
+    })
+    const rowOf = () => {
+      const rows = content()!.querySelectorAll<HTMLElement>("[data-preview-header]")
+      expect(rows).toHaveLength(1)
+      return rows[0]!
+    }
+    await openRef("notes.md")
+    // Loading: the row, its height and its actions, without the switch yet.
+    expect(content()!.querySelector("[aria-busy]")).not.toBeNull()
+    expect(rowOf().className).toContain("h-11")
+    expect(within(rowOf()).getByRole("link", { name: "Show in Library" })).toBeTruthy()
+    expect(rowOf().querySelector("[data-preview-view]")).toBeNull()
+    // A Markdown name: the switch's room is there already, unseen and out of reach, before the actions.
+    const reserved = rowOf().querySelector<HTMLElement>("[data-preview-view-reserved]")!
+    expect(reserved.className).toContain("invisible")
+    expect(reserved.getAttribute("aria-hidden")).toBe("true")
+    expect(reserved.nextElementSibling).toBe(within(rowOf()).getByRole("link", { name: "Show in Library" }).parentElement)
+    answer!()
+    await advance(50)
+    // Loaded: the switch in the same row, before the actions, which stay last.
+    const row = rowOf()
+    expect(row.className).toContain("h-11")
+    expect(row.querySelector("[data-preview-view-reserved]")).toBeNull()
+    const view = within(row).getByRole("group", { name: "View" })
+    const actions = within(row).getByRole("link", { name: "Download notes.md" }).parentElement!
+    expect(view.nextElementSibling).toBe(actions)
+    expect(row.lastElementChild).toBe(actions)
+    expect(panel()!.querySelector("[data-panel-body] [role=group]")).toBeNull()
+    // A folder: the same row; its counts stay a line of the body.
+    await openRef("project-archive")
+    expect(rowOf().className).toContain("h-11")
+    expect(content()!.querySelector("[data-panel-body] [data-folder-meta]")).not.toBeNull()
+    // A file of a folder: name, folder and size on the row's one line, in
+    // the order they come (the size, from the folder's listing, last), so
+    // what comes later pushes nothing.
+    await openRef("auth.ts")
+    answer!()
+    await advance(50)
+    const line = rowOf().querySelector<HTMLElement>("[data-preview-title]")!
+    expect([...line.children].map((child) => child.textContent)).toEqual(["auth.ts", "· project-archive/src/api", expect.stringMatching(/^· .*KB$/)])
+    // Clipped; the folder (with its dot) gives way first, then the size; a short name never.
+    expect(line.className).toContain("overflow-hidden")
+    expect(line.querySelector("[data-panel-folder]")!.parentElement!.className).toContain("shrink-[1000]")
+    expect(line.querySelector("[data-panel-size]")!.parentElement!.className).toContain("shrink-[10]")
+    expect(line.querySelector("h2")!.className).toContain("shrink-0")
+  })
+
+  it("keeps the header row for a failed preview", async () => {
+    const preview: LibraryService["preview"] = () => Promise.reject(new ApiError("internal", "boom"))
+    await renderPanel({ wrapClient: (c) => ({ ...c, library: { ...c.library, preview } }) })
+    await openRef("thumbnail.py")
+    expect(content()!.querySelector("[data-panel-message]")!.textContent).toContain("Couldn't load the preview")
+    expect(header()!.className).toContain("h-11")
+    expect(heading()).toBe("thumbnail.py")
   })
 
   it("says when a file is gone", async () => {
@@ -771,5 +852,8 @@ describe("previews", () => {
     await advance(50)
     expect(panel()!.querySelector("[data-panel-message]")!.textContent).toBe("This file or folder is no longer in the Library.")
     expect(within(panel()!).queryByRole("link", { name: /^Download/ })).toBeNull()
+    // Gone, still the one row.
+    expect(panel()!.querySelectorAll("[data-preview-header]")).toHaveLength(1)
+    expect(panel()!.querySelector("[data-preview-header]")!.className).toContain("h-11")
   })
 })

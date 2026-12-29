@@ -2,6 +2,7 @@ package wire
 
 import (
 	"fmt"
+	"io/fs"
 	"strings"
 
 	circusv1 "github.com/EricWvi/circus/gen/go/circus/v1"
@@ -15,6 +16,18 @@ const FeatureListDirectory = "device_query.list_directory"
 
 // FeatureGitRemote is the daemon Hello capability for git remote queries.
 const FeatureGitRemote = "device_query.git_remote"
+
+const (
+	FeatureListSessionFiles   = "device_query.list_session_files"
+	FeaturePreviewSessionFile = "device_query.preview_session_file"
+	MaxSessionFileEntries     = 5000
+	SessionFileChunkBytes     = 192 << 10
+)
+
+// ValidSessionFilePath accepts the empty root and clean relative paths.
+func ValidSessionFilePath(path string) bool {
+	return path == "" || len(path) <= 4096 && path != "." && fs.ValidPath(path) && !strings.ContainsRune(path, 0)
+}
 
 // FeaturePrepareWorkspace is the daemon Hello capability for the
 // PrepareWorkspaceRequest device call.
@@ -53,6 +66,10 @@ func HelloFeatures(features []string) map[string]struct{} {
 // DeviceQueryFeature returns the capability required by a recognized query.
 func DeviceQueryFeature(q *circusv1.DeviceQuery) string {
 	switch {
+	case q.GetListSessionFiles() != nil:
+		return FeatureListSessionFiles
+	case q.GetPreviewSessionFile() != nil:
+		return FeaturePreviewSessionFile
 	case q.GetListDirectory() != nil:
 		return FeatureListDirectory
 	case q.GetGitRemote() != nil:

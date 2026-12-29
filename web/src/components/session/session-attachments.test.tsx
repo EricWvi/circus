@@ -97,6 +97,8 @@ describe("a session's attachments in its messages", () => {
     expect(panel().textContent).toContain("Revision 1.")
     const download = within(panel()).getByRole("link", { name: "Download report.md" })
     expect(decodeURIComponent(download.getAttribute("href")!)).toContain("(version 1)")
+    // Save to Library, which comes with the attachment, stands left of Download, which is there from the start.
+    expect(within(panel()).getByRole("button", { name: "Save to Library" }).nextElementSibling).toBe(download)
   })
 
   it("show a model's version link with its version on the chip", async () => {

@@ -1,0 +1,95 @@
+# Session files
+
+English | [中文](files.zh.md)
+
+The Files tab lets you browse a session's working directory on its device
+and read its files, from the browser. It lives in the session's tab panel:
+the panel of tabs on the right of a session's page, beside the conversation
+(see [the tab panel](../../web/docs/design/tab-panel.md) and
+[the Files tab's design](../../web/docs/design/files.md)). It is read-only,
+and only you see it: the model and the worker that runs the agent get
+nothing from it.
+
+## Opening it
+
+Show the tab panel, press "+" and choose the "Files" card. The tab shows
+the working directory as a tree. Expanding a directory reads that one
+level, hidden entries included. Pressing a file opens it in a tab of its
+own: text is shown colored, Markdown can be shown rendered, images are
+shown, and any other type says its size and that it has no preview.
+
+Nothing watches the device. What you see is what was there when it was
+read, and a file can change between the listing and opening it. The page
+reads again when you come back to the tab, when a turn ends, and when you
+press Refresh.
+
+A main session has one Files tab. Agent sessions have none.
+
+## What can be read
+
+The root is the session's working directory, the directory a new
+[terminal](terminal.md) starts in. Changing directory in a shell doesn't
+change it. Nothing outside the root can be listed or opened.
+
+The device daemon, the circus program that runs on each device, does the
+reading, with the permissions of the operating system user that runs it.
+This is the same for local and remote sessions. The control plane looks up
+the session's device and directory for each request, holds a preview in
+memory only while it answers, and stores no file content.
+
+Files can be read when:
+
+- you own the session, and it is a main session that isn't archived;
+- the session's directory is ready (a project's default directory may
+  still be being prepared on the device);
+- the device is online, and its daemon is recent enough to answer.
+
+Symbolic links follow one rule: a link is followed only while it stays
+inside the root.
+
+- A link to a directory or a regular file inside the root shows as that
+  directory or file, marked as a link.
+- A link that leaves the root shows as an entry of another kind and can't
+  be opened, even if its target would lead back inside. The daemon decides
+  this from the link itself, without touching the target.
+- An absolute link counts as inside only when it is written with the
+  root's resolved path. If the working directory is itself reached through
+  a symbolic link (as `/tmp` is on macOS), a link written with the
+  unresolved path shows as another kind.
+- Broken links, links that loop, sockets, devices and FIFOs show as
+  another kind too. Only regular files have previews.
+
+## Limits
+
+- **Paths**: a path is relative to the root, at most 4096 bytes of UTF-8;
+  the empty path is the root. Names are separated by `/`, with no slash at
+  the start or end, none repeated, no NUL, and no `.` or `..` component.
+- **Listings**: the daemon reads at most 20,000 entries of a directory and
+  skips names that aren't valid UTF-8. It sorts directories first, then
+  the rest, each by name in byte order, and returns the first 5,000. When
+  it stopped reading at 20,000 or left entries out, the listing says it is
+  cut.
+- **Previews** follow the [Library](library-attachment.md)'s rules. PNG,
+  JPEG, GIF and WebP images are shown up to 20 MiB and SVG up to 5 MiB; a
+  larger image answers HTTP 413. Any other file is shown as text, its
+  first 1 MiB at most, without a character cut in half at the end. Text
+  that isn't valid UTF-8 or holds a NUL answers HTTP 415.
+- **How much is read**: the daemon checks a file's kind and size before
+  reading it. It reads up to 12 bytes to recognize a bitmap format, and up
+  to the first 1 MiB of anything else to look for an SVG root; the rest is
+  sent only for an image within its limit. The control plane checks that
+  text is valid. If the file gets shorter while it is read (an editor
+  saving it, for example), the daemon checks its size again and reads once
+  more from the start.
+- **Time**: the device has five seconds for its file system work. A
+  preview travels in chunks of up to 192 KiB, and the device has five
+  seconds to write each one to its link. The control plane waits ten
+  seconds for a listing or for a preview's first chunk; after that, each
+  valid chunk gives the next one ten seconds, up to five minutes for the
+  whole preview. A request fails if the device disconnects, and isn't
+  repeated when it reconnects.
+
+## Where it is in the documents
+
+The messages are in the [Web API](../web-api.md#session-files) and the
+[daemon link](../wire/daemon-link.md#session-files).

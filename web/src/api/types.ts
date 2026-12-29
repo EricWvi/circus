@@ -1234,6 +1234,7 @@ export interface CircusClient {
   library: LibraryService
   notifications: NotificationService
   terminals: TerminalService
+  sessionFiles: SessionFilesService
 }
 
 /** The user's storage quota and what uses it, in bytes. */
@@ -1364,6 +1365,46 @@ export type LibraryPreview =
   | { kind: "image"; blob: Blob }
   | { kind: "unsupported" }
   | { kind: "too_large" }
+
+/**
+ * An entry of a directory of a session's working directory on its device:
+ * a directory, a regular file (with its size), or anything else (a socket,
+ * a device, a FIFO, a link that is dangling or points outside the working
+ * directory). A link inside the working directory is listed as what it
+ * points to, with `symlink` set.
+ */
+export interface SessionFileEntry {
+  name: string
+  kind: "directory" | "file" | "other"
+  sizeBytes?: number
+  symlink: boolean
+}
+
+/**
+ * A directory of a session's working directory: `root` is the working
+ * directory's absolute path on the device (for display), `entries` its
+ * entries (directories first, then by name in byte order, hidden ones
+ * included), `truncated` when it has more than the server lists.
+ */
+export interface SessionFileListing {
+  root: string
+  entries: SessionFileEntry[]
+  truncated: boolean
+}
+
+/**
+ * A main session's working directory on its device, read only
+ * (SessionFileService of proto/circus/v1/session_file.proto; the preview is
+ * plain HTTP, as the Library's). Paths are relative to the working
+ * directory, `/`-separated, without a leading `/` and without `.` or `..`;
+ * `""` is the working directory itself. Refusals name their reason in
+ * `ApiError.reason` (`SESSION_FILE_REASONS` in `session-files.ts`).
+ */
+export interface SessionFilesService {
+  list(req: { sessionId: string; path: string; signal?: AbortSignal }): Promise<SessionFileListing>
+  /** LibraryPreview plus the file's whole size. */
+  preview(req: { sessionId: string; path: string; signal?: AbortSignal }): Promise<LibraryPreview & { sizeBytes: number }>
+}
 
 /** An upload's body, with its progress and cancellation. */
 export interface UploadBody {

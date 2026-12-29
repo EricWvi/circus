@@ -41,3 +41,26 @@ func TestDeviceQueryResultFragmentation(t *testing.T) {
 		t.Fatal("fragmented directory result was not received intact")
 	}
 }
+
+func TestSessionFileQueryBounds(t *testing.T) {
+	listing := &circusv1.ListSessionFilesResponse{Root: "/work", Truncated: true}
+	for range wire.MaxSessionFileEntries {
+		listing.Entries = append(listing.Entries, &circusv1.SessionFileEntry{Name: strings.Repeat("x", 255), Kind: circusv1.SessionFileEntry_KIND_FILE, SizeBytes: proto.Int64(1 << 62), Symlink: true})
+	}
+	m := &circusv1.DaemonUplink{Payload: &circusv1.DaemonUplink_DeviceQueryResult{DeviceQueryResult: &circusv1.DeviceQueryResult{RequestId: "listing", Outcome: &circusv1.DeviceQueryResult_ListSessionFiles{ListSessionFiles: listing}}}}
+	check := func(want bool) {
+		t.Helper()
+		_, chargeErr := wire.Charge(m, wire.MaxDirectoryResultBytes)
+		data, err := proto.Marshal(m)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, decodeErr := wire.Decode(wire.DaemonUplink, data, wire.DefaultMaxMessageBytes)
+		if (chargeErr == nil) != want || (decodeErr == nil) != want {
+			t.Fatalf("%d entries: charge %v, decode %v", len(listing.Entries), chargeErr, decodeErr)
+		}
+	}
+	check(true)
+	listing.Entries = append(listing.Entries, listing.Entries[0])
+	check(false)
+}

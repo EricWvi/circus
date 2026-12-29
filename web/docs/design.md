@@ -31,11 +31,16 @@ page:
   platform's scrollbars take room, when they show, and how to check them.
 - [The tab panel](design/tab-panel.md): the panel of tabs beside a
   session's conversation, its tab row, its kinds of tab and the new tab,
-  its state kept per session, focus, how to add a kind and how to check it.
+  a preview's one-row header, its state kept per session, focus, how to
+  add a kind and how to check it.
 - [Terminals](design/terminal.md): a main session's terminals as tabs of
   the panel, the keys and how a keyboard user leaves a terminal, its font
   and colors, unreachable terminals, which terminals are watched, kept or
   dormant, and how to check them.
+- [Files](design/files.md): a main session's working directory on its
+  device as a tree in the Files tab, its files read only in tabs of their
+  own, the keys, what is kept, reading again, the files out of reach, and
+  how to check them.
 - [Developer mode](design/developer-mode.md): what only developer mode
   shows, the component it goes through, how the mock marks it, and how to
   check it.

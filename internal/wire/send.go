@@ -37,6 +37,28 @@ func (l *Link) Send(ctx context.Context, m proto.Message) error {
 	return l.send(ctx, m, class, key, written)
 }
 
+// SendPreviewChunk waits for the socket write so one preview cannot fill
+// the shared send queue. Use the ordinary query ordering key and budget.
+func (l *Link) SendPreviewChunk(ctx context.Context, result *circusv1.DeviceQueryResult) error {
+	m := &circusv1.DaemonUplink{Payload: &circusv1.DaemonUplink_DeviceQueryResult{DeviceQueryResult: result}}
+	class, key, err := classify(m)
+	if err != nil {
+		return err
+	}
+	written := make(chan struct{})
+	if err := l.send(ctx, m, class, key, written); err != nil {
+		return err
+	}
+	select {
+	case <-written:
+		return nil
+	case <-l.Done():
+		return l.Err()
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
 // Library frames use a separate per-link queue budget sized for the
 // worker request slots and the daemon transfer batches, plus compact refusals.
 const (

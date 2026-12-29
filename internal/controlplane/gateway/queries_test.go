@@ -354,3 +354,66 @@ func TestDeviceQueryLinkCapAndCancellation(t *testing.T) {
 		}
 	}
 }
+
+func TestSessionFilePreviewChunks(t *testing.T) {
+	h := newQueryHarness(t)
+	ctx := wait.Ctx(t)
+	q := &circusv1.DeviceQuery{Query: &circusv1.DeviceQuery_PreviewSessionFile{PreviewSessionFile: &circusv1.SessionFileQuery{Root: "/work", Path: "file"}}}
+	h.connect(t, "listing", []string{wire.FeatureListSessionFiles})
+	if _, err := h.handler.Query(ctx, "d", q); !errors.Is(err, gateway.ErrQueryUnsupported) {
+		t.Fatalf("preview without feature: %v", err)
+	}
+	l := h.connect(t, "preview", []string{wire.FeaturePreviewSessionFile})
+	list := &circusv1.DeviceQuery{Query: &circusv1.DeviceQuery_ListSessionFiles{ListSessionFiles: &circusv1.SessionFileQuery{Root: "/work"}}}
+	if _, err := h.handler.Query(ctx, "d", list); !errors.Is(err, gateway.ErrQueryUnsupported) {
+		t.Fatalf("list without feature: %v", err)
+	}
+	const n = wire.SessionFileChunkBytes
+	chunk := func(id string, size int64, off uint32, data []byte, more bool) {
+		p := &circusv1.SessionFilePreview{SizeBytes: size, Offset: off, Data: data, More: more}
+		sendQueryResult(t, l, &circusv1.DeviceQueryResult{RequestId: id, Outcome: &circusv1.DeviceQueryResult_PreviewSessionFile{PreviewSessionFile: p}})
+	}
+	startPreview := func() (string, chan finishedQuery) {
+		done := make(chan finishedQuery, 1)
+		go func() { r, err := h.handler.Query(ctx, "d", q); done <- finishedQuery{r, err} }()
+		msg, err := l.Receive(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sent := msg.(*circusv1.DaemonDownlink).GetDeviceQuery()
+		if !proto.Equal(sent.GetPreviewSessionFile(), q.GetPreviewSessionFile()) {
+			t.Fatal(sent)
+		}
+		chunk(sent.RequestId, n+1, 0, make([]byte, n), true)
+		return sent.RequestId, done
+	}
+	for _, tc := range []struct {
+		size   int64
+		offset uint32
+	}{{n + 1, 0}, {n + 2, n}, {n + 1, n + 1}} {
+		id, done := startPreview()
+		chunk(id, tc.size, tc.offset, []byte("x"), false)
+		if got := wait.Recv(t, done); got.result != nil || got.err == nil {
+			t.Fatal("accepted inconsistent chunk")
+		}
+	}
+	id, done := startPreview()
+	chunk(id, n+1, n, []byte("x"), false)
+	got := wait.Recv(t, done)
+	p := got.result.GetPreviewSessionFile()
+	if got.err != nil || len(p.GetData()) != n+1 || p.Data[n] != 'x' || p.Offset != 0 || p.More {
+		t.Fatal("wrong reassembly", got.err)
+	}
+	_, done = startPreview()
+	h.clock.Advance(10 * time.Second)
+	if got := wait.Recv(t, done); !errors.Is(got.err, context.DeadlineExceeded) || got.result != nil {
+		t.Fatal("partial preview survived deadline")
+	}
+	_, done = startPreview()
+	if err := l.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if got := wait.Recv(t, done); !errors.Is(got.err, gateway.ErrQueryLinkClosed) || got.result != nil {
+		t.Fatal("partial preview survived disconnect")
+	}
+}

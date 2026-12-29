@@ -1,34 +1,23 @@
 // What a tab of the session page's panel shows of a Library reference or a
-// session's attachment: a header (name, folder path, size; Download, Show
-// in Library or, for an attachment, its version and Save to Library) and
-// the content. Text is rendered here (highlighted by extension, Markdown
-// rendered as untrusted); images, SVG included, show only through
-// <img> from a blob: URL, never as markup in this page; a folder lists its
-// files, each opening here; anything else shows what is known about it. An
-// attachment whose content was cleared says so and offers nothing.
+// session's attachment: the one-row header of `preview-parts.tsx` (name,
+// size, folder path, an attachment's version; Download, Show in Library or
+// Save to Library) and the content. Text is rendered there (highlighted by
+// extension, Markdown rendered as untrusted); images, SVG included, show
+// only through <img> from a blob: URL, never as markup in this page; a
+// folder lists its files, each opening here; anything else shows what is
+// known about it. An attachment whose content was cleared says so and
+// offers nothing.
 
-import {
-  ArchiveXIcon,
-  ArrowLeftIcon,
-  ChevronRightIcon,
-  DownloadIcon,
-  FolderOpenIcon,
-  LibraryBigIcon,
-  TriangleAlertIcon,
-} from "lucide-react"
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react"
-import { Trans, useTranslation } from "react-i18next"
+import { ArchiveXIcon, ArrowLeftIcon, ChevronRightIcon, DownloadIcon, FolderOpenIcon, LibraryBigIcon, TriangleAlertIcon } from "lucide-react"
+import { useEffect, useState } from "react"
+import { useTranslation } from "react-i18next"
 import { Link } from "react-router"
 
 import { useClient } from "@/api/context"
 import { isApiError } from "@/api/errors"
 import { loadedEntries, useAttachment, useFolderEntries, useLibraryItem } from "@/api/library-hooks"
 import type { ContentSource, LibraryDownload, LibraryPreview } from "@/api/types"
-import { CodeBlockBody, CodeBlockContainer } from "@/components/ai-elements/code-block"
-import { fileLanguage } from "@/components/code/languages"
-import { HIGHLIGHT_MAX_CHARS, useCodeLines } from "@/components/code/use-code-lines"
 import { Button } from "@/components/ui/button"
-import { Skeleton } from "@/components/ui/skeleton"
 import { Spinner } from "@/components/ui/spinner"
 import { formatSize } from "@/lib/library"
 import { baseName, isAttachment, isMarkdownName, libraryPagePath, parentDirectory } from "@/lib/library-refs"
@@ -39,11 +28,21 @@ import { cn } from "@/lib/utils"
 
 import { SaveAttachmentDialog, VersionMenu } from "./attachment-actions"
 import { LibraryIcon } from "./library-chip"
-import { PreviewMarkdown } from "./preview-markdown"
+import {
+  ImagePreview,
+  LoadFailed,
+  Loading,
+  Message,
+  NoPreview,
+  PreviewHeader,
+  PreviewNotes,
+  previewActionClass as actionClass,
+  TextPreview,
+} from "./preview-parts"
+import { textView, usePreviewRead } from "./preview-read"
 
 const FILE = "file"
 const FOLDER = "folder"
-const actionClass = "text-muted-foreground hover:text-foreground"
 
 export function LibraryPreviewPane({ view, onNavigate }: { view: PanelView; onNavigate: (place: PanelPlace) => void }) {
   const { t } = useTranslation()
@@ -89,83 +88,93 @@ export function LibraryPreviewPane({ view, onNavigate }: { view: PanelView; onNa
   const downloadName = folder ? `${name}.zip` : name
   const downloadUrl = client.library.downloadUrl(download)
 
+  // The file's preview, read once what it is is known: named by the file,
+  // so a new one starts afresh (its blob URL goes with the old one).
+  const readable = !gone && !cleared && !item.isError && !!item.data && !folder && (!inFolder || !!entry)
+  const fileKey = `${sessionId}/${ref.itemId}/${version ?? ""}/${ref.path ?? ""}`
+  const preview = usePreviewRead<LibraryPreview>(readable ? fileKey : null, (signal) =>
+    client.library.preview({
+      itemId: ref.itemId,
+      ...(ref.path === undefined ? {} : { path: ref.path }),
+      ...(attachment ? { sessionId, version } : {}),
+      signal,
+    }),
+  )
+  // A Markdown file's source is shown for the file it was asked for.
+  const [sourceOf, setSourceOf] = useState<string | null>(null)
+  const text = preview.data?.kind === "text" ? preview.data : null
+  const textShown = text ? textView(name, text.text) : null
+
   return (
     <div className="flex h-full min-h-0 flex-col" data-library-panel-content>
-      <header className="flex shrink-0 items-start gap-2 border-b px-3 py-2.5">
-        {view.back && (
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            className={cn("-ml-1", actionClass)}
-            aria-label={t("library.panel.back")}
-            title={t("library.panel.back")}
-            onClick={() => onNavigate(view.back!)}
-          >
-            <ArrowLeftIcon />
-          </Button>
-        )}
-        <LibraryIcon name={name} kind={kind} className="mt-1.5 size-4 shrink-0 text-muted-foreground" />
-        <div className="flex min-w-0 flex-1 flex-col gap-0.5 py-1">
-          <h2 className="truncate text-sm leading-tight font-medium" title={name}>
-            {name}
-          </h2>
-          <p className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground" data-panel-meta>
-            {inFolder && (
-              <span className="min-w-0 truncate" title={folderLabel(item.data?.name ?? ref.itemId, directory)} data-panel-folder>
-                {folderLabel(item.data?.name ?? ref.itemId, directory)}
-              </span>
-            )}
-            {size !== undefined && !cleared && (
-              <span className="shrink-0 tabular-nums" data-panel-size>
-                {formatSize(size)}
-              </span>
-            )}
-            {attachment && item.data && (item.data.versions?.length ?? 0) > 1 && (
-              <VersionMenu
-                item={item.data}
-                onChoose={(next) => onNavigate({ ref: { ...ref, version: next }, ...(view.back ? { back: view.back } : {}) })}
-              />
-            )}
-          </p>
-        </div>
-        <div className="flex shrink-0 items-center gap-0.5">
-          {!gone && !cleared && (
-            <Button variant="ghost" size="icon-sm" className={actionClass} asChild>
-              <a
-                href={downloadUrl}
-                download={downloadName}
-                aria-label={t("library.items.downloadNamed", { name: downloadName })}
-                title={t("library.items.download")}
+      <PreviewHeader
+        onBack={view.back ? () => onNavigate(view.back!) : undefined}
+        icon={<LibraryIcon name={name} kind={kind} className="size-4 shrink-0" />}
+        name={name}
+        // The folder once its item is read (never the item's id), and the size after it.
+        size={size !== undefined && !cleared && (!inFolder || item.data) ? formatSize(size) : undefined}
+        folder={inFolder && item.data ? folderLabel(item.data.name, directory) : undefined}
+        extra={
+          attachment && item.data && (item.data.versions?.length ?? 0) > 1 ? (
+            <VersionMenu
+              item={item.data}
+              onChoose={(next) => onNavigate({ ref: { ...ref, version: next }, ...(view.back ? { back: view.back } : {}) })}
+            />
+          ) : undefined
+        }
+        tip={
+          text && textShown ? (
+            <PreviewNotes truncated={text.truncated} tooLong={textShown.tooLong} download={{ url: downloadUrl, name: downloadName }} />
+          ) : undefined
+        }
+        view={
+          textShown?.markdown
+            ? { source: sourceOf === fileKey, onChange: (show) => setSourceOf(show ? fileKey : null) }
+            : isMarkdownName(name) && !gone && !cleared && !folder && preview.data === undefined && preview.error === undefined
+              ? "reserved"
+              : null
+        }
+        actions={
+          <>
+            {/* Save to Library comes with the attachment, so it stands left of Download, which is there from the start. */}
+            {attachment && !gone && !cleared && item.data && (
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                className={actionClass}
+                aria-label={t("attachments.save.action")}
+                title={t("attachments.save.action")}
+                onClick={() => setSaving(true)}
               >
-                <DownloadIcon />
-              </a>
-            </Button>
-          )}
-          {attachment && !gone && !cleared && item.data && (
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              className={actionClass}
-              aria-label={t("attachments.save.action")}
-              title={t("attachments.save.action")}
-              onClick={() => setSaving(true)}
-            >
-              <LibraryBigIcon />
-            </Button>
-          )}
-          {!attachment && !gone && (
-            <Button variant="ghost" size="icon-sm" className={actionClass} asChild>
-              <Link
-                to={libraryPagePath(ref, folder, view.directory)}
-                aria-label={t("library.panel.showInLibrary")}
-                title={t("library.panel.showInLibrary")}
-              >
-                <FolderOpenIcon />
-              </Link>
-            </Button>
-          )}
-        </div>
-      </header>
+                <LibraryBigIcon />
+              </Button>
+            )}
+            {!gone && !cleared && (
+              <Button variant="ghost" size="icon-sm" className={actionClass} asChild>
+                <a
+                  href={downloadUrl}
+                  download={downloadName}
+                  aria-label={t("library.items.downloadNamed", { name: downloadName })}
+                  title={t("library.items.download")}
+                >
+                  <DownloadIcon />
+                </a>
+              </Button>
+            )}
+            {!attachment && !gone && (
+              <Button variant="ghost" size="icon-sm" className={actionClass} asChild>
+                <Link
+                  to={libraryPagePath(ref, folder, view.directory)}
+                  aria-label={t("library.panel.showInLibrary")}
+                  title={t("library.panel.showInLibrary")}
+                >
+                  <FolderOpenIcon />
+                </Link>
+              </Button>
+            )}
+          </>
+        }
+      />
       <div className="min-h-0 flex-1 overflow-auto" data-panel-body>
         {gone ? (
           <Message
@@ -185,36 +194,32 @@ export function LibraryPreviewPane({ view, onNavigate }: { view: PanelView; onNa
           <Loading />
         ) : folder ? (
           <>
-          <p className="px-4 pt-3 text-xs text-muted-foreground" data-folder-meta>
-            {[
-              t("library.items.fileCount", { count: item.data.fileCount }),
-              formatSize(item.data.sizeBytes),
-              t("library.items.uploadedAt", { time: formatDateTime(item.data.createdAtUnixMs) }),
-            ].join(t("library.panel.separator"))}
-          </p>
-          <FolderListing
-            itemId={ref.itemId}
-            source={source}
-            folderName={item.data.name}
-            directory={view.directory ?? ""}
-            onDirectory={(next) => onNavigate({ ...view, directory: next })}
-            onOpenFile={(path) =>
-              onNavigate({ ref: { ...ref, ...(version === undefined ? {} : { version }), path, name: baseName(path) }, back: view })
-            }
-          />
+            <p className="px-4 pt-3 text-xs text-muted-foreground" data-folder-meta>
+              {[
+                t("library.items.fileCount", { count: item.data.fileCount }),
+                formatSize(item.data.sizeBytes),
+                t("library.items.uploadedAt", { time: formatDateTime(item.data.createdAtUnixMs) }),
+              ].join(t("library.panel.separator"))}
+            </p>
+            <FolderListing
+              itemId={ref.itemId}
+              source={source}
+              folderName={item.data.name}
+              directory={view.directory ?? ""}
+              onDirectory={(next) => onNavigate({ ...view, directory: next })}
+              onOpenFile={(path) =>
+                onNavigate({ ref: { ...ref, ...(version === undefined ? {} : { version }), path, name: baseName(path) }, back: view })
+              }
+            />
           </>
         ) : (
-          <FilePreview
-            // A new file starts afresh (its blob URL goes with the old one).
-            key={`${sessionId}/${ref.itemId}/${version ?? ""}/${ref.path ?? ""}`}
-            itemId={ref.itemId}
-            source={source}
-            path={ref.path}
+          <FileBody
             name={name}
+            preview={preview}
+            source={sourceOf === fileKey}
             sizeBytes={size ?? 0}
             createdAtUnixMs={inFolder ? undefined : item.data.createdAtUnixMs}
-            downloadUrl={downloadUrl}
-            downloadName={downloadName}
+            download={{ url: downloadUrl, name: downloadName }}
           />
         )}
       </div>
@@ -234,111 +239,44 @@ export function LibraryPreviewPane({ view, onNavigate }: { view: PanelView; onNa
 /** Where a file of a folder is: the folder's name and the file's directory. */
 const folderLabel = (folder: string, directory: string) => (directory === "" ? folder : `${folder}/${directory}`)
 
-function Message({ icon, text, children }: { icon?: ReactNode; text: string; children?: ReactNode }) {
-  return (
-    <div className="flex flex-col items-center gap-3 px-6 py-12 text-center text-sm text-muted-foreground" data-panel-message>
-      {icon}
-      <p className="text-pretty">{text}</p>
-      {children}
-    </div>
-  )
-}
-
-function Loading() {
-  const { t } = useTranslation()
-  return (
-    <div aria-busy="true" aria-label={t("common.loading")} className="flex flex-col gap-2 p-4">
-      <Skeleton className="h-3.5 w-2/3" />
-      <Skeleton className="h-3.5 w-1/2" />
-      <Skeleton className="h-3.5 w-3/5" />
-    </div>
-  )
-}
-
-function LoadFailed({ onRetry }: { onRetry: () => void }) {
-  const { t } = useTranslation()
-  return (
-    <Message icon={<TriangleAlertIcon className="size-4 text-destructive" />} text={t("library.panel.loadFailed")}>
-      <Button variant="outline" size="sm" onClick={onRetry}>
-        {t("common.tryAgain")}
-      </Button>
-    </Message>
-  )
-}
-
-type PreviewState = { status: "loading" } | { status: "done"; preview: LibraryPreview } | { status: "failed"; error: unknown }
-
-/** Reads a file's preview; aborted when the file changes, a retry starts or the panel closes. */
-function usePreview(itemId: string, path: string | undefined, { sessionId, version }: ContentSource) {
-  const client = useClient()
-  const [attempt, setAttempt] = useState(0)
-  // Each read is named by what it reads; a result of another read shows as loading.
-  const request = useMemo(() => ({ itemId, path, sessionId, version, attempt }), [itemId, path, sessionId, version, attempt])
-  const [result, setResult] = useState<{ request: typeof request; state: PreviewState } | null>(null)
-  useEffect(() => {
-    const abort = new AbortController()
-    const { itemId: id, path: file } = request
-    client.library
-      .preview({
-        itemId: id,
-        ...(file === undefined ? {} : { path: file }),
-        ...(request.sessionId ? { sessionId: request.sessionId, version: request.version } : {}),
-        signal: abort.signal,
-      })
-      .then(
-        (preview) => !abort.signal.aborted && setResult({ request, state: { status: "done", preview } }),
-        (error: unknown) => !abort.signal.aborted && setResult({ request, state: { status: "failed", error } }),
-      )
-    return () => abort.abort()
-  }, [client, request])
-  const state: PreviewState = result?.request === request ? result.state : { status: "loading" }
-  return { state, retry: () => setAttempt((n) => n + 1) }
-}
-
-function FilePreview({
-  itemId,
-  source,
-  path,
+/** A Library file's or an attachment's content, as its preview was read. */
+function FileBody({
   name,
+  preview,
+  source,
   sizeBytes,
   createdAtUnixMs,
-  downloadUrl,
-  downloadName,
+  download,
 }: {
-  itemId: string
-  source: ContentSource
-  path?: string
   name: string
+  preview: ReturnType<typeof usePreviewRead<LibraryPreview>>
+  source: boolean
   sizeBytes: number
   createdAtUnixMs?: number
-  downloadUrl: string
-  downloadName: string
+  download: { url: string; name: string }
 }) {
   const { t } = useTranslation()
-  const { state, retry } = usePreview(itemId, path, source)
-  if (state.status === "loading") return <Loading />
-  if (state.status === "failed") {
-    if (isApiError(state.error, "not_found")) {
+  const { data, error } = preview
+  if (error !== undefined) {
+    if (isApiError(error, "not_found")) {
       return <Message icon={<TriangleAlertIcon className="size-4" />} text={t("library.folder.notFound")} />
     }
     // Cleared since the panel read the attachment.
-    if (isAttachmentCleared(state.error)) {
+    if (isAttachmentCleared(error)) {
       return <Message icon={<ArchiveXIcon className="size-4" />} text={t("attachments.clearedLong")} />
     }
-    return <LoadFailed onRetry={retry} />
+    return <LoadFailed onRetry={preview.refresh} />
   }
-  const { preview } = state
-  switch (preview.kind) {
+  if (!data) return <Loading />
+  switch (data.kind) {
     case "text":
-      return (
-        <TextPreview name={name} text={preview.text} truncated={preview.truncated} downloadUrl={downloadUrl} downloadName={downloadName} />
-      )
+      return <TextPreview name={name} text={data.text} view={textView(name, data.text)} source={source} />
     case "image":
-      return <ImagePreview name={name} blob={preview.blob} />
+      return <ImagePreview name={name} blob={data.blob} />
     default:
       return (
         <NoPreview
-          text={t(preview.kind === "too_large" ? "library.panel.tooLarge" : "library.panel.noPreview")}
+          text={t(data.kind === "too_large" ? "library.panel.tooLarge" : "library.panel.noPreview")}
           rows={[
             [t("library.panel.kind"), t("library.items.file")],
             [t("library.panel.size"), formatSize(sizeBytes)],
@@ -346,185 +284,10 @@ function FilePreview({
               ? []
               : [[t("library.panel.uploaded"), formatDateTime(createdAtUnixMs)] as [string, string]]),
           ]}
-          downloadUrl={downloadUrl}
-          downloadName={downloadName}
+          download={download}
         />
       )
   }
-}
-
-/** A file without a preview: what is known of it, and Download. */
-function NoPreview({
-  text,
-  rows,
-  downloadUrl,
-  downloadName,
-}: {
-  text: string
-  rows: [string, string][]
-  downloadUrl: string
-  downloadName: string
-}) {
-  const { t } = useTranslation()
-  return (
-    <div className="flex flex-col gap-4 p-4" data-no-preview>
-      <p className="text-sm text-muted-foreground">{text}</p>
-      <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-sm">
-        {rows.map(([label, value]) => (
-          <div key={label} className="contents">
-            <dt className="text-muted-foreground">{label}</dt>
-            <dd className="min-w-0 break-words select-text">{value}</dd>
-          </div>
-        ))}
-      </dl>
-      <Button variant="outline" size="sm" className="w-fit" asChild>
-        <a href={downloadUrl} download={downloadName}>
-          <DownloadIcon />
-          {t("library.items.download")}
-        </a>
-      </Button>
-    </div>
-  )
-}
-
-/** Text, highlighted by the file's extension; Markdown rendered, with its source a toggle away. */
-function TextPreview({
-  name,
-  text,
-  truncated,
-  downloadUrl,
-  downloadName,
-}: {
-  name: string
-  text: string
-  truncated: boolean
-  downloadUrl: string
-  downloadName: string
-}) {
-  const { t } = useTranslation()
-  // Past the highlighting limit Markdown isn't rendered (it would hold up
-  // the page): its source shows, saying why.
-  const markdownName = isMarkdownName(name)
-  const tooLong = markdownName && text.length > HIGHLIGHT_MAX_CHARS
-  const markdown = markdownName && !tooLong
-  const [source, setSource] = useState(false)
-  return (
-    <div className="flex flex-col" data-text-preview>
-      {tooLong && (
-        <p className="border-b px-4 py-2 text-xs text-muted-foreground" data-markdown-too-long>
-          {t("library.panel.markdownTooLong")}
-        </p>
-      )}
-      {(truncated || markdown) && (
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-b px-4 py-2 text-xs text-muted-foreground">
-          {truncated && (
-            <p className="min-w-0 flex-1" data-truncated>
-              <Trans
-                i18nKey="library.panel.truncated"
-                components={{
-                  download: (
-                    // oxlint-disable-next-line jsx-a11y/anchor-has-content -- Trans fills it
-                    <a
-                      href={downloadUrl}
-                      download={downloadName}
-                      className="text-foreground underline underline-offset-4 hover:text-primary"
-                    />
-                  ),
-                }}
-              />
-            </p>
-          )}
-          {markdown && (
-            <div className="ml-auto flex shrink-0 rounded-md border p-0.5" role="group" aria-label={t("library.panel.view")}>
-              {[false, true].map((showSource) => (
-                <button
-                  key={String(showSource)}
-                  type="button"
-                  aria-pressed={source === showSource}
-                  className={cn(
-                    "rounded-sm px-2 py-0.5 outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
-                    source === showSource ? "bg-muted text-foreground" : "hover:text-foreground",
-                  )}
-                  onClick={() => setSource(showSource)}
-                >
-                  {t(showSource ? "library.panel.source" : "library.panel.rendered")}
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
-      )}
-      {markdown && !source ? (
-        <div className="px-5 py-4 select-text" data-markdown-preview>
-          <PreviewMarkdown>{text}</PreviewMarkdown>
-        </div>
-      ) : (
-        <CodePreview text={text} name={name} />
-      )}
-    </div>
-  )
-}
-
-/**
- * A file's text, colored by its name's language once that has loaded. Not
- * through the shared cache: a preview is seldom shown again as it is, and
- * would stay in memory. Past `HIGHLIGHT_MAX_CHARS`, plain only.
- */
-function CodePreview({ text, name }: { text: string; name: string }) {
-  const language = fileLanguage(name)
-  const lines = useCodeLines(text, language, { cache: false })
-  return (
-    <CodeBlockContainer language={language} className="rounded-none border-0 select-text" data-code-preview>
-      <CodeBlockBody lines={lines} showLineNumbers wrap className="min-h-full bg-transparent" />
-    </CodeBlockContainer>
-  )
-}
-
-/**
- * An image from its Blob, only ever through <img> and a blob: URL (an SVG
- * in <img> is a picture: no scripts, no events, no loads); the URL is
- * revoked when the image goes. Fits the panel, or shows at its own size.
- */
-function ImagePreview({ name, blob }: { name: string; blob: Blob }) {
-  const { t } = useTranslation()
-  const [actual, setActual] = useState(false)
-  // The blob: URL lives as long as the <img> that shows it.
-  const showBlob = useCallback(
-    (img: HTMLImageElement | null) => {
-      if (!img) return
-      const url = URL.createObjectURL(blob)
-      img.src = url
-      return () => URL.revokeObjectURL(url)
-    },
-    [blob],
-  )
-  return (
-    <div className="flex h-full min-h-0 flex-col" data-image-preview>
-      <div className="flex shrink-0 items-center justify-end gap-2 border-b px-4 py-2 text-xs text-muted-foreground">
-        <button
-          type="button"
-          aria-pressed={actual}
-          className="rounded-sm px-2 py-0.5 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 aria-pressed:bg-muted aria-pressed:text-foreground"
-          onClick={() => setActual((a) => !a)}
-        >
-          {t(actual ? "library.panel.fit" : "library.panel.actualSize")}
-        </button>
-      </div>
-      <div
-        className={cn(
-          "min-h-0 flex-1 overflow-auto bg-[repeating-conic-gradient(var(--color-muted)_0_25%,transparent_0_50%)] bg-[length:16px_16px] p-4",
-          !actual && "flex items-center justify-center",
-        )}
-      >
-        <img
-            ref={showBlob}
-            alt={name}
-            draggable={false}
-            className={cn(actual ? "max-w-none" : "max-h-full max-w-full object-contain")}
-          />
-      </div>
-    </div>
-  )
 }
 
 /** A folder's directory: its subdirectories and files, each file opening in the panel. */

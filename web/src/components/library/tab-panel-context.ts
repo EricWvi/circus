@@ -31,3 +31,6 @@ export const TabPanelContext = createContext<TabPanelControl | null>(null)
 
 /** The page's panel; null where there is none (references then don't open). */
 export const useTabPanel = () => useContext(TabPanelContext)
+
+/** The line under the new tab's cards that says why one is disabled (the cards point to it). */
+export const BLOCKED_LINE_ID = "new-tab-blocked-line"

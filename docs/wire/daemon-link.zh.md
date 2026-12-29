@@ -55,19 +55,32 @@ daemon 会把运行中的进程及其流保留两分钟。在安装挂起期间�
 
 ## daemon 链路上的设备查询
 
-`DaemonDownlink.device_query` 在会话之外向 daemon 询问只读信息。控制面
+`DaemonDownlink.device_query` 独立于设备调用向 daemon 询问只读信息。控制面
 为每个查询分配一个新的 `request_id`，并在当前连接上至多跟踪 16 个。
-它丢弃不匹配的结果，在取消时或 10 秒后移除请求，并在链路一关闭或被
+它丢弃不匹配的结果，在取消时或连续 10 秒未收到有效结果或预览块时移除请求，并在链路一关闭或被
 取代时就使挂起的请求失败。查询没有持久状态、boot ID、重发或去重。
 
 `DaemonUplink.device_query_result` 回显 ID，并携带查询错误或所请求查询
 类型的结果。超出 1–128 字节 `[A-Za-z0-9_-]` 的 ID 会得到带空 ID 的
 `CODE_INVALID`。缺失或未知的查询类型会得到 `CODE_UNSUPPORTED`。daemon
-在两种类型上合计最多并发运行四个设备查询，并对额外的查询以
+在所有类型上合计最多并发运行四个设备查询，并对额外的查询以
 `CODE_BUSY` 应答。关闭期间，在链路仍可发送时它使用
 `CODE_SHUTTING_DOWN`。空或不匹配的结果会使挂起的请求失败。Web API 把
-`MachineService.ListDirectory` 和 `MachineService.GetGitRemote` 限制为每
-用户合计八个在途请求。
+目录选择器、Git 远端查询、会话文件列表和会话文件预览限制为每用户合计八个在途请求。
+
+### 会话文件
+
+`list_session_files` 和 `preview_session_file` 分别要求 Hello 声明
+`device_query.list_session_files` 和 `device_query.preview_session_file`。
+二者都携带 `SessionFileQuery`，其中会话根目录为绝对路径，查询路径为相对路径，各最多 4096 个 UTF-8 字节且不含 NUL。只有空路径可以直接表示根目录。daemon 固定解析后的根目录句柄，用它逐个读取符号链接。在访问目标前就拒绝越界链接，包括路径中间的链接。列表把这类链接标为 `OTHER`，直接访问返回 `CODE_FILES_OUTSIDE_ROOT`。循环链接或超过 40 个链接的链条在列表中也标为 `OTHER`，直接访问返回 `CODE_FILES_NOT_FOUND`。
+
+目录查询只返回一条结果，包含 `ListSessionFilesResponse`。daemon 每批读取 256 个名称，最多读取 20,000 个，按[文件列表顺序](../features/files.zh.md#限制)返回最多 5,000 项。查询结果信封仍受 4 MiB 限制。
+
+预览返回一个或多个 `SessionFilePreview`，请求 ID 和文件总大小始终相同。每块携带从零开始的字节偏移量和最多 192 KiB 数据。`more` 为真时该块必须满，只有空文件能发送零长度块。daemon 等每块写入套接字后再用同一排序键发送下一块。网关拒绝不连续或重叠的块、变化的文件大小以及超过 20 MiB 的累计数据。网关在内存中组合数据，供 Web API 识别类型。出错、超时或断线时丢弃未完成的预览。每收到一个有效的非末尾块，网关重新等待 10 秒。从查询开始算起满 5 分钟，即使仍有数据到达，预览也会超时。
+
+两种操作的文件系统访问限时 5 秒。阻塞的系统调用在返回前保留槽位。预览的每一块写入套接字各有 5 秒限时。失败通过 `DeviceQueryError` 中的 `CODE_FILES_` 系列错误码或通用查询错误返回。
+
+### 目录选择器和 Git 远端
 
 目录列表使用 daemon 用户的主目录解析空路径、`~` 和 `~/...`。其他路径
 必须是绝对的。路径必须是有效 UTF-8，至多 4096 字节且不含 NUL。结果

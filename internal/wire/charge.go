@@ -19,6 +19,7 @@ var repeatedLimits = [...]struct {
 	{"circus.v1.TerminalReport.live", 4094}, {"circus.v1.TerminalReport.exited", 8190},
 	{"circus.v1.JobSnapshot.jobs", MaxSnapshotJobs},
 	{"circus.v1.ListDirectoryResult.entries", MaxDirectoryEntries},
+	{"circus.v1.ListSessionFilesResponse.entries", MaxSessionFileEntries},
 	{"circus.v1.ScanNativeMemoryResult.Scan.files", memoryfmt.MaxFiles},
 	{"circus.v1.ScanNativeMemoryResult.Scan.skipped", memoryfmt.MaxFiles},
 	{"circus.v1.ToolOutput.content", 128},

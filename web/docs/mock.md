@@ -24,3 +24,4 @@ specific behavior.
 - [Agents, Codex main sessions, Main sessions](mock/agent-sessions.md)
 - [Issues, Remote mode, Ledgers, Memory, Library, Session attachments](mock/project-features.md)
 - [Terminals: the fake shell, presets and switches](mock/terminals.md)
+- [Files: a session's working directory and taking it offline](mock/files.md)

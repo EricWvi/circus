@@ -1898,6 +1898,8 @@ export const en = {
       size: "Size",
       uploaded: "Uploaded",
       truncated: "Only the first 1 MB is shown. <download>Download</download> the whole file.",
+      // The same, for a file that can't be downloaded (one on a session's device).
+      truncatedPlain: "Only the first 1 MB is shown.",
       markdownTooLong: "This Markdown is too long to render here, so its source is shown.",
       view: "View",
       rendered: "Preview",
@@ -2100,6 +2102,59 @@ export const en = {
     // A new tab's group of what can be opened in it.
     open: "Open",
     terminal: "Terminal",
+    files: "Files",
+    // Under the new tab's cards, when the Terminal and the Files cards are both disabled for one reason.
+    blocked: {
+      archived: "This session is archived, so it can't open a terminal or its files.",
+      folder: "The session's folder isn't ready yet.",
+      offline: "The session's device is offline.",
+    },
+  },
+  // The Files tab: the session's working directory on its device, and its files, read only.
+  files: {
+    // The tree, for screen readers: the working directory's name.
+    tree: "Files in {{name}}",
+    refresh: "Refresh",
+    empty: "Empty",
+    // A cut listing: the server lists at most 5,000 entries, and stops looking after 20,000.
+    truncated_one: "{{count}} entry is listed; this folder has more.",
+    truncated_other: "{{count}} entries are listed; this folder has more.",
+    // After a link's name, for screen readers.
+    symlink: "link",
+    // An entry that isn't a file or a folder: a socket, a device, a link that points outside or nowhere.
+    other: "Can't be opened: not a file or a folder, or a link out of the session's folder.",
+    // Nothing was read yet, and it can't be now (the line in the top row says why).
+    unreadable: "The files can't be read now.",
+    // Why a folder or a file couldn't be read, by the server's reason.
+    reasons: {
+      pathNotFound: "It's no longer there.",
+      notDirectory: "It's no longer a folder.",
+      outsideRoot: "It leads out of the session's folder.",
+      permissionDenied: "The device's user isn't allowed to read it.",
+      timeout: "The device didn't answer in time.",
+      mainSessionOnly: "Only a main session's files can be shown.",
+      // A malformed path, or one over 4,096 bytes (a very deep tree).
+      invalidPath: "Its path is too long, or not one the server accepts.",
+      notRegular: "It isn't a regular file.",
+      // The user's device reads are all taken (retried a few times first).
+      busy: "Too many files are being read at once. Try again in a moment.",
+      sessionGone: "This session is gone.",
+    },
+    // The line in a Files or file tab's top row: why what it shows can't be read again now.
+    state: {
+      archived: "This session is archived. What's shown can't be read again.",
+      folder: "The session's folder isn't ready. What's shown is read again once it is.",
+      offline: "The device is offline. What's shown is read again when it reconnects.",
+      unreachable: "Can't reach the server. What's shown is read again when it's back.",
+      // A re-read failed for a passing reason; what was read before stays shown, and is read again shortly.
+      timeout: "The device didn't answer in time. What's shown is as it was last read.",
+      busy: "Too many files are being read at once. What's shown is as it was last read.",
+    },
+    file: {
+      notFound: "This file is no longer in the session's folder.",
+      loadFailed: "Couldn't read the file.",
+      unreadable: "The file can't be read now.",
+    },
   },
   // Terminals in a session page's tabs: shells on the session's device.
   terminal: {

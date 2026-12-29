@@ -477,6 +477,23 @@ func (s *Service) abandon(id string, tok uint64, unwatched bool) {
 	}
 }
 
+// ReadyDirectory is the working directory for terminals and file browsing.
+// A workspace must have been prepared before either operation can use it.
+func ReadyDirectory(ctx context.Context, tx store.Ops, sess store.Session) (string, bool) {
+	var cwd string
+	var err error
+	if sess.Workspace {
+		var w store.Workspace
+		w, err = tx.GetWorkspace(ctx, sess.ProjectID, sess.DeviceID)
+		if w.State == store.WorkspaceReady {
+			cwd = w.Path
+		}
+	} else {
+		cwd, err = StartDirectory(ctx, tx, sess)
+	}
+	return cwd, err == nil && cwd != ""
+}
+
 // StartDirectory resolves the session's start path independently of shell changes.
 func StartDirectory(ctx context.Context, tx store.Ops, sess store.Session) (string, error) {
 	if sess.ParentSessionID != "" {

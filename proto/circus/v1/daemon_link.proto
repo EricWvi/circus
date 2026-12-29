@@ -5,6 +5,7 @@ package circus.v1;
 import "circus/v1/device.proto";
 import "circus/v1/library.proto";
 import "circus/v1/link.proto";
+import "circus/v1/session_file.proto";
 import "circus/v1/terminal.proto";
 
 option go_package = "github.com/EricWvi/circus/gen/go/circus/v1;circusv1";
@@ -539,12 +540,12 @@ message StopSessionJobs {
 }
 
 // DeviceQuery is a read-only request the control plane makes on its own,
-// outside any session (for example, browsing directories while editing a
+// outside the call path (for example, browsing directories while editing a
 // project). It is not persisted, deduplicated, fenced to a boot or resent:
 // if the link closes before the result arrives, the control plane fails the
 // request. It has no ordering relative to calls, ListJobs or
 // StopSessionJobs and is never a barrier. The daemon answers every
-// DeviceQuery it receives with exactly one DeviceQueryResult carrying the same
+// DeviceQuery it receives with one DeviceQueryResult (a sequence for a file preview) carrying the same
 // request_id, including queries it cannot parse or does not support. The
 // control plane sends a query type only to a daemon whose Hello.features
 // lists it.
@@ -555,6 +556,8 @@ message DeviceQuery {
   oneof query {
     ListDirectoryQuery list_directory = 10;
     GitRemoteQuery git_remote = 11;
+    SessionFileQuery list_session_files = 12;
+    SessionFileQuery preview_session_file = 13;
   }
 }
 
@@ -566,10 +569,36 @@ message DeviceQueryResult {
     DeviceQueryError error = 2;
     ListDirectoryResult list_directory = 10;
     GitRemoteResult git_remote = 11;
+    ListSessionFilesResponse list_session_files = 12;
+    SessionFilePreview preview_session_file = 13;
   }
 }
 
-// DeviceQueryError reports that the daemon did not run a query.
+// List and preview use device_query.list_session_files and
+// device_query.preview_session_file respectively. Confine both operations
+// to the resolved root: walk the path through a handle on the root, read
+// each symbolic link there, and refuse a target outside the root before
+// touching it.
+message SessionFileQuery {
+  // The absolute working directory supplied by the control plane.
+  string root = 1;
+  // As in ListSessionFilesRequest.
+  string path = 2;
+}
+
+// Consecutive chunks in order from offset zero. Each nonfinal chunk has
+// 192 KiB. The last has 1..192 KiB (zero for an empty file). The daemon
+// sends the Library preview prefix, extending it only for supported images
+// within their limits. The control plane determines the HTTP content type.
+message SessionFilePreview {
+  // Whole regular file size, identical across chunks.
+  int64 size_bytes = 1;
+  uint32 offset = 2;
+  bytes data = 3;
+  bool more = 4;
+}
+
+// DeviceQueryError reports a failed query.
 message DeviceQueryError {
   enum Code {
     CODE_UNSPECIFIED = 0;
@@ -581,6 +610,14 @@ message DeviceQueryError {
     CODE_BUSY = 3;
     // The daemon is shutting down.
     CODE_SHUTTING_DOWN = 4;
+    CODE_FILES_INVALID_PATH = 5;
+    CODE_FILES_NOT_FOUND = 6;
+    CODE_FILES_NOT_DIRECTORY = 7;
+    CODE_FILES_OUTSIDE_ROOT = 8;
+    CODE_FILES_PERMISSION_DENIED = 9;
+    CODE_FILES_TIMEOUT = 10;
+    CODE_FILES_NOT_REGULAR = 11;
+    CODE_FILES_IO = 12;
   }
   Code code = 1;
   string message = 2;

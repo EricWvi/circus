@@ -4,20 +4,27 @@ import { afterEach, describe, expect, it } from "vitest"
 import {
   adoptRow,
   chooseAttachments,
+  chooseFiles,
   chooseTerminal,
   closeTab,
   EMPTY_PANEL,
   forgetSupplied,
   loadPanel,
+  MAX_EXPANDED,
+  MAX_FILE_PATH_BYTES,
   MAX_STORED_PANELS,
+  MAX_TREE_PATH,
   navigate,
   openAttachments,
+  openFiles,
   openNewTab,
   openPreview,
+  openSessionFile,
   replaceTab,
   rowOf,
   savePanel,
   selectedOf,
+  setTree,
   show,
   TAB_PANEL_STORAGE_KEY,
   type TabPanelState,
@@ -28,7 +35,7 @@ const AUTH = { itemId: "lib_archive", path: "src/api/auth.ts", name: "auth.ts" }
 const REPORT = { itemId: "att_report", name: "report.md", sessionId: "s1" }
 
 const titles = (state: TabPanelState) =>
-  rowOf(state, []).map((tab) => (tab.kind === "preview" ? tab.origin.name : tab.kind))
+  rowOf(state, []).map((tab) => (tab.kind === "preview" ? tab.origin.name : tab.kind === "file" ? tab.path : tab.kind))
 
 afterEach(() => localStorage.removeItem(TAB_PANEL_STORAGE_KEY))
 
@@ -180,6 +187,95 @@ describe("a new tab that opens a terminal", () => {
     expect(loadPanel("s1")).toEqual(waiting)
     savePanel("s1", { ...waiting, tabs: [{ id: waiting.order[0]!, kind: "new", terminalRequest: "bad id!" }] })
     expect(loadPanel("s1").tabs).toEqual([{ id: waiting.order[0], kind: "new" }])
+  })
+})
+
+describe("the session's files", () => {
+  it("have one Files tab, which a new tab's card turns into or selects when it is there", () => {
+    let state = openNewTab(EMPTY_PANEL)
+    const first = state.selected!
+    state = chooseFiles(state, first)
+    expect(state.tabs).toEqual([{ id: first, kind: "files", tree: { expanded: [], scrollTop: 0 } }])
+    state = openPreview(state, NOTES)
+    state = openNewTab(state)
+    state = chooseFiles(state, state.selected!)
+    expect(titles(state)).toEqual(["files", "notes.md"])
+    expect(state.selected).toBe(first)
+    expect(openFiles(state).selected).toBe(first)
+    expect(titles(openFiles(EMPTY_PANEL))).toEqual(["files"])
+  })
+
+  it("open a file in a tab at the end, and the same file again selects its tab", () => {
+    let state = openSessionFile(openFiles(EMPTY_PANEL), "src/main.ts", 120)
+    state = openSessionFile(state, "README.md")
+    expect(titles(state)).toEqual(["files", "src/main.ts", "README.md"])
+    const main = state.order[1]!
+    expect(state.tabs[1]).toEqual({ id: main, kind: "file", path: "src/main.ts", sizeBytes: 120 })
+    state = openSessionFile(state, "src/main.ts", 999)
+    expect(titles(state)).toEqual(["files", "src/main.ts", "README.md"])
+    expect(state.selected).toBe(main)
+  })
+
+  it("open a file only by a path the tab keeps, so one that opens is there after a reload", () => {
+    // As long as the server takes: 4096 bytes (two-byte characters here).
+    const deep = `${"é".repeat(1000)}/${"ü".repeat(1000)}/${"x".repeat(40)}.md`
+    expect(new TextEncoder().encode(deep).length).toBeLessThanOrEqual(MAX_FILE_PATH_BYTES)
+    const opened = openSessionFile(openFiles(EMPTY_PANEL), deep, 7)
+    expect(titles(opened)).toEqual(["files", deep])
+    savePanel("s1", opened)
+    expect(loadPanel("s1")).toEqual(opened)
+    // Longer, or not a path at all: nothing opens.
+    const tooLong = `${"é".repeat(2048)}.md`
+    expect(new TextEncoder().encode(tooLong).length).toBeGreaterThan(MAX_FILE_PATH_BYTES)
+    const base = openFiles(EMPTY_PANEL)
+    expect(openSessionFile(base, tooLong)).toBe(base)
+    expect(openSessionFile(base, "../etc/passwd")).toBe(base)
+    expect(openSessionFile(base, "")).toBe(base)
+  })
+
+  it("keep what the tree shows, within bounds", () => {
+    let state = openFiles(EMPTY_PANEL)
+    const id = state.selected!
+    const many = Array.from({ length: MAX_EXPANDED + 20 }, (_, i) => `dir${i}`)
+    state = setTree(state, id, { expanded: ["", "src", "src", "../up", "/abs", "a//b", "x".repeat(MAX_TREE_PATH + 1), ...many], active: "src/main.ts", scrollTop: 240.6 })
+    const tree = state.tabs.find((tab) => tab.kind === "files")!.tree
+    // The last ones expanded stay; the top, repeats and paths that don't read go.
+    expect(tree.expanded).toHaveLength(MAX_EXPANDED)
+    expect(tree.expanded.at(-1)).toBe(`dir${MAX_EXPANDED + 19}`)
+    expect(tree.expanded).not.toContain("src")
+    expect(tree.active).toBe("src/main.ts")
+    expect(tree.scrollTop).toBe(241)
+    expect(setTree(state, id, { expanded: [], active: "../x", scrollTop: -5 }).tabs[0]).toEqual({ id, kind: "files", tree: { expanded: [], scrollTop: 0 } })
+  })
+
+  it("read back across a reload, and leave out what doesn't read", () => {
+    let state = openFiles(EMPTY_PANEL)
+    state = setTree(state, state.selected!, { expanded: ["src", "src/lib"], active: "src/lib/a.ts", scrollTop: 80 })
+    state = openSessionFile(state, "src/lib/a.ts", 12)
+    savePanel("s1", state)
+    expect(loadPanel("s1")).toEqual(state)
+    localStorage.setItem(
+      TAB_PANEL_STORAGE_KEY,
+      JSON.stringify({
+        s1: {
+          shown: true,
+          tabs: [
+            { id: "f", kind: "files", tree: { expanded: ["ok", 3, "../no"], active: 7, scrollTop: "far" } },
+            { id: "g", kind: "file", path: "../etc/passwd" },
+            { id: "h", kind: "file", path: "" },
+            { id: "i", kind: "file", path: "a.md", sizeBytes: -1 },
+            { id: "j", kind: "files" },
+          ],
+          order: ["f", "g", "h", "i", "j"],
+          selected: "i",
+        },
+      }),
+    )
+    expect(loadPanel("s1").tabs).toEqual([
+      { id: "f", kind: "files", tree: { expanded: ["ok"], scrollTop: 0 } },
+      { id: "i", kind: "file", path: "a.md" },
+      { id: "j", kind: "files", tree: { expanded: [], scrollTop: 0 } },
+    ])
   })
 })
 

@@ -122,6 +122,8 @@ The control plane considers the first 32 feature names and drops entries
 outside 1–64 bytes of `[a-z0-9_.]`. Unknown names have no effect. The
 daemon advertises `device_query.list_directory` when it accepts directory
 queries, `device_query.git_remote` when it accepts git remote queries,
+`device_query.list_session_files` and `device_query.preview_session_file`
+for session directory listings and file previews respectively,
 and `device_call.prepare_workspace` and `device_call.remove_workspace`
 when it runs the `prepare_workspace` and `remove_workspace` device calls
 (see "Workspace preparation").
@@ -498,6 +500,7 @@ Further size rules:
 | `TerminalReport.exited` | 8190 |
 | `JobSnapshot.jobs` elements | 4096 (`MaxSnapshotJobs`) |
 | `ListDirectoryResult.entries` elements | 1000 (`MaxDirectoryEntries`) |
+| `ListSessionFilesResponse.entries` elements | 5000 (`MaxSessionFileEntries`) |
 | `ScanNativeMemoryResult.Scan.files`, `ScanNativeMemoryResult.Scan.skipped` | 200 each, with 200 combined at the application layer |
 | `AttachmentTransferRequest.DeclareFiles.files` | 1000 |
 | `IssueRequest.Create.depends_on`, `IssueRequest.Update.add_depends_on`, `IssueRequest.Update.remove_depends_on`, `IssueRequest.Comments.comment_ids`, `IssueRequest.Search.queries` | 65534 each, subject to the envelope field budget. The issue handler enforces the smaller operation limits and returns a rejection. |

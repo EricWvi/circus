@@ -17,6 +17,7 @@ import { createConnectMachines } from "./connect/machines"
 import { createConnectModelProviders } from "./connect/model-providers"
 import { createConnectNotifications } from "./connect/notifications"
 import { createConnectProjects } from "./connect/projects"
+import { createConnectSessionFiles } from "./connect/session-files"
 import { createConnectSessions } from "./connect/sessions"
 import { createConnectTerminals } from "./connect/terminals"
 import { createServerTransport } from "./connect/transport"
@@ -59,6 +60,7 @@ function startServerBackend(): Backend {
       library: createConnectLibrary(transport),
       notifications: createConnectNotifications(transport),
       terminals: createConnectTerminals(transport, window.location),
+      sessionFiles: createConnectSessionFiles(transport),
     },
     onExternalChange: () => () => {},
   }

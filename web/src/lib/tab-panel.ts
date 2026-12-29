@@ -35,6 +35,27 @@ export interface PanelView {
 /** What a tab of previews shows: a reference, or the session's attachments. */
 export type PanelPlace = PanelView | "attachments"
 
+/**
+ * What a Files tab keeps of its tree: the directories expanded (relative
+ * paths, `""` never: the top is always open), the row that has the tree's
+ * focus, and how far it is scrolled. Bounded (`MAX_EXPANDED`,
+ * `MAX_TREE_PATH`).
+ */
+export interface FilesTreeState {
+  expanded: string[]
+  active?: string
+  scrollTop: number
+}
+
+/** How many expanded directories a Files tab keeps; past it the ones expanded longest ago go. */
+export const MAX_EXPANDED = 200
+/** The longest path a Files tab keeps (in UTF-16 code units). */
+export const MAX_TREE_PATH = 1024
+/** The longest path a file's tab keeps, in UTF-8 bytes: the longest the server takes. */
+export const MAX_FILE_PATH_BYTES = 4096
+
+export const EMPTY_TREE: FilesTreeState = { expanded: [], scrollTop: 0 }
+
 /** A tab this browser keeps. */
 export type StoredTab =
   /** A reference opened from a message or the composer; `origin` is what was pressed (and the title), `view` what it shows now. */
@@ -48,6 +69,14 @@ export type StoredTab =
    * terminal it made.
    */
   | { id: string; kind: "new"; terminalRequest?: string }
+  /** The session's working directory on its device, as a tree. One at most. */
+  | { id: string; kind: "files"; tree: FilesTreeState }
+  /**
+   * A file of the session's working directory, read only, by its relative
+   * path. `sizeBytes`: its size as the tree listed it, shown until the file
+   * is read.
+   */
+  | { id: string; kind: "file"; path: string; sizeBytes?: number }
 
 /** Any tab of the row: kept here, or supplied from elsewhere. */
 export interface RowTab {
@@ -140,6 +169,41 @@ export function openAttachments(state: TabPanelState): TabPanelState {
   return append(state, { id: newId("attachments"), kind: "attachments", place: "attachments" })
 }
 
+/** Shows the session's files: selects their tab as it is, or opens one at the end. */
+export function openFiles(state: TabPanelState): TabPanelState {
+  const existing = state.tabs.find((tab) => tab.kind === "files")
+  if (existing) return { ...state, shown: true, selected: existing.id }
+  return append(state, { id: newId("files"), kind: "files", tree: EMPTY_TREE })
+}
+
+/**
+ * Shows a file of the session's working directory: selects its tab, or
+ * opens one at the end. `sizeBytes`: its size as listed.
+ */
+export function openSessionFile(state: TabPanelState, path: string, sizeBytes?: number): TabPanelState {
+  // Only a path this browser keeps (any the server accepts), so the tab is there after a reload too.
+  if (!isFilePath(path)) return state
+  const existing = state.tabs.find((tab) => tab.kind === "file" && tab.path === path)
+  if (existing) return { ...state, shown: true, selected: existing.id }
+  return append(state, { id: newId("file"), kind: "file", path, ...(sizeBytes === undefined ? {} : { sizeBytes }) })
+}
+
+/** A Files tab's tree as it is kept: within its bounds. */
+export function boundTree(tree: FilesTreeState): FilesTreeState {
+  const expanded = [...new Set(tree.expanded.filter(isTreePath).filter((path) => path !== ""))].slice(-MAX_EXPANDED)
+  const active = tree.active !== undefined && isTreePath(tree.active) ? tree.active : undefined
+  const scrollTop = Number.isFinite(tree.scrollTop) && tree.scrollTop > 0 ? Math.round(tree.scrollTop) : 0
+  return { expanded, ...(active === undefined ? {} : { active }), scrollTop }
+}
+
+/** Keeps what a Files tab's tree shows now. */
+export function setTree(state: TabPanelState, id: string, tree: FilesTreeState): TabPanelState {
+  return {
+    ...state,
+    tabs: state.tabs.map((tab) => (tab.id === id && tab.kind === "files" ? { ...tab, tree: boundTree(tree) } : tab)),
+  }
+}
+
 export function openNewTab(state: TabPanelState): TabPanelState {
   return append(state, { id: newId("new"), kind: "new" })
 }
@@ -155,6 +219,21 @@ export function chooseAttachments(state: TabPanelState, id: string): TabPanelSta
     ...state,
     shown: true,
     tabs: state.tabs.map((tab) => (tab.id === id ? { id, kind: "attachments", place: "attachments" } : tab)),
+    selected: id,
+  }
+}
+
+/**
+ * Turns a new tab into the session's files; where they already have a tab,
+ * that one is selected and the new tab goes.
+ */
+export function chooseFiles(state: TabPanelState, id: string): TabPanelState {
+  const existing = state.tabs.find((tab) => tab.kind === "files")
+  if (existing) return { ...withoutTab(state, id), shown: true, selected: existing.id }
+  return {
+    ...state,
+    shown: true,
+    tabs: state.tabs.map((tab) => (tab.id === id ? { id, kind: "files", tree: EMPTY_TREE } : tab)),
     selected: id,
   }
 }
@@ -290,6 +369,29 @@ function parseView(value: unknown, depth = 0): PanelView | null {
   }
 }
 
+/** A relative path as the server takes it: without empty, `.` or `..` components or NUL. */
+const wellFormedPath = (value: string) =>
+  value === "" || (!value.startsWith("/") && !value.includes("\0") && value.split("/").every((c) => c !== "" && c !== "." && c !== ".."))
+
+/** A path as a Files tab keeps it (an expanded directory, the row with focus): well formed, not too long. */
+function isTreePath(value: unknown): value is string {
+  return typeof value === "string" && value.length <= MAX_TREE_PATH && wellFormedPath(value)
+}
+
+/** A file's path as its tab keeps it: well formed, not the top, and no longer than the server takes. */
+function isFilePath(value: unknown): value is string {
+  return typeof value === "string" && value !== "" && new TextEncoder().encode(value).length <= MAX_FILE_PATH_BYTES && wellFormedPath(value)
+}
+
+function parseTree(value: unknown): FilesTreeState {
+  if (!isObject(value)) return EMPTY_TREE
+  return boundTree({
+    expanded: Array.isArray(value.expanded) ? value.expanded.filter(isTreePath) : [],
+    ...(isTreePath(value.active) ? { active: value.active } : {}),
+    scrollTop: typeof value.scrollTop === "number" ? value.scrollTop : 0,
+  })
+}
+
 const parsePlace = (value: unknown, depth = 0): PanelPlace | null =>
   value === "attachments" ? "attachments" : parseView(value, depth)
 
@@ -311,6 +413,15 @@ function parseTab(value: unknown): StoredTab | null {
       return typeof value.terminalRequest === "string" && TERMINAL_REQUEST.test(value.terminalRequest)
         ? { id, kind: "new", terminalRequest: value.terminalRequest }
         : { id, kind: "new" }
+    case "files":
+      return { id, kind: "files", tree: parseTree(value.tree) }
+    case "file": {
+      if (!isFilePath(value.path)) return null
+      const size = value.sizeBytes
+      return typeof size === "number" && Number.isSafeInteger(size) && size >= 0
+        ? { id, kind: "file", path: value.path, sizeBytes: size }
+        : { id, kind: "file", path: value.path }
+    }
     default:
       return null
   }

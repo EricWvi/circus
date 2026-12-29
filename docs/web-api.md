@@ -458,6 +458,28 @@ Each write keeps the newest 100 notifications for that user. The list excludes
 notifications older than 30 days. The control plane deletes expired rows
 during the ten-minute cleanup of enrollment tokens and Web sessions.
 
+## Session files
+
+[SessionFileService](../proto/circus/v1/session_file.proto) lists one
+directory with `ListSessionFiles(session_id, path)`. It returns the
+absolute root, sorted entries and a truncation flag. Each entry has a
+name, kind and symlink flag. Only files have `size_bytes`.
+
+`GET /v1/sessions/{session}/files/preview?path=...` takes exactly one
+path parameter. It uses the Library preview types and headers, including
+`Circus-Truncated: true` for shortened text. `X-Circus-File-Size` gives
+the whole file size in decimal bytes on successful previews (200),
+oversized images (413, `FILE_TOO_LARGE`) and regular files of unsupported
+type (415). A 415 for a directory or special file omits the header, as
+do other errors.
+
+Both requests require the owner's browser session. The RPC reports
+`google.rpc.ErrorInfo` reasons. HTTP errors use plain text and
+`Circus-Error-Reason`, with 400 for invalid arguments, 403 for permission
+denied, 404 for a missing session or path, 409 for failed preconditions
+and 503 for an unavailable device or timeout. Query saturation returns
+`RESOURCE_EXHAUSTED` (429) with `FILES_BUSY`. See [Files](features/files.md).
+
 ## Interactive terminals
 
 [TerminalService](../proto/circus/v1/terminal.proto) uses the browser cookie.

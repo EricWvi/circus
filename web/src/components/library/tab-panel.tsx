@@ -32,6 +32,7 @@ import type { LibraryRef } from "@/lib/library-refs"
 import {
   adoptRow,
   chooseAttachments,
+  chooseFiles,
   chooseTerminal,
   closeTab,
   DEFAULT_PANEL_SHARE,
@@ -44,6 +45,7 @@ import {
   openAttachments,
   openNewTab,
   openPreview,
+  openSessionFile,
   PANEL_WIDTH_KEY,
   replaceTab,
   rowOf,
@@ -51,7 +53,9 @@ import {
   select,
   selectedOf,
   setMaximized,
+  setTree,
   show,
+  type FilesTreeState,
   type PanelPlace,
   type TabPanelState,
 } from "@/lib/tab-panel"
@@ -343,6 +347,11 @@ export function TabPanelLayout({
     navigate: (place: PanelPlace) => update((s) => navigate(s, tab.id, place)),
     chooseAttachments: () => update((s) => chooseAttachments(s, tab.id)),
     chooseTerminal: (request: string) => update((s) => chooseTerminal(s, tab.id, request)),
+    chooseFiles: () => update((s) => chooseFiles(s, tab.id)),
+    openFile: (path: string, sizeBytes?: number) => update((s) => openSessionFile(s, path, sizeBytes)),
+    // What the tree shows: not through `update`, which would take over where
+    // focus goes next (the tree keeps it as it goes, after another tab was chosen).
+    setTree: (tree: FilesTreeState) => setState((s) => setTree(s, tab.id, tree)),
     visible: shown && tab.id === selectedId,
   })
 

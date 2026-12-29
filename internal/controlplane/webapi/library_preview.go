@@ -1,7 +1,6 @@
 package webapi
 
 import (
-	"bufio"
 	"bytes"
 	"errors"
 	"fmt"
@@ -12,15 +11,11 @@ import (
 	"unicode/utf8"
 
 	"github.com/EricWvi/circus/internal/auth"
+	"github.com/EricWvi/circus/internal/preview"
 	"github.com/EricWvi/circus/internal/store"
 )
 
-const (
-	maxPreviewImageBytes = 20 << 20
-	maxPreviewSVGBytes   = 5 << 20
-	maxPreviewTextBytes  = 1 << 20
-	previewCSP           = "sandbox; default-src 'none'"
-)
+const previewCSP = "sandbox; default-src 'none'"
 
 var errPreviewBinary = errors.New("unsupported preview type")
 
@@ -59,46 +54,33 @@ func (l *Library) previewFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer body.Close()
-	prefix := &io.LimitedReader{R: body, N: min(file.Size, maxPreviewTextBytes)}
-	buffered := bufio.NewReader(prefix)
-	signature, err := buffered.Peek(12)
-	if err != nil && !errors.Is(err, io.EOF) {
+	prefix, err := preview.Inspect(body, file.Size)
+	if err != nil {
 		l.httpError(w, r, err)
 		return
 	}
-	if mediaType := previewImageType(signature); mediaType != "" {
-		if file.Size > maxPreviewImageBytes {
+	if err := writePreview(w, r, prefix, body, file.Size); err != nil {
+		l.abortDownload(r, err)
+	}
+}
+
+// writePreview returns only write or streaming errors after committing the response.
+func writePreview(w http.ResponseWriter, r *http.Request, prefix preview.Prefix, tail io.Reader, size int64) error {
+	data := prefix.Data
+	if prefix.Raster != "" {
+		if size > preview.MaxImageBytes {
 			libraryRefuse(w, http.StatusRequestEntityTooLarge, "FILE_TOO_LARGE", "image exceeds 20 MiB")
-			return
+			return nil
 		}
-		w.Header().Set("Content-Type", mediaType)
-		w.Header().Set("Content-Length", strconv.FormatInt(file.Size, 10))
+		w.Header().Set("Content-Type", prefix.Raster)
+		w.Header().Set("Content-Length", strconv.FormatInt(size, 10))
 		w.WriteHeader(http.StatusOK)
 		if r.Method != http.MethodHead {
-			prefix.N = file.Size - (min(file.Size, maxPreviewTextBytes) - prefix.N) + 1
-			if err := copyLibraryFile(w, buffered, file.Size, make([]byte, 32<<10)); err != nil {
-				l.abortDownload(r, err)
-			}
+			return copyLibraryFile(w, io.MultiReader(bytes.NewReader(data), tail), size, make([]byte, 32<<10))
 		}
-		return
+		return nil
 	}
-
-	data := make([]byte, min(file.Size, maxPreviewTextBytes))
-	if _, err := io.ReadFull(buffered, data); err != nil {
-		l.httpError(w, r, err)
-		return
-	}
-	truncated := file.Size > maxPreviewTextBytes
-	svg := previewSVGRoot(bufio.NewReader(bytes.NewReader(data)))
-	if svg && file.Size <= maxPreviewSVGBytes && truncated {
-		rest := make([]byte, file.Size-int64(len(data)))
-		if _, err := io.ReadFull(body, rest); err != nil {
-			l.httpError(w, r, err)
-			return
-		}
-		data = append(data, rest...)
-		truncated = false
-	}
+	truncated := size > int64(len(data))
 	if truncated {
 		// An incomplete rune at the limit is allowed. An invalid rune is
 		// still rejected, even if it occurs at the end of the prefix.
@@ -113,12 +95,12 @@ func (l *Library) previewFile(w http.ResponseWriter, r *http.Request) {
 	}
 	if !utf8.Valid(data) || bytes.IndexByte(data, 0) >= 0 {
 		http.Error(w, errPreviewBinary.Error(), http.StatusUnsupportedMediaType)
-		return
+		return nil
 	}
-	if svg {
-		if file.Size > maxPreviewSVGBytes {
+	if prefix.SVG {
+		if size > preview.MaxSVGBytes {
 			libraryRefuse(w, http.StatusRequestEntityTooLarge, "FILE_TOO_LARGE", "SVG exceeds 5 MiB")
-			return
+			return nil
 		}
 		w.Header().Set("Content-Type", "image/svg+xml")
 		w.Header().Set("Content-Security-Policy", previewCSP+"; style-src 'unsafe-inline'")
@@ -131,123 +113,8 @@ func (l *Library) previewFile(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Length", strconv.Itoa(len(data)))
 	w.WriteHeader(http.StatusOK)
 	if r.Method != http.MethodHead {
-		if _, err := w.Write(data); err != nil {
-			l.abortDownload(r, err)
-		}
+		_, err := w.Write(data)
+		return err
 	}
-}
-
-func previewImageType(data []byte) string {
-	switch {
-	case bytes.HasPrefix(data, []byte("\x89PNG\r\n\x1a\n")):
-		return "image/png"
-	case bytes.HasPrefix(data, []byte("\xff\xd8\xff")):
-		return "image/jpeg"
-	case bytes.HasPrefix(data, []byte("GIF87a")), bytes.HasPrefix(data, []byte("GIF89a")):
-		return "image/gif"
-	case len(data) >= 12 && string(data[:4]) == "RIFF" && string(data[8:12]) == "WEBP":
-		return "image/webp"
-	default:
-		return ""
-	}
-}
-
-// previewSVGRoot identifies the first element without parsing its contents
-// or retaining arbitrarily large comments or doctype declarations.
-func previewSVGRoot(r *bufio.Reader) bool {
-	if previewHasPrefix(r, "\ufeff") {
-		_, _ = r.Discard(len("\ufeff"))
-	}
-	if previewHasPrefix(r, "<?xml") {
-		_, _ = r.Discard(len("<?xml"))
-		b, err := r.ReadByte()
-		if err != nil || !previewXMLSpace(b) || !skipPreviewXMLUntil(r, "?>") {
-			return false
-		}
-	}
-	doctype := false
-	for {
-		b, err := r.Peek(1)
-		if err != nil {
-			return false
-		}
-		switch {
-		case previewXMLSpace(b[0]):
-			_, _ = r.Discard(1)
-		case previewHasPrefix(r, "<!--"):
-			_, _ = r.Discard(len("<!--"))
-			if !skipPreviewXMLUntil(r, "-->") {
-				return false
-			}
-		case !doctype && previewHasPrefix(r, "<!DOCTYPE"):
-			_, _ = r.Discard(len("<!DOCTYPE"))
-			b, err := r.ReadByte()
-			if err != nil || !previewXMLSpace(b) || !skipPreviewXMLTag(r, true) {
-				return false
-			}
-			doctype = true
-		case previewHasPrefix(r, "<svg"):
-			_, _ = r.Discard(len("<svg"))
-			b, err := r.ReadByte()
-			return err == nil && (b == '>' || b == '/' && previewHasPrefix(r, ">") ||
-				previewXMLSpace(b) && skipPreviewXMLTag(r, false))
-		default:
-			return false
-		}
-	}
-}
-
-func previewHasPrefix(r *bufio.Reader, prefix string) bool {
-	b, _ := r.Peek(len(prefix))
-	return string(b) == prefix
-}
-
-func previewXMLSpace(b byte) bool {
-	return b == ' ' || b == '\t' || b == '\n' || b == '\r'
-}
-
-func skipPreviewXMLUntil(r *bufio.Reader, end string) bool {
-	for !previewHasPrefix(r, end) {
-		if _, err := r.ReadByte(); err != nil {
-			return false
-		}
-	}
-	_, _ = r.Discard(len(end))
-	return true
-}
-
-func skipPreviewXMLTag(r *bufio.Reader, doctype bool) bool {
-	var quote byte
-	inSubset := false
-	for {
-		b, err := r.ReadByte()
-		if err != nil {
-			return false
-		}
-		switch {
-		case quote != 0:
-			if b == quote {
-				quote = 0
-			}
-		case b == '\'' || b == '"':
-			quote = b
-		case b == '<' && !doctype:
-			return false
-		case b == '<' && inSubset && previewHasPrefix(r, "!--"):
-			_, _ = r.Discard(len("!--"))
-			if !skipPreviewXMLUntil(r, "-->") {
-				return false
-			}
-		case b == '<' && inSubset && previewHasPrefix(r, "?"):
-			if !skipPreviewXMLUntil(r, "?>") {
-				return false
-			}
-		case doctype && b == '[':
-			inSubset = true
-		case doctype && b == ']':
-			inSubset = false
-		case b == '>' && !inSubset:
-			return true
-		}
-	}
+	return nil
 }

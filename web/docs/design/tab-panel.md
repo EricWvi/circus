@@ -7,7 +7,8 @@ Part of [Design rules](../design.md).
 A session's page has a panel of tabs on its right, beside the conversation.
 A tab shows a file from the Library or an attachment that the user opened
 from a message or the composer, the session's attachments, a terminal (see
-[Terminals](terminal.md)), or a new tab that offers what to open. The panel is in
+[Terminals](terminal.md)), the session's files on its device or one of
+them (see [Files](files.md)), or a new tab that offers what to open. The panel is in
 [src/components/library/tab-panel.tsx](../../src/components/library/tab-panel.tsx),
 its state in [src/lib/tab-panel.ts](../../src/lib/tab-panel.ts), and the
 kinds of tab in
@@ -92,18 +93,70 @@ nothing.
   terminals of the session (see [Terminals](terminal.md)). Its tab comes
   from the server's list, and its content stays mounted. Closing it while a
   program runs asks first.
+- **Files**: the session's working directory on its device, as a tree
+  (see [Files](files.md)). There is at most one such tab, titled "Files".
+- **File**: a file of the working directory, opened from the Files tab,
+  titled by its name. Pressing the same file again selects its tab. It is
+  a preview with the header below, read only: no Download and no Library
+  action, and a Refresh button.
 - **New tab**: opened by "+", titled "New tab". It shows a group titled
-  "Open" with cards: "Terminal" and "Attachments". There is no search box.
-  Choosing a card turns that same tab into what it opens; where the
-  attachments already have a tab, that tab is selected and the new tab goes.
-  The terminal's card first shows the terminal starting in the tab, titled
-  "Terminal", and the tab gives its place to the terminal once it is there.
-  When no terminal can be opened, the card is disabled and one line under
-  the cards says why; the group sits at the top of the tab and the line's
-  room is always there, so it moves nothing.
+  "Open" with cards: "Terminal", "Files" and "Attachments". There is no
+  search box. Choosing a card turns that same tab into what it opens; where
+  the attachments or the files already have a tab, that tab is selected and
+  the new tab goes. The terminal's card first shows the terminal starting
+  in the tab, titled "Terminal", and the tab gives its place to the
+  terminal once it is there. When a card can't be used, it is disabled and
+  one line under the cards says why; the group sits at the top of the tab
+  and the line's room (two lines) is always there, so it moves nothing.
+  The Terminal and Files cards are disabled while the session is archived,
+  its folder isn't ready or its device is offline, and the Terminal card
+  also when the session has 8 terminals or the terminal service can't be
+  reached. These reasons come from one list in that order, so when both
+  cards are disabled it is for the same reason, and the line says it once
+  for both ("This session is archived, so it can't open a terminal or its
+  files."). An agent's page has no new tab, so no Files card either.
 
 The panes have no close buttons of their own: a tab closes by its close
 button. Their titles and other controls stay.
+
+## A preview's header
+
+Every preview (a Library file or folder, an attachment, a file of the
+working directory) starts with one row
+([src/components/library/preview-parts.tsx](../../src/components/library/preview-parts.tsx)):
+
+`[Back] icon  name · folder (· version) · size (i)      [state] [Rendered|Source] [actions]`
+
+- **One height in every state**: loading, failed, gone, cleared, a
+  folder's listing, a file. The content under it never moves when the
+  file loads.
+- **The name's line**: the name, then muted the folder, an attachment's
+  version menu and the size, in the order they come (the folder once its
+  item is read, the version with the attachment, the size last: from the
+  folder's listing or the file), so what comes later stands after what is
+  there and pushes nothing. When it doesn't fit, the folder gives way
+  first (with its dot), then the version's text (its chevron stays), the
+  size, and last the name, which keeps 4rem when it is longer than that;
+  each has its whole text in a tooltip. The line is clipped: nothing of it
+  is ever drawn under the switch or the buttons.
+- **Notes about what is shown** ("Only the first 1 MB is shown", with its
+  Download link where the file has one; "too long to render") are an info
+  tip at the end of the name's line, not rows of their own. Its button's
+  name is the note itself, for screen readers.
+- **Rendered | Source** stands left of the actions, only for Markdown that
+  renders. Its room is kept, unseen, from the start for a Markdown name,
+  so the name's line doesn't give way when it comes; it goes when the
+  file turns out too long to render, or doesn't load.
+- **The actions**: an attachment's Save to Library, which comes with the
+  attachment, stands left of Download, which is there from the start; a
+  Library item's Show in Library stands right of Download.
+- **What comes after the file has loaded moves nothing that was there**:
+  the tip comes at the end of the name's line (after the version menu and
+  the size, so they don't move), the switch in the room it had, left of
+  the actions, which stand at the row's end. A file of the working directory says there too why it can't
+  be read again now (see [Files](files.md)).
+- A folder's listing keeps its own line of counts under the row; an
+  image keeps its own row with Fit and Actual size.
 
 Pressing a reference or the attachments button while the panel is hidden
 shows the panel with that tab selected. A new preview tab goes at the end
@@ -126,7 +179,10 @@ Leaving a session and coming back, or reloading the page, finds it as it
 was. This browser keeps it (`localStorage`, under `circus.tabPanel`) for the
 200 sessions opened most recently; past that, the session opened least
 recently is dropped. A panel with nothing in it is not kept. A kept preview
-whose item is gone shows the failure that the preview shows for it.
+whose item is gone shows the failure that the preview shows for it. A Files
+tab keeps which directories are expanded (the 200 expanded last), the row
+that has its focus and its scroll; a file's tab keeps its path and the
+size the tree listed (shown until the file is read).
 
 The mock (a scenario of the states panel, or `?mock=reset`) clears the kept
 panels when it rebuilds its data, and the tests clear them after each test.
@@ -165,7 +221,11 @@ gives up the terminal it waits for).
 
 - **A tab this browser keeps** gets a member in `StoredTab`
   (`lib/tab-panel.ts`), with a way to open it there and a reader in
-  `parseTab`, so that stored data that doesn't read is left out.
+  `parseTab`, so that stored data that doesn't read is left out. A content
+  that changes what its tab keeps as it goes (a Files tab's tree) does so
+  through `setTree` of its props, which leaves focus alone; the other
+  changes (`navigate`, choosing a card, opening a file) move focus into
+  what the newly selected tab shows.
 - **A tab that comes from elsewhere** (a terminal: the server lists a
   session's terminals) gets a member in `SuppliedTab`, and
   `useSuppliedTabs` returns the session's list and how one is closed at its
@@ -205,16 +265,22 @@ confirm-before-closing paths with a made-up kind.
 
 ## Checking it
 
-- The tests: `src/components/library/tab-panel.test.tsx` (the panel),
+- The tests: `src/components/library/tab-panel.test.tsx` (the panel and
+  the preview's header row in each state),
   `tab-panel-kinds.test.tsx` (the room for new kinds),
-  `src/lib/tab-panel.test.ts` (the state and its storage) and, for
-  terminals, `src/components/terminal/terminal-tabs.test.tsx`.
-- The states panel's entry `session.tabPanel`: a new tab, one preview,
+  `src/lib/tab-panel.test.ts` (the state and its storage), for
+  terminals `src/components/terminal/terminal-tabs.test.tsx`, and for
+  files `src/components/files/files-tab.test.tsx`.
+- The states panel's entry `tabs.panel`: a new tab, one preview,
   several tabs, many tabs (scrolling), maximized, attachments, and a phone
-  (open it 390px wide); terminals have the entry `terminal.tabs`.
+  (open it 390px wide); terminals have the entry `tabs.terminal`, files
+  `tabs.files`.
 - Nothing jumps: at 1280 and 390 wide, measure with `boundingBox()` the
   title row's buttons before and after showing the panel (they may move
   left by the panel's width, never up or down), and the tab row's buttons
   and height while switching tabs and while a preview loads (with the slow
   network switch). The panel's hide button stands where the title row's
-  toggle was.
+  toggle was. A preview's header row: its height, its actions and the top
+  of its content before and after the file loads (with the slow network
+  switch). The new tab's cards and the line under them with each reason
+  and with none.

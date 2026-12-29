@@ -2,20 +2,25 @@
 // the tab row. The kinds themselves (which of these each takes, its title,
 // whether it stays mounted) are in `tab-kinds.ts`.
 
-import { LayoutGridIcon, PaperclipIcon, SquareTerminalIcon } from "lucide-react"
+import { FolderTreeIcon, LayoutGridIcon, PaperclipIcon, SquareTerminalIcon } from "lucide-react"
 import { useId } from "react"
 import { useTranslation } from "react-i18next"
 
 import { useAttachment, useLibraryItem } from "@/api/library-hooks"
+import { fileName } from "@/api/session-files"
+import { useSessionFilesInfo } from "@/components/files/files-info"
 import { isAttachment } from "@/lib/library-refs"
-import type { PanelPlace, StoredTab } from "@/lib/tab-panel"
+import type { FilesTreeState, PanelPlace, StoredTab } from "@/lib/tab-panel"
+import { blockerText } from "@/lib/terminal-availability"
 import { cn } from "@/lib/utils"
 
-import { TerminalBlockedLine, TerminalCard, TerminalStarting } from "@/components/terminal/terminal-new"
+import { useTerminalBlocker } from "@/components/terminal/terminal-blocker"
+import { TerminalCard, TerminalStarting } from "@/components/terminal/terminal-new"
 
 import { AttachmentsPane } from "./attachments-pane"
 import { LibraryIcon } from "./library-chip"
 import { LibraryPreviewPane } from "./library-preview"
+import { BLOCKED_LINE_ID } from "./tab-panel-context"
 
 /** What a tab's content is given. */
 export interface TabContentProps<T> {
@@ -28,6 +33,12 @@ export interface TabContentProps<T> {
   chooseAttachments: () => void
   /** Makes a new tab wait for the terminal that `request` (a CreateTerminal client request id) creates. */
   chooseTerminal: (request: string) => void
+  /** Turns a new tab into the session's files (or selects their tab). */
+  chooseFiles: () => void
+  /** Opens a file of the session's working directory in a tab of its own (or selects its tab). */
+  openFile: (path: string, sizeBytes?: number) => void
+  /** Keeps what a Files tab's tree shows. */
+  setTree: (tree: FilesTreeState) => void
   /** It is shown: its tab is selected and the panel (or the phone's sheet) is shown. */
   visible: boolean
 }
@@ -35,6 +46,7 @@ export interface TabContentProps<T> {
 type Preview = Extract<StoredTab, { kind: "preview" }>
 type Attachments = Extract<StoredTab, { kind: "attachments" }>
 type NewTab = Extract<StoredTab, { kind: "new" }>
+type FileTab = Extract<StoredTab, { kind: "file" }>
 
 const iconClass = "size-4 shrink-0"
 
@@ -50,6 +62,15 @@ export function PreviewTabIcon({ tab }: { tab: Preview }) {
   })
   const kind = whole && (attachment ? attachmentItem : libraryItem).data?.kind === "folder" ? "folder" : "file"
   return <LibraryIcon name={origin.name} kind={kind} className={iconClass} />
+}
+
+export function FilesTabIcon() {
+  return <FolderTreeIcon className={iconClass} aria-hidden />
+}
+
+/** A file of the working directory: its kind's icon, by its name. */
+export function FileTabIcon({ tab }: { tab: FileTab }) {
+  return <LibraryIcon name={fileName(tab.path)} kind="file" className={iconClass} />
 }
 
 export function AttachmentsTabIcon() {
@@ -89,27 +110,73 @@ export function AttachmentsTabContent({ tab, sessionId, navigate }: TabContentPr
  * A new tab: what can be opened in it, as cards. Choosing one turns this
  * tab into it; a terminal's card first shows the terminal starting.
  */
-export function NewTabContent({ tab, chooseAttachments, chooseTerminal }: TabContentProps<NewTab>) {
+export function NewTabContent({ tab, chooseAttachments, chooseTerminal, chooseFiles }: TabContentProps<NewTab>) {
   const { t } = useTranslation()
   const headingId = useId()
   if (tab.terminalRequest) return <TerminalStarting request={tab.terminalRequest} />
   const card =
     "flex h-20 min-w-0 flex-col items-start justify-between rounded-lg border p-3 text-left text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
   return (
-    // At the top, so the line under the cards (why a terminal can't be
-    // opened) moves nothing above it.
+    // At the top, so the line under the cards (why a card is disabled)
+    // moves nothing above it.
     <section aria-labelledby={headingId} className="flex flex-col gap-2 p-4" data-new-tab>
       <h2 id={headingId} className="text-xs font-medium text-muted-foreground">
         {t("tabPanel.open")}
       </h2>
       <div className="grid grid-cols-[repeat(auto-fill,minmax(9rem,1fr))] gap-2">
         <TerminalCard className={card} onChoose={chooseTerminal} />
+        <FilesCard className={card} onChoose={chooseFiles} />
         <button type="button" className={cn(card, "cursor-pointer hover:bg-muted")} onClick={chooseAttachments}>
           <PaperclipIcon className="size-4 text-muted-foreground" aria-hidden />
           <span className="truncate">{t("attachments.title")}</span>
         </button>
       </div>
-      <TerminalBlockedLine />
+      <BlockedLine />
     </section>
+  )
+}
+
+/** The new tab's "Files" card: the session's working directory on its device. None where the page has no files (an agent's). */
+function FilesCard({ className, onChoose }: { className: string; onChoose: () => void }) {
+  const { t } = useTranslation()
+  const info = useSessionFilesInfo()
+  if (!info) return null
+  const enabled = info.blocker === null
+  return (
+    <button
+      type="button"
+      disabled={!enabled}
+      aria-describedby={enabled ? undefined : BLOCKED_LINE_ID}
+      className={cn(className, enabled ? "cursor-pointer hover:bg-muted" : "cursor-not-allowed text-muted-foreground opacity-60")}
+      onClick={onChoose}
+      data-files-card
+    >
+      <FolderTreeIcon className={cn("size-4", enabled && "text-muted-foreground")} aria-hidden />
+      <span className="truncate">{t("tabPanel.files")}</span>
+    </button>
+  )
+}
+
+/**
+ * The line under the cards: why a card is disabled. Its room is always
+ * there (two lines), so it moves nothing. The two cards' reasons come
+ * from one ordered list (archived, the folder, offline, then the
+ * terminal's own: the limit and the service), so when both are disabled
+ * it is for the same reason, and the line says it once for both.
+ */
+function BlockedLine() {
+  const { t } = useTranslation()
+  const terminal = useTerminalBlocker()
+  const files = useSessionFilesInfo()?.blocker ?? null
+  const text = files ? t(`tabPanel.blocked.${files}`) : terminal ? blockerText(terminal) : null
+  return (
+    <p
+      id={BLOCKED_LINE_ID}
+      className="min-h-10 text-sm text-muted-foreground"
+      data-terminal-blocked={terminal ?? undefined}
+      data-files-blocked={files ?? undefined}
+    >
+      {text}
+    </p>
   )
 }

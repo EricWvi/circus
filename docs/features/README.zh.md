@@ -8,6 +8,7 @@
 
 | 页面 | 内容 |
 | --- | --- |
+| [files.zh.md](files.zh.md) | 浏览主会话的工作目录、访问范围和文件预览限制 |
 | [terminal.zh.md](terminal.zh.md) | 会话标签页面板里的交互式 shell：怎样打开、生命周期、页面显示什么、限制和保存的内容。模型无法访问终端。 |
 | [live-output.zh.md](live-output.zh.md) | 运行中的 Bash 命令的输出显示在它的工具卡片上：各种会话里它从哪里来、有哪些限制，以及它只用于显示 |
 | [agent-issue.zh.md](agent-issue.zh.md) | agent、主会话之间的协作与 issue：编排者、Ledger 与 Issue 开关、工具、身份段提示词 |

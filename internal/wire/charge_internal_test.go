@@ -153,6 +153,7 @@ func TestRepeatedLimitsMatchWireDoc(t *testing.T) {
 		"circus.v1.TerminalReport.live": 4094, "circus.v1.TerminalReport.exited": 8190,
 		"circus.v1.JobSnapshot.jobs":                        4096,
 		"circus.v1.ListDirectoryResult.entries":             1000,
+		"circus.v1.ListSessionFilesResponse.entries":        5000,
 		"circus.v1.ScanNativeMemoryResult.Scan.files":       200,
 		"circus.v1.ScanNativeMemoryResult.Scan.skipped":     200,
 		"circus.v1.ToolOutput.content":                      128,

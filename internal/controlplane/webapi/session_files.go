@@ -1,0 +1,188 @@
+package webapi
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"net/http"
+	"strconv"
+
+	"connectrpc.com/connect"
+	pb "github.com/EricWvi/circus/gen/go/circus/v1"
+	"github.com/EricWvi/circus/internal/auth"
+	"github.com/EricWvi/circus/internal/controlplane/gateway"
+	"github.com/EricWvi/circus/internal/controlplane/sessions"
+	"github.com/EricWvi/circus/internal/preview"
+	"github.com/EricWvi/circus/internal/store"
+	"github.com/EricWvi/circus/internal/wire"
+	"google.golang.org/genproto/googleapis/rpc/errdetails"
+)
+
+type fileFailure struct {
+	code   connect.Code
+	reason string
+}
+
+func (f fileFailure) rpcError() error {
+	err := connect.NewError(f.code, errors.New(f.reason))
+	detail, _ := connect.NewErrorDetail(&errdetails.ErrorInfo{Domain: errorDomain, Reason: f.reason})
+	err.AddDetail(detail)
+	return err
+}
+
+func (f fileFailure) refuse(w http.ResponseWriter) {
+	status := http.StatusInternalServerError
+	switch f.code {
+	case connect.CodeInvalidArgument:
+		status = http.StatusBadRequest
+	case connect.CodeNotFound:
+		status = http.StatusNotFound
+	case connect.CodeFailedPrecondition:
+		status = http.StatusConflict
+	case connect.CodePermissionDenied:
+		status = http.StatusForbidden
+	case connect.CodeResourceExhausted:
+		status = http.StatusTooManyRequests
+	case connect.CodeUnavailable:
+		status = http.StatusServiceUnavailable
+	}
+	libraryRefuse(w, status, f.reason, f.reason)
+}
+
+var (
+	filesOffline    = fileFailure{connect.CodeUnavailable, "FILES_DEVICE_OFFLINE"}
+	filesTimeout    = fileFailure{connect.CodeUnavailable, "FILES_TIMEOUT"}
+	filesInvalid    = fileFailure{connect.CodeInvalidArgument, "FILES_INVALID_PATH"}
+	filesBusy       = fileFailure{connect.CodeResourceExhausted, "FILES_BUSY"}
+	filesNotRegular = fileFailure{connect.CodeInvalidArgument, "FILES_NOT_REGULAR"}
+	filesInternal   = fileFailure{connect.CodeInternal, "INTERNAL"}
+)
+
+func (s *Service) sessionFiles(ctx context.Context, userID, id, path string, list bool) (*pb.DeviceQueryResult, *fileFailure) {
+	if !wire.ValidSessionFilePath(path) {
+		return nil, &filesInvalid
+	}
+	sess, err := s.st.GetSession(ctx, id, s.now().UnixMilli())
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		return nil, &filesInternal
+	}
+	if err != nil || sess.UserID != userID || sess.Deleting {
+		return nil, &fileFailure{connect.CodeNotFound, "NOT_FOUND"}
+	}
+	if sess.ParentSessionID != "" {
+		return nil, &fileFailure{connect.CodeInvalidArgument, "FILES_MAIN_SESSION_ONLY"}
+	}
+	if sess.ArchivedAt != 0 {
+		return nil, &fileFailure{connect.CodeFailedPrecondition, "FILES_SESSION_ARCHIVED"}
+	}
+	online, err := s.online(ctx, userID)
+	if err != nil || !online[sess.DeviceID] {
+		return nil, &filesOffline
+	}
+	root, ready := sessions.ReadyDirectory(ctx, s.st, sess)
+	if !ready {
+		return nil, &fileFailure{connect.CodeFailedPrecondition, "FILES_FOLDER_NOT_READY"}
+	}
+	target := &pb.SessionFileQuery{Root: root, Path: path}
+	q := &pb.DeviceQuery{}
+	if list {
+		q.Query = &pb.DeviceQuery_ListSessionFiles{ListSessionFiles: target}
+	} else {
+		q.Query = &pb.DeviceQuery_PreviewSessionFile{PreviewSessionFile: target}
+	}
+	result, err := s.query(ctx, sess.DeviceID, q)
+	switch {
+	case errors.Is(err, context.DeadlineExceeded):
+		return nil, &filesTimeout
+	case errors.Is(err, gateway.ErrDeviceOffline), errors.Is(err, gateway.ErrQueryLinkClosed), errors.Is(err, gateway.ErrQueryUnsupported):
+		return nil, &filesOffline
+	case errors.Is(err, gateway.ErrQueryBusy):
+		return nil, &filesBusy
+	case err != nil:
+		return nil, &filesInternal
+	case result.GetError() == nil:
+		if list && result.GetListSessionFiles() != nil || !list && result.GetPreviewSessionFile() != nil {
+			return result, nil
+		}
+		return nil, &filesInternal
+	}
+	switch result.GetError().Code {
+	case pb.DeviceQueryError_CODE_BUSY:
+		return nil, &filesBusy
+	case pb.DeviceQueryError_CODE_SHUTTING_DOWN, pb.DeviceQueryError_CODE_UNSUPPORTED:
+		return nil, &filesOffline
+	case pb.DeviceQueryError_CODE_FILES_TIMEOUT:
+		return nil, &filesTimeout
+	case pb.DeviceQueryError_CODE_FILES_INVALID_PATH:
+		return nil, &filesInvalid
+	case pb.DeviceQueryError_CODE_FILES_NOT_FOUND:
+		return nil, &fileFailure{connect.CodeNotFound, "FILES_PATH_NOT_FOUND"}
+	case pb.DeviceQueryError_CODE_FILES_NOT_DIRECTORY:
+		return nil, &fileFailure{connect.CodeInvalidArgument, "FILES_NOT_DIRECTORY"}
+	case pb.DeviceQueryError_CODE_FILES_OUTSIDE_ROOT:
+		return nil, &fileFailure{connect.CodeInvalidArgument, "FILES_OUTSIDE_ROOT"}
+	case pb.DeviceQueryError_CODE_FILES_PERMISSION_DENIED:
+		return nil, &fileFailure{connect.CodePermissionDenied, "FILES_PERMISSION_DENIED"}
+	case pb.DeviceQueryError_CODE_FILES_NOT_REGULAR:
+		return nil, &filesNotRegular
+	default:
+		return nil, &filesInternal
+	}
+}
+
+func (s *Service) ListSessionFiles(ctx context.Context, req *connect.Request[pb.ListSessionFilesRequest]) (*connect.Response[pb.ListSessionFilesResponse], error) {
+	u, err := user(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if !s.takeDeviceQuery(u.ID) {
+		return nil, filesBusy.rpcError()
+	}
+	defer s.releaseDeviceQuery(u.ID)
+	result, failure := s.sessionFiles(ctx, u.ID, req.Msg.SessionId, req.Msg.Path, true)
+	if failure != nil {
+		return nil, failure.rpcError()
+	}
+	return connect.NewResponse(result.GetListSessionFiles()), nil
+}
+
+// RegisterSessionFilePreview shares Library preview headers and browser
+// authentication without consulting the object store.
+func (s *Service) RegisterSessionFilePreview(mux *http.ServeMux, webAuth *auth.WebService) {
+	next := withStreamWriter(http.HandlerFunc(s.previewSessionFile), libraryDownloadStall)
+	mux.Handle("GET /v1/sessions/{session}/files/preview", previewHeaders(webAuth.RequireWeb(previewHeaders(next))))
+}
+
+func (s *Service) previewSessionFile(w http.ResponseWriter, r *http.Request) {
+	path, err := libraryQuery(r, "path")
+	if err != nil {
+		filesInvalid.refuse(w)
+		return
+	}
+	u, _ := auth.WebUser(r.Context())
+	if !s.takeDeviceQuery(u.ID) {
+		filesBusy.refuse(w)
+		return
+	}
+	defer s.releaseDeviceQuery(u.ID)
+	result, failure := s.sessionFiles(r.Context(), u.ID, r.PathValue("session"), path, false)
+	if failure != nil {
+		if failure == &filesNotRegular {
+			http.Error(w, errPreviewBinary.Error(), http.StatusUnsupportedMediaType)
+			return
+		}
+		failure.refuse(w)
+		return
+	}
+	file := result.GetPreviewSessionFile()
+	body := bytes.NewReader(file.Data)
+	prefix, err := preview.Inspect(body, file.SizeBytes)
+	if err != nil || prefix.Raster != "" && file.SizeBytes <= preview.MaxImageBytes && int64(len(file.Data)) != file.SizeBytes {
+		filesInternal.refuse(w)
+		return
+	}
+	w.Header().Set("X-Circus-File-Size", strconv.FormatInt(file.SizeBytes, 10))
+	if err := writePreview(w, r, prefix, body, file.SizeBytes); err != nil {
+		panic(http.ErrAbortHandler)
+	}
+}

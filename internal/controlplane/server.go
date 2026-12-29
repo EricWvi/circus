@@ -432,6 +432,7 @@ func New(ctx context.Context, st store.Store, cfg Config) (*Server, error) {
 	}
 	web.Register(s.mux)
 	s.library.Register(s.mux, s.webAuth)
+	web.RegisterSessionFilePreview(s.mux, s.webAuth)
 	libraryOwned = true
 	return s, nil
 }

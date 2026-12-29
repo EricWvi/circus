@@ -69,6 +69,8 @@ In the Web UI:
   reach the terminal service (its channel's first attempt failed and it
   hasn't connected since: a proxy may block WebSockets). The line's room is
   always there, two lines high, so nothing moves when it says something.
+  The first three disable the Files card too, and the line then says it
+  once for both cards (see [Kinds of tab](tab-panel.md#kinds-of-tab)).
 - **Closing** the tab ends the terminal (`CloseTerminal`). When a program is
   still running in it (anything but the shell waiting at its prompt), a
   dialog asks first ("A program is still running in this terminal. Close it
@@ -269,7 +271,7 @@ one message per xterm data event.
   connects), `src/api/mock/terminals.test.ts` and
   `src/api/connect/terminals.test.ts`. xterm itself needs a real browser:
   what touches it is kept thin and checked by hand and in the states panel.
-- **The states panel**: the entry `terminal.tabs`, with the new tab and the
+- **The states panel**: the entry `tabs.terminal`, with the new tab and the
   card enabled, each reason the card is disabled, starting, one terminal
   with output, several terminals, a long title, unreachable (the device
   offline, and the page reconnecting), a failed start, the busy confirmation,

@@ -156,6 +156,43 @@ export const COVERAGE_ALLOWLIST: AllowGroup[] = [
     keys: ["projects.reload"],
   },
   {
+    group: "server",
+    reason:
+      "Session files' refusals the mock's working directory doesn't give: a device that doesn't answer in time, the server busy past the client's limit of four reads and its retries (on a row, or in the top row's line on a re-read), a path over 4,096 bytes, a special file read as a directory, and an agent's session (whose page has no Files tab).",
+    keys: [
+      "files.reasons.timeout",
+      "files.reasons.busy",
+      "files.state.timeout",
+      "files.state.busy",
+      "files.reasons.invalidPath",
+      "files.reasons.notRegular",
+      "files.reasons.mainSessionOnly",
+    ],
+  },
+  {
+    group: "race",
+    reason:
+      "Session files changed between a listing and the next read (a folder deleted, turned into a file or into a link out of the working directory, the session deleted), or the session archived, its folder or the server lost while a Files tab shows, or a tab kept from before that can't read anything now; the mock's page knows the state before a tab opens.",
+    keys: [
+      "files.reasons.pathNotFound",
+      "files.reasons.notDirectory",
+      "files.reasons.outsideRoot",
+      "files.reasons.sessionGone",
+      "files.file.loadFailed",
+      "files.state.archived",
+      "files.state.folder",
+      "files.state.unreachable",
+      "files.unreadable",
+      "files.file.unreadable",
+    ],
+  },
+  {
+    group: "race",
+    reason:
+      "A terminal refused for the session's state after its card was enabled (archived, its folder or its device gone meanwhile): the line under the cards says these together with the Files card's (tabPanel.blocked), and the mock's page knows the state first.",
+    keys: ["terminal.blocked.archived", "terminal.blocked.folder", "terminal.blocked.offline"],
+  },
+  {
     group: "race",
     reason: "An attachment cleared while the panel shows it: the list and the chips open no attachment already cleared.",
     keys: ["attachments.clearedLong"],

@@ -40,6 +40,7 @@ import { CodePreviewProvider } from "@/components/ai-elements/code-preview"
 import { CodeScrollContext } from "@/components/ai-elements/code-preview-context"
 import { AttachmentsButton } from "@/components/library/attachments-pane"
 import { TabPanelLayout, TabPanelToggle } from "@/components/library/tab-panel"
+import { SessionFiles } from "@/components/files/files-context"
 import { TerminalSession } from "@/components/terminal/terminal-session"
 import { Shimmer } from "@/components/ai-elements/shimmer"
 import { DevOnly } from "@/components/dev-only"
@@ -450,6 +451,9 @@ export function SessionView({
 
   const device = devices.data?.find((d) => d.name === session.device)
   const deviceOffline = device?.online === false
+  // What keeps the session's device from opening a terminal or reading its files now.
+  const deviceBlocker =
+    session.archivedAtUnixMs > 0 ? "archived" : workspaceBlocks(workspace) ? "folder" : deviceOffline ? "offline" : null
   // The worker holding the lease lost its connection; it has 40 to 60
   // seconds to come back before the lease (and a running turn) ends.
   const workerDisconnectedAt = currentWorkerDisconnectedAt(
@@ -592,13 +596,9 @@ export function SessionView({
       <CodePreviewProvider live={(preview) => liveTaskPreview(preview, transcript.bgtasks, t)}>
         {/* Attachments and Library references in the messages and the composer open in tabs beside the conversation. */}
         {/* A main session's terminals are tabs of the panel. */}
-        <TerminalSession
-          sessionId={sessionId}
-          enabled={!agent}
-          blocker={
-            session.archivedAtUnixMs > 0 ? "archived" : workspaceBlocks(workspace) ? "folder" : deviceOffline ? "offline" : null
-          }
-        >
+        <TerminalSession sessionId={sessionId} enabled={!agent} blocker={deviceBlocker}>
+        {/* And its working directory on the device, as the Files tab. */}
+        <SessionFiles sessionId={sessionId} cwd={session.cwd} enabled={!agent} blocker={deviceBlocker} busy={busy}>
         <TabPanelLayout sessionId={sessionId} agent={agent}>
         <div className="relative flex h-full min-h-0 flex-col">
           <PageHeader
@@ -971,6 +971,7 @@ export function SessionView({
           </div>
         </div>
         </TabPanelLayout>
+        </SessionFiles>
         </TerminalSession>
       </CodePreviewProvider>
     </BgTaskContext.Provider>

@@ -21,9 +21,15 @@ import type { RowTab, StoredTab } from "@/lib/tab-panel"
 import { abandonTerminalRequest, closeTerminalTab } from "@/state/terminal-close"
 import { useSessionTerminals, useTerminalManager, useTerminals } from "@/state/use-terminals"
 
+import { fileName } from "@/api/session-files"
+import { FileTabContent } from "@/components/files/file-tab"
+import { FilesTabContent } from "@/components/files/files-tab"
+
 import {
   AttachmentsTabContent,
   AttachmentsTabIcon,
+  FilesTabIcon,
+  FileTabIcon,
   NewTabContent,
   NewTabIcon,
   PendingTabContent,
@@ -104,6 +110,18 @@ const TAB_KINDS: Kinds = {
     closed: (tab) => {
       if (tab.terminalRequest) abandonTerminalRequest(tab.terminalRequest)
     },
+  },
+  files: {
+    Icon: FilesTabIcon,
+    title: (_tab, t) => t("tabPanel.files"),
+    Content: FilesTabContent,
+    keepMounted: false,
+  },
+  file: {
+    Icon: FileTabIcon,
+    title: (tab) => fileName(tab.path),
+    Content: FileTabContent,
+    keepMounted: false,
   },
   pending: {
     Icon: PendingTabIcon,

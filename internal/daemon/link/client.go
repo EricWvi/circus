@@ -33,6 +33,9 @@
 //     <= 64 KiB event in delivery;
 //   - reader: one reply at a time, a CallAck/CallStatus clone (<= 3M + 6 MiB +
 //     4 KiB) or a JobSnapshot (<= 8 MiB encoded, 4096 entries);
+//   - device queries: four across connections, each with at most 20 MiB
+//     of preview data and one outstanding 192 KiB chunk, or a listing
+//     of up to 20000 raw entries before capping the result;
 //   - RawFile workers: at most eight per connection, each with one result
 //     containing up to 256 KiB of file content or a small failure;
 //   - native memory scans: at most two across connections, each retaining
@@ -42,8 +45,8 @@
 //
 // M is the negotiated message limit (default 64 MiB). Excluding wire, that is
 // 136 MiB + 2 x (3M + 6 MiB + 4 KiB), plus up to 2 MiB of RawFile result
-// content and its envelopes per connection with active workers and the native
-// memory scans described above. These are
+// content and its envelopes per connection with active workers and the device
+// queries and native memory scans described above. These are
 // live-ownership bounds, not RSS; retained results and jobs (TTL-bounded, no
 // count cap), kernel/TLS buffers, runtime and GC garbage are excluded.
 //
@@ -132,6 +135,7 @@ type Options struct {
 	// UpdateTimeout bounds that command; zero means DefaultUpdateTimeout.
 	UpdateTimeout time.Duration
 
+	sessionFileHandler      func(context.Context, *circusv1.SessionFileQuery, bool) *circusv1.DeviceQueryResult
 	rawFileHandler          func(context.Context, *circusv1.RawFileRequest) *circusv1.RawFileResult
 	scanNativeMemoryHandler func(context.Context, *circusv1.ScanNativeMemoryRequest) *circusv1.ScanNativeMemoryResult
 }
@@ -316,6 +320,9 @@ func New(o Options) (*Client, error) {
 			return wire.DialWebSocket(ctx, url, options)
 		}
 	}
+	if o.sessionFileHandler == nil {
+		o.sessionFileHandler = fstools.SessionFiles
+	}
 	if o.rawFileHandler == nil {
 		o.rawFileHandler = fstools.RawFile
 	}
@@ -367,7 +374,7 @@ func New(o Options) (*Client, error) {
 // helloFeatures lists the device queries this client always answers and
 // the device calls whose tools are registered.
 func helloFeatures(tools []daemon.Tool) []string {
-	features := []string{wire.FeatureListDirectory, wire.FeatureGitRemote}
+	features := []string{wire.FeatureListDirectory, wire.FeatureGitRemote, wire.FeatureListSessionFiles, wire.FeaturePreviewSessionFile}
 	for _, tool := range tools {
 		if tool == nil {
 			continue

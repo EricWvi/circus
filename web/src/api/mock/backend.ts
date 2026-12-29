@@ -127,6 +127,7 @@ import {
   type MockUser,
   type MockWorker,
 } from "./state"
+import { createMockSessionFiles } from "./session-files"
 import { createMockTerminals, type MockTerminalSeed, type MockTerminalStart } from "./terminals"
 
 export interface MockBackend {
@@ -1648,6 +1649,7 @@ export function createMockBackend({
       start: () => terminalStart,
       seeds: terminalSeeds,
     }),
+    sessionFiles: createMockSessionFiles({ state, ownSession, latency }).service,
     issues: {
       listIssues: call((req: Parameters<CircusClient["issues"]["listIssues"]>[0]) => {
         const { projectId, list } = projectIssues(req.projectId)

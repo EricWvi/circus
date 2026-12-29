@@ -5,7 +5,7 @@ English | [中文](terminal.zh.md)
 A terminal is an interactive shell on a session's device that you use from
 the browser. It lives in the session's tab panel: the panel of tabs on the
 right of a session's page, beside the conversation, which also shows
-attachments and Library files (see
+attachments, Library files and [the session's working directory](files.md) (see
 [the tab panel](../../web/docs/design/tab-panel.md)). Only you use a
 terminal. The model never sees one.
 

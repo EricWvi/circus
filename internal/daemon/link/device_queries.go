@@ -3,10 +3,10 @@ package link
 import (
 	"context"
 	"errors"
-	"strings"
 	"time"
 
 	circusv1 "github.com/EricWvi/circus/gen/go/circus/v1"
+	"github.com/EricWvi/circus/internal/clock"
 	"github.com/EricWvi/circus/internal/daemon/dirlist"
 	"github.com/EricWvi/circus/internal/identifier"
 	"github.com/EricWvi/circus/internal/wire"
@@ -31,22 +31,18 @@ func (c *Client) deviceQuery(a *connection, q *circusv1.DeviceQuery) {
 	default:
 		select {
 		case c.querySlots <- struct{}{}:
-			dir := q.GetListDirectory()
-			path := q.GetGitRemote().GetPath()
-			if dir != nil {
-				path = dir.GetPath()
-			}
 			started := c.opts.Clock.Now()
 			alarm := c.opts.Clock.After(deviceQueryBudget)
-			go c.runDeviceQuery(a, strings.Clone(id), feature, strings.Clone(path), dir.GetIncludeHidden(), started, alarm)
+			go c.runDeviceQuery(a, q, feature, started, alarm)
 		default:
 			c.replyDeviceQuery(a, id, circusv1.DeviceQueryError_CODE_BUSY, nil)
 		}
 	}
 }
 
-func (c *Client) runDeviceQuery(a *connection, id, feature, path string, hidden bool, started time.Time, alarm <-chan time.Time) {
+func (c *Client) runDeviceQuery(a *connection, q *circusv1.DeviceQuery, feature string, started time.Time, alarm <-chan time.Time) {
 	defer func() { <-c.querySlots }()
+	id := q.GetRequestId()
 	if a.ctx.Err() != nil {
 		return
 	}
@@ -56,13 +52,19 @@ func (c *Client) runDeviceQuery(a *connection, id, feature, path string, hidden 
 	defer stop()
 	done := make(chan *circusv1.DeviceQueryResult, 1)
 	go func() {
-		result := &circusv1.DeviceQueryResult{RequestId: id}
+		result := &circusv1.DeviceQueryResult{}
 		switch feature {
 		case wire.FeatureGitRemote:
-			result.Outcome = &circusv1.DeviceQueryResult_GitRemote{GitRemote: c.readGitRemote(ctx, path)}
+			result.Outcome = &circusv1.DeviceQueryResult_GitRemote{GitRemote: c.readGitRemote(ctx, q.GetGitRemote().GetPath())}
 		case wire.FeatureListDirectory:
-			result.Outcome = &circusv1.DeviceQueryResult_ListDirectory{ListDirectory: c.directories.Read(ctx, path, hidden)}
+			dir := q.GetListDirectory()
+			result.Outcome = &circusv1.DeviceQueryResult_ListDirectory{ListDirectory: c.directories.Read(ctx, dir.Path, dir.IncludeHidden)}
+		case wire.FeatureListSessionFiles:
+			result = c.opts.sessionFileHandler(ctx, q.GetListSessionFiles(), true)
+		case wire.FeaturePreviewSessionFile:
+			result = c.opts.sessionFileHandler(ctx, q.GetPreviewSessionFile(), false)
 		}
+		result.RequestId = id
 		done <- result
 	}()
 
@@ -71,18 +73,23 @@ func (c *Client) runDeviceQuery(a *connection, id, feature, path string, hidden 
 			c.replyDeviceQuery(a, id, circusv1.DeviceQueryError_CODE_SHUTTING_DOWN, nil)
 			return
 		}
-		if result != nil {
+		if file := result.GetPreviewSessionFile(); file != nil {
+			c.sendPreview(ctx, a, id, file)
+		} else if result != nil {
 			c.replyDeviceQuery(a, id, 0, result)
 		}
 	}
 	timedOut := func() {
 		result := &circusv1.DeviceQueryResult{RequestId: id}
-		if feature == wire.FeatureGitRemote {
+		switch feature {
+		case wire.FeatureListSessionFiles, wire.FeaturePreviewSessionFile:
+			result.Outcome = &circusv1.DeviceQueryResult_Error{Error: &circusv1.DeviceQueryError{Code: circusv1.DeviceQueryError_CODE_FILES_TIMEOUT}}
+		case wire.FeatureGitRemote:
 			result.Outcome = &circusv1.DeviceQueryResult_GitRemote{GitRemote: &circusv1.GitRemoteResult{
 				Error: circusv1.GitRemoteError_GIT_REMOTE_ERROR_TIMEOUT,
 			}}
-		} else {
-			listing := dirlist.Resolve(path)
+		default:
+			listing := dirlist.Resolve(q.GetListDirectory().GetPath())
 			listing.Error = circusv1.DirectoryError_DIRECTORY_ERROR_TIMEOUT
 			result.Outcome = &circusv1.DeviceQueryResult_ListDirectory{ListDirectory: listing}
 		}
@@ -122,6 +129,9 @@ func (c *Client) replyDeviceQuery(a *connection, id string, code circusv1.Device
 	if errors.Is(err, wire.ErrTooLarge) {
 		// The link can reject a bounded result before enqueueing it.
 		switch {
+		case reply.GetListSessionFiles() != nil:
+			reply.Outcome = &circusv1.DeviceQueryResult_Error{Error: &circusv1.DeviceQueryError{Code: circusv1.DeviceQueryError_CODE_FILES_IO}}
+			err = a.link.Send(a.ctx, envelope)
 		case reply.GetListDirectory() != nil:
 			result := reply.GetListDirectory()
 			c.opts.Logger.Warn("directory listing exceeds link limit", "error", err)
@@ -139,5 +149,30 @@ func (c *Client) replyDeviceQuery(a *connection, id string, code circusv1.Device
 	}
 	if err != nil {
 		c.opts.Logger.Debug("device query reply could not be sent", "error", err)
+	}
+}
+
+// The query slot covers the transfer as well as the read. Wait for each
+// write before queueing the next chunk, including across a slow link.
+func (c *Client) sendPreview(ctx context.Context, a *connection, id string, file *circusv1.SessionFilePreview) {
+	for off := 0; ; {
+		end := min(off+wire.SessionFileChunkBytes, len(file.Data))
+		chunk := &circusv1.SessionFilePreview{SizeBytes: file.SizeBytes, Offset: uint32(off), Data: file.Data[off:end], More: end < len(file.Data)}
+		result := &circusv1.DeviceQueryResult{RequestId: id, Outcome: &circusv1.DeviceQueryResult_PreviewSessionFile{PreviewSessionFile: chunk}}
+		sendCtx, cancel := clock.WithTimeout(ctx, c.opts.Clock, deviceQueryBudget)
+		err := a.link.SendPreviewChunk(sendCtx, result)
+		cancel()
+		if err != nil {
+			if errors.Is(err, wire.ErrTooLarge) {
+				c.replyDeviceQuery(a, id, circusv1.DeviceQueryError_CODE_FILES_IO, nil)
+			} else if errors.Is(err, context.Canceled) && ctx.Err() == nil {
+				c.replyDeviceQuery(a, id, circusv1.DeviceQueryError_CODE_FILES_TIMEOUT, nil)
+			}
+			return
+		}
+		if !chunk.More {
+			return
+		}
+		off = end
 	}
 }

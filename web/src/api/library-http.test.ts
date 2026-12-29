@@ -9,6 +9,7 @@ import {
   attachmentUploadPath,
   DISK_FULL,
   fetchPreview,
+  readSessionFilePreviewResponse,
   FILE_TOO_LARGE,
   type HttpError,
   httpError,
@@ -240,5 +241,17 @@ describe("attachments over HTTP", () => {
       reason: TOO_MANY_ATTACHMENTS,
     })
     expect(httpError(410, "cleared", ATTACHMENT_CLEARED)).toMatchObject({ code: "failed_precondition", reason: ATTACHMENT_CLEARED })
+  })
+})
+
+describe("a session file's preview", () => {
+  it("reads as a Library preview, with the file's whole size", async () => {
+    const text = new Response("hi", { headers: { "content-type": "text/plain", "Circus-Truncated": "true", "X-Circus-File-Size": "2048" } })
+    expect(await readSessionFilePreviewResponse(text)).toEqual({ kind: "text", text: "hi", truncated: true, sizeBytes: 2048 })
+    const none = new Response("no", { status: 415, headers: { "X-Circus-File-Size": "7" } })
+    expect(await readSessionFilePreviewResponse(none)).toEqual({ kind: "unsupported", sizeBytes: 7 })
+    expect((await readSessionFilePreviewResponse(new Response("x", { headers: { "content-type": "text/plain" } }))).sizeBytes).toBe(-1)
+    const gone = new Response("no such file", { status: 404, headers: { "Circus-Error-Reason": "FILES_PATH_NOT_FOUND" } })
+    await expect(readSessionFilePreviewResponse(gone)).rejects.toMatchObject({ code: "not_found", reason: "FILES_PATH_NOT_FOUND" })
   })
 })

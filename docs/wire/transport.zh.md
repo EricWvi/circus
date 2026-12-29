@@ -109,7 +109,8 @@ ListDevices 和 ListWorkers 携带 `os_user` 和 `machine_duplicate`。
 控制面考虑前 32 个特性名称，并丢弃超出 1–64 字节的 `[a-z0-9_.]` 范围的
 条目。未知名称没有效果。daemon 在接受目录查询时声明
 `device_query.list_directory`，在接受 git remote 查询时声明
-`device_query.git_remote`，在运行 `prepare_workspace` 和 `remove_workspace`
+`device_query.git_remote`，在接受会话目录列表和文件预览查询时分别声明
+`device_query.list_session_files` 和 `device_query.preview_session_file`，在运行 `prepare_workspace` 和 `remove_workspace`
 设备调用时声明 `device_call.prepare_workspace` 和 `device_call.remove_workspace`
 （见“工作区准备”）。
 任一角色在作为已安装的用户服务运行（daemon 以 `circus daemon --service` 启动，
@@ -451,6 +452,7 @@ worker 链路的关闭和撤销会中止连接。
 | `TerminalReport.exited` | 8190 |
 | `JobSnapshot.jobs` 元素 | 4096（`MaxSnapshotJobs`） |
 | `ListDirectoryResult.entries` 元素 | 1000（`MaxDirectoryEntries`） |
+| `ListSessionFilesResponse.entries` 元素 | 5000（`MaxSessionFileEntries`） |
 | `ScanNativeMemoryResult.Scan.files`、`ScanNativeMemoryResult.Scan.skipped` | 各 200，应用层合计 200 |
 | `AttachmentTransferRequest.DeclareFiles.files` | 1000 |
 | `IssueRequest.Create.depends_on`、`IssueRequest.Update.add_depends_on`、`IssueRequest.Update.remove_depends_on`、`IssueRequest.Comments.comment_ids`、`IssueRequest.Search.queries` | 各 65534，受信封字段预算约束。issue 处理器执行更小的操作限制并返回拒绝。 |

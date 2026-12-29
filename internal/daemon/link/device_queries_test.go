@@ -389,3 +389,43 @@ func TestHelloDeclaresWorkspaceTools(t *testing.T) {
 		}
 	}
 }
+
+func TestSessionFilesTimeoutHoldsSlots(t *testing.T) {
+	started := make(chan bool, 2)
+	release := make(chan struct{})
+	h := start(t, func(opts *daemonlink.Options) {
+		daemonlink.SetSessionFileHandlerForTest(opts, func(_ context.Context, _ *circusv1.SessionFileQuery, list bool) *circusv1.DeviceQueryResult {
+			started <- list
+			<-release
+			return &circusv1.DeviceQueryResult{}
+		})
+	}, nil)
+	defer close(release)
+	l, _, hello := h.handshake(t)
+	for _, feature := range []string{wire.FeatureListSessionFiles, wire.FeaturePreviewSessionFile} {
+		if !slices.Contains(hello.Features, feature) {
+			t.Fatalf("missing %s", feature)
+		}
+	}
+	target := &circusv1.SessionFileQuery{Root: t.TempDir()}
+	sendDeviceQuery(t, l, &circusv1.DeviceQuery{RequestId: "listing", Query: &circusv1.DeviceQuery_ListSessionFiles{ListSessionFiles: target}})
+	if !recv(t, started) {
+		t.Fatal("expected listing")
+	}
+	sendDeviceQuery(t, l, &circusv1.DeviceQuery{RequestId: "preview", Query: &circusv1.DeviceQuery_PreviewSessionFile{PreviewSessionFile: target}})
+	if recv(t, started) {
+		t.Fatal("expected preview")
+	}
+	h.clk.Advance(5 * time.Second)
+	pending := map[string]bool{"listing": true, "preview": true}
+	for range 2 {
+		r := receive(t, l).GetDeviceQueryResult()
+		if !pending[r.GetRequestId()] || r.GetError().GetCode() != circusv1.DeviceQueryError_CODE_FILES_TIMEOUT {
+			t.Fatal(r)
+		}
+		delete(pending, r.RequestId)
+	}
+	if got := h.client.DeviceQuerySlotsInUseForTest(); got != 2 {
+		t.Fatalf("still blocked, slots = %d", got)
+	}
+}

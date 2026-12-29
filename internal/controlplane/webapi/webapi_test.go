@@ -137,6 +137,7 @@ func newHarness(t *testing.T, options ...func(*webapi.Config)) (*harness, *clien
 		t.Fatal(err)
 	}
 	svc.Register(mux)
+	svc.RegisterSessionFilePreview(mux, web)
 
 	// Set up the super user with the logged setup token.
 	var token string

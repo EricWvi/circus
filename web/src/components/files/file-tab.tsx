@@ -1,0 +1,135 @@
+// A file of the session's working directory, opened from the Files tab in
+// a tab of its own: the preview's one-row header (its name, size and
+// directory relative to the working directory; the Markdown switch;
+// Refresh, no Download and no Library), and its content read only: text
+// colored through the code view (cut at the preview's limit, which the tip
+// after the name says), Markdown rendered, an image, or its size and that
+// it can't be previewed. It is read again when the tab is selected again,
+// when a turn of the session ends and on Refresh, keeping what it shows
+// until the new read is there.
+
+import { RefreshCwIcon, TriangleAlertIcon } from "lucide-react"
+import { useState } from "react"
+import { useTranslation } from "react-i18next"
+
+import { serverMessage } from "@/api/errors"
+import { fileDirectory, fileName } from "@/api/session-files"
+import { DevOnly } from "@/components/dev-only"
+import { LibraryIcon } from "@/components/library/library-chip"
+import {
+  ImagePreview,
+  LoadFailed,
+  Loading,
+  Message,
+  NoPreview,
+  PreviewHeader,
+  PreviewNotes,
+  previewActionClass,
+  TextPreview,
+} from "@/components/library/preview-parts"
+import { textView } from "@/components/library/preview-read"
+import { Button } from "@/components/ui/button"
+import { formatSize } from "@/lib/library"
+import { isMarkdownName } from "@/lib/library-refs"
+import { cn } from "@/lib/utils"
+
+import { useSessionFilesInfo } from "./files-info"
+import { filesErrorText, isPathGone, lineBy, unavailableBy, type FilesLine } from "./files-text"
+import { UnavailableLine } from "./unavailable-line"
+import { useRereads, useSessionFile } from "./use-session-files"
+
+type FileTab = { id: string; kind: "file"; path: string; sizeBytes?: number }
+
+export function FileTabContent({ tab }: { tab: FileTab }) {
+  const info = useSessionFilesInfo()
+  if (!info) return null
+  return <SessionFile key={`${info.sessionId}/${tab.path}`} sessionId={info.sessionId} tab={tab} />
+}
+
+function SessionFile({ sessionId, tab }: { sessionId: string; tab: FileTab }) {
+  const { t } = useTranslation()
+  const info = useSessionFilesInfo()
+  const { path } = tab
+  const name = fileName(path)
+  const folder = fileDirectory(path)
+  const read = useSessionFile(sessionId, path)
+  const { value, error } = read
+  // The top row's line: the page knows why, or the last read said so (the
+  // files out of reach, or a passing failure while what was read stays).
+  const failedBy = lineBy(read)
+  const line: FilesLine | null = info?.blocker ?? failedBy
+  const refresh = read.refetch
+  useRereads(refresh, failedBy)
+  const [source, setSource] = useState(false)
+
+  const gone = isPathGone(error)
+  // What was read stays while it is read again, and when that fails with the
+  // files out of reach or for a passing reason; another failure takes its place.
+  const shown = value && (error === undefined || failedBy !== null) && !gone ? value : undefined
+  const size = shown && shown.sizeBytes >= 0 ? shown.sizeBytes : tab.sizeBytes
+  const text = shown?.kind === "text" ? shown : null
+  const view = text ? textView(name, text.text) : null
+
+  let body
+  if (gone) {
+    body = <Message icon={<TriangleAlertIcon className="size-4" />} text={t("files.file.notFound")} />
+  } else if (shown) {
+    body =
+      shown.kind === "text" ? (
+        <TextPreview name={name} text={shown.text} view={view!} source={source} />
+      ) : shown.kind === "image" ? (
+        <ImagePreview name={name} blob={shown.blob} />
+      ) : (
+        <NoPreview
+          text={t(shown.kind === "too_large" ? "library.panel.tooLarge" : "library.panel.noPreview")}
+          rows={[
+            [t("library.panel.kind"), t("library.items.file")],
+            ...(size === undefined ? [] : [[t("library.panel.size"), formatSize(size)] as [string, string]]),
+          ]}
+        />
+      )
+  } else if (error !== undefined && unavailableBy(error) !== null) {
+    body = <Message text={t("files.file.unreadable")} />
+  } else if (error !== undefined) {
+    body = (
+      <LoadFailed onRetry={refresh} text={t("files.file.loadFailed")}>
+        <p className="text-pretty">
+          {filesErrorText(error)}
+          <DevOnly> ({serverMessage(error)})</DevOnly>
+        </p>
+      </LoadFailed>
+    )
+  } else {
+    body = <Loading />
+  }
+
+  return (
+    <div className="flex h-full min-h-0 flex-col" data-file-tab>
+      <PreviewHeader
+        icon={<LibraryIcon name={name} kind="file" className="size-4 shrink-0" />}
+        name={name}
+        size={size !== undefined && !gone ? formatSize(size) : undefined}
+        folder={folder === "" ? undefined : folder}
+        tip={text && view ? <PreviewNotes truncated={text.truncated} tooLong={view.tooLong} /> : undefined}
+        state={line ? <UnavailableLine cause={line} /> : undefined}
+        view={view?.markdown ? { source, onChange: setSource } : isMarkdownName(name) && !gone && value === undefined && error === undefined ? "reserved" : null}
+        actions={
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            className={previewActionClass}
+            aria-label={t("files.refresh")}
+            title={t("files.refresh")}
+            onClick={refresh}
+            data-files-refresh
+          >
+            <RefreshCwIcon className={cn(read.fetching && "animate-spin")} />
+          </Button>
+        }
+      />
+      <div className="min-h-0 flex-1 overflow-auto" data-panel-body>
+        {body}
+      </div>
+    </div>
+  )
+}

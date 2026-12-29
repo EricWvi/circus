@@ -52,20 +52,10 @@ func (s *Service) queryDevice(ctx context.Context, name, path string, query *cir
 		return nil, invalidField("path", "path must be at most 4096 bytes and contain no NUL")
 	}
 
-	s.deviceQueryMu.Lock()
-	if s.deviceQueries[u.ID] >= maxUserDeviceQueries {
-		s.deviceQueryMu.Unlock()
+	if !s.takeDeviceQuery(u.ID) {
 		return nil, connect.NewError(connect.CodeResourceExhausted, errors.New("too many device queries in flight"))
 	}
-	s.deviceQueries[u.ID]++
-	s.deviceQueryMu.Unlock()
-	defer func() {
-		s.deviceQueryMu.Lock()
-		if s.deviceQueries[u.ID]--; s.deviceQueries[u.ID] == 0 {
-			delete(s.deviceQueries, u.ID)
-		}
-		s.deviceQueryMu.Unlock()
-	}()
+	defer s.releaseDeviceQuery(u.ID)
 
 	device, err := s.st.GetIdentityByName(ctx, store.KindDevice, u.ID, name)
 	if errors.Is(err, store.ErrNotFound) {
@@ -95,5 +85,23 @@ func (s *Service) queryDevice(ctx context.Context, name, path string, query *cir
 		return nil, connect.NewError(connect.CodeUnavailable, errors.New("the device is shutting down"))
 	default:
 		return nil, s.internal(ctx, "query device", errors.New("unexpected device query outcome: "+result.GetError().GetCode().String()))
+	}
+}
+
+func (s *Service) takeDeviceQuery(user string) bool {
+	s.deviceQueryMu.Lock()
+	defer s.deviceQueryMu.Unlock()
+	if s.deviceQueries[user] >= maxUserDeviceQueries {
+		return false
+	}
+	s.deviceQueries[user]++
+	return true
+}
+
+func (s *Service) releaseDeviceQuery(user string) {
+	s.deviceQueryMu.Lock()
+	defer s.deviceQueryMu.Unlock()
+	if s.deviceQueries[user]--; s.deviceQueries[user] == 0 {
+		delete(s.deviceQueries, user)
 	}
 }

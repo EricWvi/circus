@@ -170,18 +170,8 @@ func (r *Registry) CloseTerminal(ctx context.Context, req *connect.Request[pb.Cl
 }
 
 func (r *Registry) directory(ctx context.Context, sess store.Session) (string, error) {
-	var cwd string
-	var err error
-	if sess.Workspace {
-		var w store.Workspace
-		w, err = r.st.GetWorkspace(ctx, sess.ProjectID, sess.DeviceID)
-		if w.State == store.WorkspaceReady {
-			cwd = w.Path
-		}
-	} else {
-		cwd, err = sessions.StartDirectory(ctx, r.st, sess)
-	}
-	if err != nil || cwd == "" {
+	cwd, ready := sessions.ReadyDirectory(ctx, r.st, sess)
+	if !ready {
 		return "", problem(connect.CodeFailedPrecondition, "TERMINAL_FOLDER_NOT_READY")
 	}
 	return cwd, nil

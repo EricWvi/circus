@@ -8,6 +8,7 @@ import { fromJson, type JsonValue } from "@bufbuild/protobuf"
 import { LibraryItemSchema } from "@circus/proto/circus/v1/library_pb"
 
 import { ApiError, type ErrorCode } from "./errors"
+import { FILE_SIZE_HEADER } from "./session-files"
 import { reportIfUnauthenticated } from "./unauthenticated"
 import { toLibraryItem } from "./connect/library-item"
 import { observingServerTime } from "./connect/server-time"
@@ -170,18 +171,18 @@ export async function readPreviewResponse(res: Response): Promise<LibraryPreview
   return { kind: "unsupported" }
 }
 
-/** Reads a file's preview from the server (same origin, with the session cookie). */
-export async function fetchPreview({ signal, ...target }: LibraryPreviewTarget & { signal?: AbortSignal }): Promise<LibraryPreview> {
+/** Reads a preview at `url` from the server (same origin, with the session cookie), with `read`. */
+async function fetchPreviewAt<T>(url: string, signal: AbortSignal | undefined, read: (res: Response) => Promise<T>): Promise<T> {
   let res: Response
   try {
     // Never from the HTTP cache: a cached response's server time is stale.
-    res = await observingServerTime(fetch)(libraryPreviewPath(target), { credentials: "include", cache: "no-store", signal })
+    res = await observingServerTime(fetch)(url, { credentials: "include", cache: "no-store", signal })
   } catch (error) {
     if (signal?.aborted) throw new ApiError("canceled", "The preview was canceled.")
     throw new ApiError("unavailable", "Can't reach the server.", undefined, { cause: error })
   }
   try {
-    return await readPreviewResponse(res)
+    return await read(res)
   } catch (error) {
     if (signal?.aborted) throw new ApiError("canceled", "The preview was canceled.")
     throw reportIfUnauthenticated(
@@ -189,6 +190,37 @@ export async function fetchPreview({ signal, ...target }: LibraryPreviewTarget &
     )
   }
 }
+
+/** Reads a file's preview from the server. */
+export const fetchPreview = ({ signal, ...target }: LibraryPreviewTarget & { signal?: AbortSignal }): Promise<LibraryPreview> =>
+  fetchPreviewAt(libraryPreviewPath(target), signal, readPreviewResponse)
+
+/** Where a file of a session's working directory is previewed. */
+export const sessionFilePreviewPath = (sessionId: string, path: string) =>
+  `/v1/sessions/${encodeURIComponent(sessionId)}/files/preview?path=${encodeURIComponent(path)}`
+
+/**
+ * Reads a session file's preview response: as a Library preview, plus the
+ * file's whole size from `X-Circus-File-Size` (-1 when it is missing or
+ * isn't a size).
+ */
+export async function readSessionFilePreviewResponse(res: Response): Promise<LibraryPreview & { sizeBytes: number }> {
+  const header = res.headers.get(FILE_SIZE_HEADER)
+  const size = header !== null && /^\d+$/.test(header.trim()) ? Number(header.trim()) : -1
+  return { ...(await readPreviewResponse(res)), sizeBytes: size }
+}
+
+/** Reads a file of a session's working directory, as the device has it now. */
+export const fetchSessionFilePreview = ({
+  sessionId,
+  path,
+  signal,
+}: {
+  sessionId: string
+  path: string
+  signal?: AbortSignal
+}): Promise<LibraryPreview & { sizeBytes: number }> =>
+  fetchPreviewAt(sessionFilePreviewPath(sessionId, path), signal, readSessionFilePreviewResponse)
 
 /** Where one file of an upload goes: a new item, a new attachment, or a file of a folder upload. */
 export const fileUploadPath = (name: string) => `/v1/library/files?name=${encodeURIComponent(name)}`

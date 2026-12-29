@@ -56,6 +56,9 @@ const (
 	maxWorkspaceJSONBytes   = 6*(store.MaxPathBytes+store.MaxRepoURLBytes) + 1024
 	maxProjectResponseBytes = (16 << 20) + 6*store.MaxProjectsPerUser*store.MaxSetupScriptBytes + store.MaxProjectsPerUser*store.MaxProjectLocations*maxWorkspaceJSONBytes
 	maxMachineResponseBytes = 4 << 20
+	// A directory result can take 4 MiB on the wire. Allow sixfold JSON
+	// escaping plus the field names and enum values of 5000 entries.
+	maxSessionFileResponseBytes = 26 << 20
 	// maxSessionResponseBytes bounds one SessionService message. The
 	// largest are a full ListSessions (1000 sessions with titles of at most
 	// 1024 bytes, up to six times that in JSON, about 7 MiB), a GetSession
@@ -278,6 +281,9 @@ func (s *Service) Register(mux *http.ServeMux) {
 	path, h = circusv1connect.NewSessionServiceHandler(s, connect.WithReadMaxBytes(maxSessionRequestBytes),
 		connect.WithSendMaxBytes(maxSessionResponseBytes), connect.WithInterceptors(s.interceptor),
 		connect.WithCompression("gzip", nil, nil))
+	mux.Handle(path, withStreamWriter(h, s.writeTimeout))
+	path, h = circusv1connect.NewSessionFileServiceHandler(s, connect.WithReadMaxBytes(maxMachineRequestBytes),
+		connect.WithSendMaxBytes(maxSessionFileResponseBytes), connect.WithInterceptors(s.interceptor))
 	mux.Handle(path, withStreamWriter(h, s.writeTimeout))
 	s.registerLedger(mux)
 	s.registerMemory(mux)

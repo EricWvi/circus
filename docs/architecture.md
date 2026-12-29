@@ -227,6 +227,14 @@ The daemon runs a login shell on a pseudo-terminal for each
 subscription over the daemon link. The daemon keeps recent output in
 memory and reports live shells when the link returns. Workers take no part.
 
+### Session files
+
+For [Files](features/files.md), the Web API resolves the same device and
+directory as a new terminal. It uses [device queries](wire/daemon-link.md#session-files)
+to list one directory or preview one regular file. The daemon enforces the
+root in `internal/daemon/fstools`. Both sides use `internal/preview` for
+content recognition. The control plane keeps no copy after the response.
+
 ### Sessions and leases
 
 The session service on the worker link serves every session operation in

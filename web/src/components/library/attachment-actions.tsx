@@ -55,12 +55,14 @@ export function VersionMenu({ item, onChoose }: { item: LibraryItem; onChoose: (
       <DropdownMenuTrigger asChild>
         <button
           type="button"
-          className="flex shrink-0 items-center gap-0.5 rounded-sm px-1 text-foreground outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/50"
+          // Its text gives way when the row is short; the chevron stays.
+          className="flex max-w-full min-w-0 items-center gap-0.5 rounded-sm px-1 text-foreground outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset"
           aria-label={t("attachments.versions.choose", { version, latest })}
+          title={t("attachments.versions.of", { version, latest })}
           data-version-menu={version}
         >
-          {t("attachments.versions.of", { version, latest })}
-          <ChevronDownIcon className="size-3" aria-hidden />
+          <span className="min-w-0 truncate">{t("attachments.versions.of", { version, latest })}</span>
+          <ChevronDownIcon className="size-3 shrink-0" aria-hidden />
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="w-auto min-w-56">

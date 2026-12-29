@@ -1,0 +1,48 @@
+syntax = "proto3";
+
+package circus.v1;
+
+option go_package = "github.com/EricWvi/circus/gen/go/circus/v1;circusv1";
+
+// Read-only access to the caller's main session on its device. File previews
+// use GET /v1/sessions/{session}/files/preview?path=... with the same paths.
+service SessionFileService {
+  // Errors carry google.rpc.ErrorInfo:
+  // NOT_FOUND: NOT_FOUND (session), FILES_PATH_NOT_FOUND.
+  // INVALID_ARGUMENT: FILES_MAIN_SESSION_ONLY, FILES_INVALID_PATH,
+  // FILES_NOT_DIRECTORY, FILES_OUTSIDE_ROOT.
+  // FAILED_PRECONDITION: FILES_SESSION_ARCHIVED, FILES_FOLDER_NOT_READY.
+  // PERMISSION_DENIED: FILES_PERMISSION_DENIED.
+  // UNAVAILABLE: FILES_DEVICE_OFFLINE, FILES_TIMEOUT.
+  rpc ListSessionFiles(ListSessionFilesRequest) returns (ListSessionFilesResponse);
+}
+
+message ListSessionFilesRequest {
+  string session_id = 1;
+  // Empty for the working directory. Otherwise slash-separated relative
+  // components without empty, "." or ".." components or NUL. Up to 4096 bytes.
+  string path = 2;
+}
+
+message ListSessionFilesResponse {
+  // Absolute working directory on the device, for display.
+  string root = 1;
+  // Directories first, then all other entries, each group in byte order.
+  repeated SessionFileEntry entries = 2;
+  bool truncated = 3;
+}
+
+message SessionFileEntry {
+  enum Kind {
+    KIND_UNSPECIFIED = 0;
+    KIND_DIRECTORY = 1;
+    KIND_FILE = 2;
+    // Includes special files and broken or escaping symbolic links.
+    KIND_OTHER = 3;
+  }
+  string name = 1;
+  Kind kind = 2;
+  // Present for regular files, including empty ones.
+  optional int64 size_bytes = 3;
+  bool symlink = 4;
+}

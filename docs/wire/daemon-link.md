@@ -84,9 +84,10 @@ stream, and a later cursor-bearing reopen returns `STATE_LOST`.
 ## Device queries on daemon links
 
 `DaemonDownlink.device_query` asks the daemon for read-only information
-outside a session. The control plane gives each query a fresh
+outside the device call path. The control plane gives each query a fresh
 `request_id` and tracks at most 16 on the current connection. It drops
-unmatched results, removes requests on cancellation or after 10 seconds,
+unmatched results, removes requests on cancellation or after 10 seconds
+without a valid response or preview chunk,
 and fails pending requests as soon as the link closes or is superseded.
 Queries have no persistent state, boot ID, resend or deduplication.
 
@@ -94,11 +95,48 @@ Queries have no persistent state, boot ID, resend or deduplication.
 query error or the result for the requested query kind. An ID outside
 1–128 bytes of `[A-Za-z0-9_-]` gets `CODE_INVALID` with an empty ID. A
 missing or unknown query type gets `CODE_UNSUPPORTED`. The daemon runs
-up to four device queries concurrently across both kinds and answers
+up to four device queries concurrently across all kinds and answers
 additional queries with `CODE_BUSY`. During shutdown it uses `CODE_SHUTTING_DOWN`
 while the link can still send. An empty or mismatched outcome fails the
-pending request. The Web API limits `MachineService.ListDirectory` and
-`MachineService.GetGitRemote` to eight combined in-flight requests per user.
+pending request. The Web API shares eight in-flight slots per user across
+`MachineService.ListDirectory`, `MachineService.GetGitRemote`, session file
+listings and session file previews.
+
+### Session files
+
+`list_session_files` and `preview_session_file` require the respective
+Hello features `device_query.list_session_files` and
+`device_query.preview_session_file`. Both carry a `SessionFileQuery` with
+the absolute session root and a relative path, each at most 4096 UTF-8
+bytes without NUL. Only the empty path can name the root directly.
+The daemon pins the resolved root and reads each symbolic link through
+that handle. It rejects an escaping target before probing it, including
+at intermediate links. Listings mark such links as `OTHER`. Direct access
+returns `CODE_FILES_OUTSIDE_ROOT`. A loop or a chain exceeding 40 links
+appears as `OTHER` and returns `CODE_FILES_NOT_FOUND` on access.
+
+A listing returns one `ListSessionFilesResponse` in a query result.
+The daemon reads up to 20,000 names in batches of 256 and returns at most
+5,000 entries in [Files order](../features/files.md#limits). The 4 MiB
+query result envelope limit still applies.
+
+A preview returns one or more `SessionFilePreview` results with the same
+request ID and whole file size. Each carries a byte offset starting at
+zero and up to 192 KiB of data. A chunk with `more` set must be full.
+Only an empty file has a zero-length chunk. The daemon waits for each
+socket write before sending the next chunk on the same ordering key.
+The gateway rejects gaps, overlaps, size changes and totals above 20 MiB.
+It assembles the bytes in memory for the Web API to type. An error,
+timeout or link loss discards incomplete previews. Each valid nonfinal
+chunk renews the gateway's ten-second wait. The entire preview query
+expires five minutes after it starts, even if data is still arriving.
+
+Both operations allow five seconds for filesystem work. A blocked syscall
+keeps its slot until it returns. The daemon allows five seconds for
+each preview chunk's socket write. Failures use `DeviceQueryError` with the
+`CODE_FILES_` codes in `daemon_link.proto` or a common query error.
+
+### Directory picker and Git remote
 
 Directory listings resolve empty paths, `~`, and `~/...` using the
 daemon user's home. Other paths must be absolute. Paths must be valid

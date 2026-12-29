@@ -120,6 +120,14 @@ Library 资源拒绝会包含 `google.rpc.ErrorInfo`，域为 `circus`，原因�
 
 每次写入只保留该用户最新的 100 条通知。列表不显示超过 30 天的通知。控制面每 10 分钟清理注册令牌和 Web 会话时，一并删除过期通知。
 
+## 会话文件
+
+[SessionFileService](../proto/circus/v1/session_file.proto) 的 `ListSessionFiles(session_id, path)` 列出一层目录，返回根目录绝对路径、排好序的条目和截断标记。每个条目都带名称、类型和符号链接标记，只有文件带 `size_bytes`。
+
+`GET /v1/sessions/{session}/files/preview?path=...` 要求恰好一个 path 参数，沿用资料空间的预览类型和响应头，包括文本截断时的 `Circus-Truncated: true`。预览成功（200）、图片过大（413，`FILE_TOO_LARGE`）和普通文件类型不支持预览（415）时，`X-Circus-File-Size` 返回文件的十进制总字节数。目录或特殊文件的 415 响应以及其他错误响应都不带该头。
+
+两种请求都要求所有者的浏览器登录会话。RPC 用 `google.rpc.ErrorInfo` 报告原因。HTTP 错误使用纯文本和 `Circus-Error-Reason`。参数无效返回 400，权限不足返回 403，会话或路径不存在返回 404，前置条件不满足返回 409，设备不可用或超时返回 503。查询槽位已满时返回 `RESOURCE_EXHAUSTED`（429）和 `FILES_BUSY`。详见[会话文件](features/files.zh.md)。
+
 ## 交互式终端
 
 [TerminalService](../proto/circus/v1/terminal.proto) 使用浏览器会话 Cookie。`CreateTerminal` 接收主会话 ID 和列数、行数。可选的 `client_request_id` 最多包含 64 个 ASCII 字母、数字、下划线或连字符。在同一会话中用它重试会返回仍然存活的同一个终端。调用会等到 shell 启动后才返回终端 ID。`CloseTerminal` 可以重复调用。错误详情为 `TERMINAL_BUSY` 时，先请用户确认，再带 `force` 重试。其他错误原因见协议。daemon 重启导致终端结束时，用户会收到一条含设备名称和数量的 `TerminalsEnded` 通知。

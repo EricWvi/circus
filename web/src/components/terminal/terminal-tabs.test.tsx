@@ -86,7 +86,7 @@ async function renderSession({
 const panel = () => document.querySelector<HTMLElement>("[data-tab-panel]")!
 const tabTitles = () => within(panel()).getAllByRole("tab").map((tab) => tab.textContent)
 const card = () => within(panel()).getByRole("button", { name: "Terminal" })
-const blockedLine = () => panel().querySelector<HTMLElement>("#terminal-blocked-line")!
+const blockedLine = () => panel().querySelector<HTMLElement>("#new-tab-blocked-line")!
 const keepNothing = () => localStorage.removeItem("circus.tabPanel")
 
 async function showNewTab() {
@@ -125,7 +125,7 @@ describe("the new tab's Terminal card", () => {
     await showNewTab()
     expect((card() as HTMLButtonElement).disabled).toBe(true)
     expect(blockedLine().textContent).toBe(text)
-    expect(card().getAttribute("aria-describedby")).toBe("terminal-blocked-line")
+    expect(card().getAttribute("aria-describedby")).toBe("new-tab-blocked-line")
   })
 
   it("is disabled once the session has 8 terminals", async () => {
