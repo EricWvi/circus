@@ -97,6 +97,17 @@ afterEach(async () => {
   await i18n.changeLanguage("en")
 })
 
+/** What a button's tooltip says: shown by pointing at it. */
+async function tipOf(button: HTMLElement): Promise<string> {
+  fireEvent.pointerMove(button, { pointerType: "mouse" })
+  await advance(800)
+  const text = screen.getByRole("tooltip").textContent ?? ""
+  fireEvent.pointerLeave(button, { pointerType: "mouse" })
+  fireEvent.keyDown(document.body, { key: "Escape" })
+  await advance(50)
+  return text
+}
+
 describe("the session page's tab panel", () => {
   it("opens a chip's item in a tab beside the conversation, another in a second tab, and the same one selects its tab", async () => {
     await renderPanel()
@@ -238,13 +249,13 @@ describe("the session page's tab panel", () => {
 
   it("says the shortcut in its buttons' tooltips", async () => {
     await renderPanel()
-    expect(toggle()!.title).toBe("Show tabs (Ctrl+`)")
+    expect(await tipOf(toggle()!)).toBe("Show tabs (Ctrl+`)")
     fireEvent.click(toggle()!)
     await advance(50)
-    expect(hideButton().title).toBe("Hide tabs (Ctrl+`)")
+    expect(await tipOf(hideButton())).toBe("Hide tabs (Ctrl+`)")
     await i18n.changeLanguage("zh-CN")
     await advance(0)
-    expect(within(panel()!).getByRole("button", { name: "隐藏标签页" }).title).toBe("隐藏标签页（Ctrl+`）")
+    expect(await tipOf(within(panel()!).getByRole("button", { name: "隐藏标签页" }))).toBe("隐藏标签页（Ctrl+`）")
   })
 
   it("hides when its last tab closes, selecting the next tab before that", async () => {
@@ -433,13 +444,13 @@ describe("the session page's tab panel", () => {
     expect(tabTitles()).toEqual(["notes.md"])
     expect(within(panel()!).queryByRole("button", { name: "New tab" })).toBeNull()
     expect(within(panel()!).getByRole("button", { name: "Maximize" })).toBeTruthy()
-    expect(hideButton().title).toBe("Hide tabs")
+    expect(await tipOf(hideButton())).toBe("Hide tabs")
     await press(content()!, SHORTCUT)
     expect(panel()).not.toBeNull()
     // Hiding keeps the tab, and the toggle shows it again.
     fireEvent.click(hideButton())
     await advance(50)
-    expect(toggle()!.title).toBe("Show tabs")
+    expect(await tipOf(toggle()!)).toBe("Show tabs")
     fireEvent.click(toggle()!)
     await advance(50)
     expect(tabTitles()).toEqual(["notes.md"])

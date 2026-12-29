@@ -25,6 +25,7 @@ import { createPortal } from "react-dom"
 import { useTranslation } from "react-i18next"
 
 import { Button } from "@/components/ui/button"
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet"
 import { useIsMobile } from "@/hooks/use-mobile"
 import { startKeyboardNavigation } from "@/lib/input-modality"
@@ -720,44 +721,56 @@ function TabRow({
         })}
       </div>
       {onNew && (
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          className={iconButton}
-          aria-label={t("tabPanel.newTab")}
-          title={t("tabPanel.newTab")}
-          onClick={onNew}
-          data-new-tab-button
-        >
-          <PlusIcon />
-        </Button>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              className={iconButton}
+              aria-label={t("tabPanel.newTab")}
+              onClick={onNew}
+              data-new-tab-button
+            >
+              <PlusIcon />
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent side="bottom">{t("tabPanel.newTab")}</TooltipContent>
+        </Tooltip>
       )}
       <div className="ml-auto flex shrink-0 items-center gap-0.5">
         {onMaximize && (
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            className={iconButton}
-            aria-label={t(maximized ? "tabPanel.restore" : "tabPanel.maximize")}
-            title={t(maximized ? "tabPanel.restore" : "tabPanel.maximize")}
-            onClick={onMaximize}
-            data-maximize-button
-          >
-            {maximized ? <Minimize2Icon /> : <Maximize2Icon />}
-          </Button>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                className={iconButton}
+                aria-label={t(maximized ? "tabPanel.restore" : "tabPanel.maximize")}
+                onClick={onMaximize}
+                data-maximize-button
+              >
+                {maximized ? <Minimize2Icon /> : <Maximize2Icon />}
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent side="bottom">{t(maximized ? "tabPanel.restore" : "tabPanel.maximize")}</TooltipContent>
+          </Tooltip>
         )}
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          className={iconButton}
-          aria-label={hideLabel}
-          aria-keyshortcuts={shortcut ? "Control+`" : undefined}
-          title={shortcut ? t("tabPanel.withShortcut", { action: hideLabel, shortcut: SHORTCUT }) : hideLabel}
-          onClick={onHide}
-          data-tab-panel-hide
-        >
-          <PanelRightCloseIcon />
-        </Button>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              className={iconButton}
+              aria-label={hideLabel}
+              aria-keyshortcuts={shortcut ? "Control+`" : undefined}
+              onClick={onHide}
+              data-tab-panel-hide
+            >
+              <PanelRightCloseIcon />
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent side="bottom">{shortcut ? t("tabPanel.withShortcut", { action: hideLabel, shortcut: SHORTCUT }) : hideLabel}</TooltipContent>
+        </Tooltip>
       </div>
     </div>
   )
@@ -777,18 +790,22 @@ export function TabPanelToggle() {
   const { toggle, shown, shortcut, takeToggle } = panel
   const label = t("tabPanel.show")
   return (
-    <Button
-      ref={takeToggle}
-      variant="ghost"
-      size="icon-sm"
-      aria-label={label}
-      aria-expanded={shown}
-      aria-keyshortcuts={shortcut ? "Control+`" : undefined}
-      title={shortcut ? t("tabPanel.withShortcut", { action: label, shortcut: SHORTCUT }) : label}
-      onClick={toggle}
-      data-tab-panel-toggle
-    >
-      <PanelRightOpenIcon />
-    </Button>
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <Button
+          ref={takeToggle}
+          variant="ghost"
+          size="icon-sm"
+          aria-label={label}
+          aria-expanded={shown}
+          aria-keyshortcuts={shortcut ? "Control+`" : undefined}
+          onClick={toggle}
+          data-tab-panel-toggle
+        >
+          <PanelRightOpenIcon />
+        </Button>
+      </TooltipTrigger>
+      <TooltipContent side="bottom">{shortcut ? t("tabPanel.withShortcut", { action: label, shortcut: SHORTCUT }) : label}</TooltipContent>
+    </Tooltip>
   )
 }

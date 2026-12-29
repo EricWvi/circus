@@ -12,6 +12,7 @@ import { useClient } from "@/api/context"
 import { loadedAttachments, useSessionAttachments } from "@/api/library-hooks"
 import type { LibraryItem } from "@/api/types"
 import { Button } from "@/components/ui/button"
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Spinner } from "@/components/ui/spinner"
 import { useOverlayFocus } from "@/hooks/use-overlay-focus"
@@ -33,17 +34,21 @@ export function AttachmentsButton() {
   const openAttachments = panel?.openAttachments
   if (!openAttachments) return null
   return (
-    <Button
-      variant="ghost"
-      size="icon-sm"
-      aria-label={t("attachments.title")}
-      title={t("attachments.title")}
-      aria-pressed={panel.listing}
-      data-attachments-button
-      onClick={() => openAttachments()}
-    >
-      <PaperclipIcon />
-    </Button>
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          aria-label={t("attachments.title")}
+          aria-pressed={panel.listing}
+          data-attachments-button
+          onClick={() => openAttachments()}
+        >
+          <PaperclipIcon />
+        </Button>
+      </TooltipTrigger>
+      <TooltipContent side="bottom">{t("attachments.title")}</TooltipContent>
+    </Tooltip>
   )
 }
 
