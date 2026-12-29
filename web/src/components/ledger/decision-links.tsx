@@ -34,11 +34,13 @@ export function DecisionLinks({ projectId, numbers }: { projectId: string; numbe
   ))
 }
 
-/** An area whose decision links navigate within the app and show a preview. */
+/**
+ * An area whose decision links navigate within the app and show a preview.
+ * One element, which takes `className`: a wrapper around it would sit
+ * between the area and its parent, and an area that is a flex item (the
+ * scrolling body of the session's Ledger panel) would no longer be sized by
+ * its parent.
+ */
 export function DecisionRefArea({ children, className }: { children: ReactNode; className?: string }) {
-  return (
-    <RefPreviewLayer>
-      <div className={cn(refStyles, className)}>{children}</div>
-    </RefPreviewLayer>
-  )
+  return <RefPreviewLayer className={cn(refStyles, className)}>{children}</RefPreviewLayer>
 }
