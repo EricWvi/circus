@@ -51,7 +51,8 @@ The row at the top of the panel is as high as the session's title row
 (48px), so the two line up, and its buttons are centered the same way.
 From the left: the tabs, then "+" (a new tab), and at the far right
 Maximize (or Restore) and the hide button. When the tabs don't fit, they
-scroll sideways (a mouse wheel scrolls them too), and "+" and the buttons at
+scroll sideways (a mouse wheel scrolls them too) without a scrollbar: the
+faded edge says there is more. "+" and the buttons at
 the right end stay where they are. "+" moves only as the user opens or
 closes tabs. The selected tab scrolls into view.
 
@@ -106,8 +107,11 @@ nothing.
   the new tab goes. The terminal's card first shows the terminal starting
   in the tab, titled "Terminal", and the tab gives its place to the
   terminal once it is there. When a card can't be used, it is disabled and
-  one line under the cards says why; the group sits at the top of the tab
-  and the line's room (two lines) is always there, so it moves nothing.
+  one line under the cards says why; the group (its heading and
+  cards) is centered in the tab sideways and stands a little above the
+  middle (two parts of the free height over it, three under: dead center
+  looks low), and the line hangs under it
+  without taking room, so it moves nothing.
   The Terminal and Files cards are disabled while the session is archived,
   its folder isn't ready or its device is offline, and the Terminal card
   also when the session has 8 terminals or the terminal service can't be

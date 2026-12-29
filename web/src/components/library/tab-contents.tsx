@@ -117,13 +117,17 @@ export function NewTabContent({ tab, chooseAttachments, chooseTerminal, chooseFi
   const card =
     "flex h-20 min-w-0 flex-col items-start justify-between rounded-lg border p-3 text-left text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
   return (
-    // At the top, so the line under the cards (why a card is disabled)
-    // moves nothing above it.
-    <section aria-labelledby={headingId} className="flex flex-col gap-2 p-4" data-new-tab>
+    // In the middle of the tab sideways, and a little above the middle
+    // (two parts of the free height over it, three under): dead center
+    // looks low. The line under the cards (why a card is disabled) hangs
+    // below the group without taking room, so the group is placed by its
+    // heading and cards and the line moves nothing.
+    <div className="grid h-full min-h-0 grid-rows-[2fr_auto_3fr] justify-items-center overflow-auto p-4">
+    <section aria-labelledby={headingId} className="relative row-start-2 flex w-full max-w-md flex-col gap-2" data-new-tab>
       <h2 id={headingId} className="text-xs font-medium text-muted-foreground">
         {t("tabPanel.open")}
       </h2>
-      <div className="grid grid-cols-[repeat(auto-fill,minmax(9rem,1fr))] gap-2">
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(8rem,1fr))] gap-2">
         <TerminalCard className={card} onChoose={chooseTerminal} />
         <FilesCard className={card} onChoose={chooseFiles} />
         <button type="button" className={cn(card, "cursor-pointer hover:bg-muted")} onClick={chooseAttachments}>
@@ -133,6 +137,7 @@ export function NewTabContent({ tab, chooseAttachments, chooseTerminal, chooseFi
       </div>
       <BlockedLine />
     </section>
+    </div>
   )
 }
 
@@ -172,7 +177,7 @@ function BlockedLine() {
   return (
     <p
       id={BLOCKED_LINE_ID}
-      className="min-h-10 text-sm text-muted-foreground"
+      className="absolute inset-x-0 top-full mt-2 min-h-10 text-sm text-muted-foreground"
       data-terminal-blocked={terminal ?? undefined}
       data-files-blocked={files ?? undefined}
     >

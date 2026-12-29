@@ -652,7 +652,8 @@ function TabRow({
       />
       <div
         ref={list}
-        className="relative flex min-w-0 items-center gap-0.5 overflow-x-auto"
+        // No scrollbar: the faded edges say there is more, and a wheel scrolls it.
+        className="no-scrollbar relative flex min-w-0 items-center gap-0.5 overflow-x-auto"
         style={
           edges.start || edges.end
             ? {
