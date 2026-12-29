@@ -22,7 +22,8 @@
     "kind": "KIND_ERROR",
     "ephemeral": false,
     "payload": {
-      "message": "scripted worker error"
+      "message": "scripted worker error",
+      "scope": "turn"
     }
   },
   {

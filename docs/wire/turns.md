@@ -376,8 +376,9 @@ in mind.`, each question and answer a JSON string, an answer being its
 selected labels and then the user's own text joined with `, `. A
 subagent's `AskUserQuestion` is denied without an approval; an input over
 32 KiB is denied without asking, and one the control plane refuses as
-INVALID is denied with the reason (the user sees an `ERROR` event); the
-model is told it may ask again with a corrected call. In `dontAsk` mode the
+INVALID is denied with the reason (the user sees an `ERROR` event of
+scope `step`, code `question_request_failed`); the model is told it may
+ask again with a corrected call. In `dontAsk` mode the
 CLI denies `AskUserQuestion` itself, before `canUseTool`: no question is
 asked, and that denial (a `permission_denied`, then a result denial) never
 becomes an approval.
@@ -476,9 +477,9 @@ The payload preserves the entire SDK message. Status and API retry messages
 are ephemeral. Notices can precede the turn or arrive while idle. They do not
 start a turn. Compaction boundaries, model refusal fallback and no-fallback
 messages, and informational messages are durable. The informational tag
-`auto_mode_no_server_check` keeps its ERROR event. A rejected or allowed_warning
-rate limit event is durable when its status or window type differs from the
-previous rate limit event. An allowed event resets this comparison. Usage
+`auto_mode_no_server_check` keeps its ERROR event (scope `step`, no
+code). A rejected or allowed_warning rate limit event is durable when
+its status or window type differs from the previous rate limit event. An allowed event resets this comparison. Usage
 reports continue independently. Model IDs and retracted message UUIDs come
 directly from the CLI.
 
@@ -567,27 +568,72 @@ after the release without a notice.
 | Field | Type and meaning |
 | --- | --- |
 | `message` | Worker error description string, in English. It is the worker's or a CLI's own words about what went wrong, so the Web UI shows it only in developer mode |
-| `code` | Optional snake_case string naming the cause, present only when the user can do something about it. Without a code the error is internal |
+| `scope` | `turn`, `start` or `step`: what the error means for the session's turn (below). Every ERROR the worker sends has one |
+| `code` | Optional snake_case string naming the cause, or what failed, present only when the Web UI has words for it. Without a code the error is internal |
 
-An error with a code is one the user can fix or wait out, and the Web UI
-says it in its own words, in every language, to every user. Every other
-error has no code: the Web UI then says only that the turn ended with an
-error. The worker sends these codes:
+The scope says what became of the turn. The worker decides by its own
+state, not by the code: a failure while a turn it reported started is
+running (it has a turn number) ends that turn; one while none is running
+kept a turn from starting.
 
-| Code | Cause | Published when |
-| --- | --- | --- |
-| `agent_not_installed` | The session's agent is not installed on the worker that took its lease | Claude Code: at lease start, when the worker has no Claude Code at its version. Codex: when starting the app-server finds no Codex, through the worker's failure error (`The worker failed: …`) |
-| `cwd_not_directory` | The session's working directory is missing on its device, or can't be read there | At lease start, when a local session's directory is missing, or when the device answers the project context call with an error that is not a daemon fault: the daemon gives one only when it can't read the directory as one, which is the same whether it is missing, a file, or behind a folder it may not read |
-| `device_unavailable` | A remote Codex session cannot run on its device right now | When a Codex session releases its lease because the device or its tunnel is offline or gone, or because no tunnel is available (the limit on tunnels is reached); pending input waits until it can run |
+- `turn`: the turn ended with the error, and its ENDED (and its RESULT)
+  reports ERROR. The CLI exited or failed during the turn, the transcript
+  could not be saved (a `mirror_error`: one ERROR per failure, the later
+  appends that fail with it are only logged; the Codex rollout) or
+  repaired (for Codex, a failure while the failed turn's transcript is
+  repaired is that turn's), the worker failed during the turn, or a
+  remote Codex session's device went away while the turn's input was
+  being prepared (`device_unavailable`; the input waits for the device).
+- `start`: no turn could start. The worker releases the lease while no
+  turn of its runs and the input stays pending for the next lease. The
+  session's agent is not installed, its working directory is missing, a
+  remote Codex session's device is unavailable (released IDLE), the
+  session is for an agent kind the worker does not run, its permission
+  mode is unknown, the device's project context timed out or failed with a
+  daemon fault (`DeviceResult.fault`: a panic, an internal error, a result
+  too large), the Codex thread history is missing from the transcript
+  store (released CODEX_THREAD_LOST, which makes the session read-only),
+  or the worker failed with no turn running: the CLI exited or failed
+  before `system/init` or while idle, the device tools are unavailable,
+  Codex failed to open or resume its thread or to read the model list, or
+  its app-server was retired.
+- `step`: something failed inside a turn that goes on, and the turn's own
+  RESULT says how it ended. The control plane refused an approval or
+  question request (the tool call is denied and the model told), switching
+  the CLI's model or effort failed (the input goes on under whatever the
+  CLI runs), an event was too large to publish (this error replaces it,
+  also between turns), a Codex steer failed for another reason than the
+  turn having ended (the input waits for the next turn), or the Claude
+  Code CLI sent its `auto_mode_no_server_check` notice.
 
-The other errors carry no code: an agent kind the worker does not run, an
-unknown permission mode, the project context timing out or failing with
-a daemon fault (`DeviceResult.fault`: a panic, an internal error, a result
-too large), a CLI that exits
-or fails, a transcript that cannot be saved, repaired or found, a rejected
-approval or question request, a failed model or effort switch, an event
-too large to publish, a failed steer, the Claude Code CLI's
-`auto_mode_no_server_check` notice, and any other worker failure.
+A code names a cause the user can fix or wait out (the `start` codes),
+or what failed inside a turn (the `step` codes), and the Web UI says it in
+its own words, in every language, to every user. Without a code the Web UI
+says only that the turn ended, couldn't start or that something went wrong
+while it goes on. The worker sends these codes:
+
+| Code | Scope | Cause | Published when |
+| --- | --- | --- | --- |
+| `agent_not_installed` | `start` | The session's agent is not installed on the worker that took its lease | Claude Code: at lease start or when a CLI would start, when the worker has no Claude Code at its version. Codex: when starting the app-server finds no Codex, through the worker's failure error (`The worker failed: …`) |
+| `cwd_not_directory` | `start` | The session's working directory is missing on its device, or can't be read there | At lease start, when a local session's directory is missing, or when the device answers the project context call with an error that is not a daemon fault: the daemon gives one only when it can't read the directory as one, which is the same whether it is missing, a file, or behind a folder it may not read |
+| `device_unavailable` | `start`, or `turn` once the turn was reported started | A remote Codex session cannot run on its device right now | When a Codex session releases its lease because the device or its tunnel is offline or gone, or because no tunnel is available (the limit on tunnels is reached); pending input waits until it can run. When the device goes away after the turn was reported started (its input still being prepared, attachments moving), the release ends that turn with ERROR |
+| `approval_request_failed` | `step` | The control plane refused a tool approval request (RequestApproval rejected, for example LIMIT) | Claude Code: from `canUseTool`, and the call is denied. Codex: when declining an approval request in ask mode |
+| `question_request_failed` | `step` | The control plane refused a question request | Claude Code: the model's `AskUserQuestion` (see above). Codex: `item/tool/requestUserInput` |
+| `event_too_large` | `step` | One view event was over the size a worker may publish | When the worker replaces that event by this error; the message names its kind and size |
+| `model_switch_failed` | `step` | Switching the CLI's model before an input failed | Claude Code: `setModel` was refused or timed out, or another setting's switch was still unanswered |
+| `effort_switch_failed` | `step` | Switching the CLI's effort before an input failed | Claude Code: as for the model, with `applyFlagSettings({effortLevel})` |
+
+A failed model or effort switch is a `step` error whether or not the
+worker can tell which value then runs: after a refusal the previous value
+stays, but a switch that timed out leaves it unknown until the CLI answers
+late. ReportSettings carries only the permission mode and speed, so no
+SETTING_CHANGED records a model or effort the CLI kept. (The Web UI reads
+a SETTING_CHANGED of setting `model`, its `chosen` and `effective` model
+ids, which nothing sends yet.)
+
+The control plane keeps an agent's last error for its stop notification
+(`agent_stopped`); it skips `step` errors, which are never the turn's or
+the launch's problem.
 
 A Codex turn's own failures arrive as `CODEX_ERROR` events, the
 app-server's error notification as it sent it. Their

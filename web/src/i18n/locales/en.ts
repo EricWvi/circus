@@ -1324,10 +1324,12 @@ export const en = {
     ledgerMergedNoNumbers: "Ledger changes merged.",
     ledgerDiscarded: "Ledger changes discarded: {{reason}}",
     ledgerDiscardedNoReason: "Ledger changes discarded.",
-    // The permission mode or speed runs other than chosen (the CLI refused or changed it): the conversation's line, and the action error line of the tab that changed it.
+    // The permission mode, model, speed or effort runs other than chosen (the CLI refused or changed it): the conversation's line, and the action error line of the tab that changed it.
+    // A model's {{effective}} and {{chosen}} are model names.
     settingChanged: {
       // The CLI's reason follows in developer mode.
       permissionMode: "Permission mode is {{effective}}, not {{chosen}} as chosen",
+      model: "Model is {{effective}}, not {{chosen}} as chosen",
       speed: "Speed is {{effective}}, not {{chosen}} as chosen",
       effort: "Effort is {{effective}}, not {{chosen}} as chosen",
     },
@@ -1377,6 +1379,20 @@ export const en = {
     // CLI's own message follows either in developer mode.
     turnError: "The turn ended with an error: {{reason}}",
     turnFailed: "The turn ended with an error",
+    // No turn could start (the input waits for the next try); {{reason}} as in turnError.
+    turnNotStarted: "The turn couldn't start: {{reason}}",
+    turnNotStartedPlain: "The turn couldn't start",
+    // Something failed inside a turn that goes on: one quiet line, by the
+    // worker's code. The worker's own message follows in developer mode.
+    stepError: {
+      approval_request_failed: "Couldn't ask you to approve this. The tool call was denied.",
+      question_request_failed: "Couldn't ask you the question.",
+      event_too_large: "One item was too large to show.",
+      model_switch_failed: "Couldn't confirm that the model switched.",
+      effort_switch_failed: "Couldn't confirm that the effort switched.",
+      // No code, or one this client doesn't know.
+      other: "Something went wrong. The turn goes on.",
+    },
     // Why a turn failed, by the code of its cause, when the user can do
     // something about it.
     turnErrorCode: {

@@ -34,11 +34,18 @@ export function permissionModeName(mode: string, agent: AgentKind): string {
 }
 
 /**
- * What a `setting_changed` event says, in the UI's language. Without the
- * CLI's reason, which is its own code or error text: developer mode shows
- * it after this.
+ * What a `setting_changed` event says, in the UI's language, a model by
+ * `modelName` (the id itself without one). Without the CLI's reason,
+ * which is its own code or error text: developer mode shows it after this.
  */
-export function settingChangedText(event: SettingChangedEvent, agent: AgentKind): string {
+export function settingChangedText(
+  event: SettingChangedEvent,
+  agent: AgentKind,
+  modelName: (modelId: string) => string = (modelId) => modelId,
+): string {
+  if (event.setting === "model") {
+    return i18n.t("session.settingChanged.model", { chosen: modelName(event.chosen), effective: modelName(event.effective) })
+  }
   if (event.setting === "permission_mode") {
     return i18n.t("session.settingChanged.permissionMode", {
       chosen: permissionModeName(sessionPermissionMode(event.chosen, agent), agent),

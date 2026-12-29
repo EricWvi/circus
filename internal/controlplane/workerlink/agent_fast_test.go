@@ -105,7 +105,7 @@ func TestAgentStartFailureOncePerInputOrTurn(t *testing.T) {
 		t.Helper()
 		epoch := uint64(peerLease(t, l, agent.ID, now).Epoch)
 		if path != "" {
-			peerSessionOp(t, l, wc.Publish(agent.ID, epoch, 1, &pb.PublishEvents_Event{Kind: pb.SessionEvent_KIND_ERROR, Json: `{"message":"missing ` + path + `"}`}))
+			peerSessionOp(t, l, wc.Publish(agent.ID, epoch, 1, &pb.PublishEvents_Event{Kind: pb.SessionEvent_KIND_ERROR, Json: `{"message":"missing ` + path + `","scope":"start","code":"cwd_not_directory"}`}))
 		}
 		for range 2 {
 			peerSessionOp(t, l, wc.Release(agent.ID, epoch, pb.ReleaseLease_REASON_ERROR))
@@ -130,7 +130,7 @@ func TestAgentStartFailureOncePerInputOrTurn(t *testing.T) {
 
 	send("last")
 	epoch = uint64(peerLease(t, l, agent.ID, now).Epoch)
-	peerSessionOp(t, l, wc.Publish(agent.ID, epoch, 1, &pb.PublishEvents_Event{Kind: pb.SessionEvent_KIND_ERROR, Json: `{"message":"deleting"}`}))
+	peerSessionOp(t, l, wc.Publish(agent.ID, epoch, 1, &pb.PublishEvents_Event{Kind: pb.SessionEvent_KIND_ERROR, Json: `{"message":"deleting","scope":"start"}`}))
 	must(t, l.st.MarkSessionDeleting(ctx, agent.ID, now))
 	peerSessionOp(t, l, wc.Release(agent.ID, epoch, pb.ReleaseLease_REASON_ERROR))
 

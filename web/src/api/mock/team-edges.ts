@@ -228,7 +228,7 @@ function seedEdgeAgent(agent: EdgeAgent, place: TeamPlace, at: number): MockSess
       // As a seeded broken session: the turn's transcript couldn't be saved.
       const inputId = open(agent.prompt)
       r.text("I'll start with the callers of the old loader.", `msg_${nanoid()}`, false, inputId)
-      r.durable("error", { message: BROKEN_ERROR })
+      r.durable("error", { message: BROKEN_ERROR, scope: "turn" })
       r.durable("result", result("", inputId, BROKEN_ERROR))
       session.state = "broken"
       session.lastTurnOutcome = "error"

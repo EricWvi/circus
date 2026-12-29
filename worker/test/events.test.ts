@@ -35,7 +35,7 @@ describe("event payloads equal the Go fake worker's", () => {
   const built: Record<string, [Kind, object]> = {
     turn_started: [Kind.TURN_STARTED, turnStartedPayload(18446744073709551615n, "input")],
     turn_started_cli: [Kind.TURN_STARTED, turnStartedPayload(2n, "cli")],
-    error: [Kind.ERROR, errorPayload("scripted worker error")],
+    error: [Kind.ERROR, errorPayload("scripted worker error", "turn")],
     gap_detected: [Kind.TRANSCRIPT_GAP_DETECTED, gapDetectedPayload("", [EVENT, INPUT])],
     lost_task: [Kind.BGTASK_ENDED, lostTaskPayload(SESSION, EVENT, { taskId: "task-1", toolUseId: "toolu_fake" }, "Background task task-1 was lost.")],
     lost_task_without_tool_use: [Kind.BGTASK_ENDED, lostTaskPayload(SESSION, EVENT, { taskId: "task-1", toolUseId: "" }, "Background task task-1 was lost.")],
@@ -147,7 +147,7 @@ describe("EventPublisher", () => {
 
   test("sends queued events after about 100 ms without a flush", async () => {
     const { link, publisher } = setup();
-    publisher.add(Kind.ERROR, errorPayload("x"));
+    publisher.add(Kind.ERROR, errorPayload("x", "turn"));
     expect(link.ops("publishEvents")).toHaveLength(0);
     await waitFor(() => link.events.length === 1, "timed batch");
   });
@@ -162,12 +162,12 @@ describe("EventPublisher", () => {
     });
     publisher.add(Kind.TURN_STOPPED, {});
     await publisher.flush();
-    publisher.add(Kind.ERROR, errorPayload("next"));
+    publisher.add(Kind.ERROR, errorPayload("next", "turn"));
     await publisher.flush();
     const batches = link.ops("publishEvents");
     expect(batches.map((b) => b.batchSeq)).toEqual([1n, 1n, 2n]);
     expect(batches[0]).toBe(batches[1]);
-    expect(link.events.map((e) => e.payload)).toEqual([{ message: "next" }]);
+    expect(link.events.map((e) => e.payload)).toEqual([{ message: "next", scope: "turn" }]);
     expect(errors).toEqual([]);
   });
 
@@ -175,7 +175,11 @@ describe("EventPublisher", () => {
     const { link, publisher } = setup();
     publisher.add(Kind.USER, { big: "x".repeat(9 << 20) });
     await publisher.flush();
-    expect(link.events).toMatchObject([{ kind: Kind.ERROR }]);
+    // The turn goes on without the item: a step's error, named for the UI.
+    expect(link.events).toMatchObject([{ kind: Kind.ERROR, payload: {
+      message: `A USER event of ${Buffer.byteLength(JSON.stringify({ big: "x".repeat(9 << 20) }))} bytes was too large to publish.`,
+      scope: "step", code: "event_too_large",
+    } }]);
   });
 });
 

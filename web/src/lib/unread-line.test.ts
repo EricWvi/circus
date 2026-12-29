@@ -76,12 +76,20 @@ describe("where the unread line goes", () => {
   it("above a turn's error or interruption line, and approval and question cards", () => {
     const approval = tool("a", { status: "awaiting_approval", approval: { approvalId: "x", reason: "", display: "", requestedAtUnixMs: 0 } })
     const question: SessionEvent = { kind: "question", id: "q", at, questions: [], status: "pending" }
-    const error: SessionEvent = { kind: "turn_error", id: "e", at, message: "", code: "" }
+    const error: SessionEvent = { kind: "turn_error", id: "e", at, scope: "turn", message: "", code: "" }
     const interrupted: SessionEvent = { kind: "turn_interrupted", id: "i", at }
     expect(lineAt([user("u"), approval], { u: 1, a: 2 }, 1)?.row).toBe("a")
     expect(lineAt([user("u"), question], { u: 1, q: 2 }, 1)?.row).toBe("q")
     expect(lineAt([user("u"), error], { u: 1, e: 2 }, 1)?.row).toBe("e")
     expect(lineAt([user("u"), interrupted], { u: 1, i: 2 }, 1)?.row).toBe("i")
+  })
+
+  it("above a turn that couldn't start, but past a step's error inside a turn that went on", () => {
+    const start: SessionEvent = { kind: "turn_error", id: "e", at, scope: "start", message: "", code: "cwd_not_directory" }
+    const step: SessionEvent = { kind: "turn_error", id: "p", at, scope: "step", message: "", code: "event_too_large" }
+    expect(lineAt([user("u"), start], { u: 1, e: 2 }, 1)?.row).toBe("e")
+    expect(lineAt([user("u"), step, tool("c")], { u: 1, p: 2, c: 3 }, 1)).toEqual({ row: "[c]", seq: 3 })
+    expect(lineAt([user("u"), step], { u: 1, p: 2 }, 1)).toBeNull()
   })
 
   it("nowhere when nothing after the read position is a message", () => {

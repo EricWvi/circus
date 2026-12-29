@@ -221,13 +221,15 @@ both operation slots. Check List before retrying if the reply was lost.
 
 Claude Code and Codex check their working directories at launch. Remote
 sessions use project context. A missing directory produces `KIND_ERROR`
-with the code `cwd_not_directory` (see ERROR in [turns.md](turns.md#worker-event-payloads))
-and an ERROR release before the turn starts. For an agent with a recorded
-launch error, the release transaction writes one `agent_stopped` note with
-status `start_failed` and the error text. Retries across leases stay silent.
-The next new input from the main session or the start of a turn enables
-one new notification. Keepalive leases and releases without a recorded
-error produce no launch notification.
+with the scope `start` and the code `cwd_not_directory` (see ERROR in
+[turns.md](turns.md#worker-event-payloads)) and an ERROR release before
+the turn starts. For an agent with a recorded launch error, the release
+transaction writes one `agent_stopped` note with status `start_failed` and
+the error text. Retries across leases stay silent. The next new input from
+the main session or the start of a turn enables one new notification.
+Keepalive leases and releases without a recorded error produce no launch
+notification; an ERROR of scope `step` (something failed inside a turn
+that went on) is not recorded as one.
 
 Requests and replies share the send budget and
 can span multiple frames up to the negotiated message limit.

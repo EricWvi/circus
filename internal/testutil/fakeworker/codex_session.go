@@ -80,7 +80,7 @@ func (s *session) loadCodexRollout() error {
 		after = page.GetNextSeq()
 	}
 	if !exists && len(s.codexRollout) == 0 {
-		s.queue(pb.SessionEvent_KIND_ERROR, errorPayload(errCodexThreadLost.Error()))
+		s.queue(pb.SessionEvent_KIND_ERROR, errorPayload(errCodexThreadLost.Error(), errorScopeStart))
 		return errCodexThreadLost
 	}
 	// Mirror any local lines the transcript store is missing before adding

@@ -430,6 +430,14 @@ export const chatEntries: Entry[] = [
       "session.turnErrorCode.context_window",
       "session.turnErrorCode.unauthorized",
       "session.turnErrorCode.model_not_found",
+      "session.turnNotStarted",
+      "session.turnNotStartedPlain",
+      "session.stepError.approval_request_failed",
+      "session.stepError.question_request_failed",
+      "session.stepError.event_too_large",
+      "session.stepError.model_switch_failed",
+      "session.stepError.effort_switch_failed",
+      "session.stepError.other",
       "common.detailAfterClause",
       "common.detailAfterSentence",
       "session.codex.retrying",
@@ -444,11 +452,11 @@ export const chatEntries: Entry[] = [
     subStates: [
       {
         id: "workerError",
-        title: { en: "A worker error that names its cause", zh: "说明原因的工作节点错误" },
+        title: { en: "A turn that couldn't start, its cause named", zh: "无法开始的一轮，说明了原因" },
         play: async (p) => {
           await p.submit("Fix the lint: not installed")
           await p.findText(
-            p.t("session.turnError", { reason: p.t("session.turnErrorCode.agent_not_installed", productNamed(p, "claude_code")) }),
+            p.t("session.turnNotStarted", { reason: p.t("session.turnErrorCode.agent_not_installed", productNamed(p, "claude_code")) }),
             { timeout: 20_000 },
           )
         },
@@ -475,11 +483,19 @@ export const chatEntries: Entry[] = [
       },
       {
         id: "causes",
-        title: { en: "Every cause a failed turn names", zh: "失败回合说明的每种原因" },
+        title: { en: "Every cause a failed or unstarted turn names", zh: "失败或无法开始的回合说明的每种原因" },
         presets: ["turnerrors"],
         route: "/p/circus/s/turn-errors",
         play: NO_PLAY,
         landmark: "session.turnErrorCode.model_not_found",
+      },
+      {
+        id: "stepErrors",
+        title: { en: "What failed while a turn went on", zh: "回合继续时失败的事" },
+        presets: ["steperrors"],
+        route: "/p/circus/s/step-errors",
+        play: NO_PLAY,
+        landmark: "session.stepError.other",
       },
       {
         id: "stopped",

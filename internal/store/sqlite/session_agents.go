@@ -280,6 +280,8 @@ func (o *ops) foldAgentNotes(ctx context.Context, parentID, newID string) error 
 
 // captureAgentResult keeps the last bounded result separately from the
 // disposable view payload so a full view cannot erase the stop notification.
+// An ERROR of a step (something failed inside a turn that went on) is not
+// the turn's problem: the notification never names it.
 func (o *ops) captureAgentResult(ctx context.Context, sessionID string, events []store.EventInput) error {
 	var result, problem *string
 	for _, event := range events {
@@ -291,9 +293,10 @@ func (o *ops) captureAgentResult(ctx context.Context, sessionID string, events [
 		var data struct {
 			Result  string   `json:"result"`
 			Message string   `json:"message"`
+			Scope   string   `json:"scope"`
 			Errors  []string `json:"errors"`
 		}
-		if json.Unmarshal(event.Payload, &data) != nil {
+		if json.Unmarshal(event.Payload, &data) != nil || event.Kind == "ERROR" && data.Scope == "step" {
 			continue
 		}
 		if event.Kind == "RESULT" {

@@ -28,6 +28,7 @@ import type {
   ReasoningEvent,
   SessionEvent,
   ToolCallEvent,
+  TurnErrorScope,
   UserMessageEvent,
 } from "../types"
 import {
@@ -189,10 +190,12 @@ interface Internal {
    */
   failedTurn: { turnNo: number; lineId: string | null; textId: string | null } | null
   /**
-   * The messages of the ERRORs the current turn recorded ("" for one too
-   * large to keep): a failed RESULT that says the same adds no line.
+   * The messages of the ERRORs the current turn recorded: a failed RESULT
+   * that says the same adds no line. One too large to keep says nothing.
    */
   turnErrors: string[]
+  /** Whether the current turn shows a line that it failed (`turn`): a further one is marked `again`. */
+  turnLine: boolean
   /**
    * SDK message uuid → the view events made of it (its blocks), or
    * `RESULT_OF` and the tool calls whose results it carried, for a notice
@@ -274,6 +277,7 @@ export const emptyTranscript: Transcript = {
     streaming: null,
     failedTurn: null,
     turnErrors: [],
+    turnLine: false,
     uuids: new Map(),
     compaction: null,
     hideSynthetic: false,
@@ -328,6 +332,9 @@ type Json = Record<string, unknown>
 
 const isObject = (v: unknown): v is Json => typeof v === "object" && v !== null && !Array.isArray(v)
 const str = (v: unknown): string => (typeof v === "string" ? v : "")
+
+/** An ERROR's scope; one this client doesn't know, or none, ended the turn. */
+const errorScope = (v: unknown): TurnErrorScope => (v === "start" || v === "step" ? v : "turn")
 
 function parse(json: string): Json | null {
   try {
@@ -558,6 +565,7 @@ class Builder {
       streaming: i.streaming,
       failedTurn: i.failedTurn,
       turnErrors: i.turnErrors,
+      turnLine: i.turnLine,
       uuids: new Map(i.uuids),
       compaction: i.compaction,
       hideSynthetic: i.hideSynthetic,
@@ -744,10 +752,8 @@ class Builder {
     if (raw.seq > 0 && raw.kind !== "bgtask_ended") this.internal.notesBefore = []
     const at = isoTime(raw.tsUnixMs)
     if (raw.truncated && contentKinds.has(raw.kind)) {
-      if (raw.seq > 0) {
-        if (raw.kind === "error") this.internal.turnErrors = [...this.internal.turnErrors, ""]
-        this.truncated(raw, at)
-      }
+      // A truncated ERROR has no scope: the RESULT, or the session's state, says whether the turn failed.
+      if (raw.seq > 0) this.truncated(raw, at)
       return
     }
     const p = parse(raw.payloadJson) ?? {}
@@ -759,6 +765,7 @@ class Builder {
         this.internal.turnEvents = new Set()
         this.internal.failedTurn = null
         this.internal.turnErrors = []
+        this.internal.turnLine = false
         this.internal.hiddenErrors = []
         // A compaction the user typed (/compact) runs before its turn starts;
         // it goes on into it.
@@ -834,14 +841,19 @@ class Builder {
       case "transcript_gap_accepted":
         this.add({ kind: "history_gap", id: `gap:${raw.seq}`, at })
         return
-      case "error":
-        // The turn failed: whatever was being moved to the device for it isn't any more.
-        this.endTransfers()
+      case "error": {
+        const scope = errorScope(p.scope)
+        // A step failed inside a turn that goes on: nothing of the turn ends,
+        // and its RESULT says how it went. Otherwise the turn failed or never
+        // started: whatever was being moved to the device for it isn't any more.
+        if (scope !== "step") this.endTransfers()
         if (raw.seq > 0) {
-          this.internal.turnErrors = [...this.internal.turnErrors, str(p.message)]
-          this.add({ kind: "turn_error", id: `error:${raw.seq}`, at, message: str(p.message), code: str(p.code) })
+          if (scope !== "step") this.internal.turnErrors = [...this.internal.turnErrors, str(p.message)]
+          if (scope === "turn") this.turnLine(`error:${raw.seq}`, at, str(p.message), str(p.code))
+          else this.add({ kind: "turn_error", id: `error:${raw.seq}`, at, scope, message: str(p.message), code: str(p.code) })
         }
         return
+      }
       case "workspace":
         return this.workspaceChanged(p, raw, at)
       case "queue":
@@ -939,9 +951,18 @@ class Builder {
     let lineId: string | null = null
     if (!repeats) {
       lineId = `failed:${seq}`
-      this.add({ kind: "turn_error", id: lineId, at, message, code: "" })
+      this.turnLine(lineId, at, message, "")
     }
     this.internal.failedTurn = { turnNo: this.turnNo, lineId, textId }
+  }
+
+  /**
+   * A line that the current turn failed; one after the turn's first is
+   * marked `again` (a transcript that failed to save, then its repair).
+   */
+  private turnLine(id: string, at: string, message: string, code: string) {
+    this.add({ kind: "turn_error", id, at, scope: "turn", message, code, ...(this.internal.turnLine ? { again: true as const } : {}) })
+    this.internal.turnLine = true
   }
 
   /** The view event recorded last, streamed ones aside; null when there is none. */
@@ -964,7 +985,7 @@ class Builder {
     let lineId: string | null = null
     if (unsaid.length > 0 || said.length === 0) {
       lineId = `failed:${seq}`
-      this.add({ kind: "turn_error", id: lineId, at, message: unsaid.join("\n"), code: "" })
+      this.turnLine(lineId, at, unsaid.join("\n"), "")
     }
     this.internal.failedTurn = { turnNo: this.turnNo, lineId, textId: null }
   }
@@ -1127,7 +1148,7 @@ class Builder {
     // The worker's RESULT names the error by its message alone, without the details shown here.
     const plain = isObject(p.error) ? str(p.error.message).trim() : ""
     this.internal.turnErrors = [...this.internal.turnErrors, plain || message]
-    this.add({ kind: "turn_error", id: `error:${seq}`, at, message, code })
+    this.turnLine(`error:${seq}`, at, message, code)
   }
 
   /** What lasts only while a turn runs ends with it (or as the next one starts). */
@@ -1377,6 +1398,8 @@ class Builder {
     const base = { kind: "setting_changed" as const, id: `setting:${seq}`, at, seq, reason: str(p.reason) }
     if (p.setting === "permission_mode" && typeof p.chosen === "string" && typeof p.effective === "string") {
       this.add({ ...base, setting: "permission_mode", chosen: p.chosen, effective: p.effective })
+    } else if (p.setting === "model" && typeof p.chosen === "string" && p.chosen !== "" && typeof p.effective === "string" && p.effective !== "") {
+      this.add({ ...base, setting: "model", chosen: p.chosen, effective: p.effective })
     } else if (p.setting === "speed" && typeof p.chosen === "string" && isSpeed(p.chosen) && typeof p.effective === "string" && isSpeed(p.effective)) {
       this.add({ ...base, setting: "speed", chosen: p.chosen, effective: p.effective })
     } else if (p.setting === "effort" && typeof p.chosen === "string" && isEffort(p.chosen) && typeof p.effective === "string" && isEffort(p.effective)) {
@@ -1642,6 +1665,7 @@ class Builder {
       (e.kind === "user_message" && e.delivery !== "delivered") ||
       e.kind === "ledger" ||
       e.kind === "setting_changed" ||
+      (e.kind === "turn_error" && e.scope === "step") ||
       e.kind === "workspace" ||
       e.kind === "history_gap" ||
       e.kind === "bgtask_ended"

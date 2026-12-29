@@ -15,7 +15,7 @@ function definitions({ orchestrator = false, agent = false, issues = true } = {}
   const core = new SessionCore(lease, "session", {
     link: new FakeLink("/"), ready: unexpected, slots: new Semaphore(1), log: createLogger("error"),
     agentLink: { agent: unexpected }, issueLink: { issue: unexpected },
-  }, { begin: unexpected, close: unexpected, settings: unexpected, nudge: unexpected, busy: unexpected, keptBy: unexpected });
+  }, { begin: unexpected, close: unexpected, settings: unexpected, nudge: unexpected, busy: unexpected, turnRunning: unexpected, keptBy: unexpected });
   return core.tools(() => "/").definitions
     .map(({ name, description, inputSchema }) => ({
       name, description,

@@ -78,7 +78,9 @@ test("failed switches warn and publish errors, deliver the input and retry the r
     for (const field of ["model", "effort"]) {
       const message = `Switching the CLI's ${field} failed.`;
       expect(h.log.lines.some(l => l.level === "warn" && l.message === message)).toBe(true);
-      expect(h.link.events.some(e => e.kind === Kind.ERROR && e.payload.message === message)).toBe(true);
+      // The input goes on under the previous selection: a step's error, named for the UI.
+      expect(h.link.events.filter(e => e.kind === Kind.ERROR && e.payload.message === message).map(e => e.payload))
+        .toEqual([{ message, scope: "step", code: `${field}_switch_failed` }]);
     }
   } finally {
     h.runner.shutdown();
@@ -153,6 +155,8 @@ test("a later setter waits for the SDK to consume the previous prompt", async ()
   } finally { release.resolve(); h.runner.shutdown(); await h.done; }
 });
 
+const switchErrors = (h: Harness) => h.link.events.filter(e => e.kind === Kind.ERROR).map(e => e.payload);
+
 test("an unsettled model setter bounds both settings until the SDK responds", async () => {
   const late = Promise.withResolvers<void>();
   const model = vi.fn().mockReturnValueOnce(late.promise).mockResolvedValue(undefined);
@@ -168,7 +172,12 @@ test("an unsettled model setter bounds both settings until the SDK responds", as
   await h.start();
   try {
     await waitFor(() => h.query?.pushed.length === 2, "delivery after timeout", 1000);
-    expect(h.link.events.some(e => e.kind === Kind.ERROR)).toBe(true);
+    // What runs is unknown until the SDK answers: the model switch timed
+    // out, and neither setting can be switched meanwhile.
+    expect(switchErrors(h)).toEqual(expect.arrayContaining([
+      { message: "Switching the CLI's model failed.", scope: "step", code: "model_switch_failed" },
+      { message: "Switching the CLI's effort failed.", scope: "step", code: "effort_switch_failed" },
+    ]));
     expect(model.mock.calls).toEqual([["opus"]]);
     expect(effort).not.toHaveBeenCalled();
     late.resolve();
@@ -194,7 +203,7 @@ test("a late rejection restores the previous selection when no newer input named
   await h.start();
   try {
     await waitFor(() => h.query?.pushed.length === 1, "input after timeout");
-    expect(h.link.events.some(e => e.kind === Kind.ERROR)).toBe(true);
+    expect(switchErrors(h)).toEqual([{ message: "Switching the CLI's model failed.", scope: "step", code: "model_switch_failed" }]);
     late.reject(new Error("switch rejected"));
     await nextTick();
     add("sonnet");
@@ -225,6 +234,7 @@ test("prompt backpressure times out without sending a control request past the q
   await h.start();
   try {
     await waitFor(() => h.link.events.some(e => e.kind === Kind.ERROR), "delivery timeout", 1000);
+    expect(switchErrors(h)).toEqual([{ message: "Switching the CLI's model failed.", scope: "step", code: "model_switch_failed" }]);
     release.resolve();
     await waitFor(() => h.query.pushed.length === 2, "both inputs delivered");
     expect(h.query.pushed.map(m => m.message.content)).toEqual(["first", "second"]);

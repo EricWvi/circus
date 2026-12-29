@@ -803,7 +803,7 @@ func (s *session) finishTurn(t *turn, workErr error) error {
 	default:
 		outcome = pb.TurnOutcome_TURN_OUTCOME_ERROR
 		failure = workErr.Error()
-		s.queue(pb.SessionEvent_KIND_ERROR, errorPayload(failure))
+		s.queue(pb.SessionEvent_KIND_ERROR, errorPayload(failure, errorScopeTurn))
 	}
 	if incomplete {
 		persisted = nil

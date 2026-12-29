@@ -436,7 +436,7 @@ test("releases with the exact project context error", async () => {
   expect(await h.done).toBe("failed");
   expect(submit).toHaveBeenCalledTimes(1);
   expect(h.link.released).toEqual([ReleaseLease_Reason.ERROR]);
-  expect(h.link.events.filter(({ kind }) => kind === Kind.ERROR).map(({ payload }) => payload)).toEqual([{ message: error, code: "cwd_not_directory" }]);
+  expect(h.link.events.filter(({ kind }) => kind === Kind.ERROR).map(({ payload }) => payload)).toEqual([{ message: error, scope: "start", code: "cwd_not_directory" }]);
   expect(h.query).toBeUndefined();
 });
 
@@ -449,7 +449,7 @@ test("releases with a daemon fault's project context error, without a code", asy
   expect(await h.done).toBe("failed");
   expect(h.link.released).toEqual([ReleaseLease_Reason.ERROR]);
   // A fault of the daemon is no word on the working directory.
-  expect(h.link.events.filter(({ kind }) => kind === Kind.ERROR).map(({ payload }) => payload)).toEqual([{ message: error }]);
+  expect(h.link.events.filter(({ kind }) => kind === Kind.ERROR).map(({ payload }) => payload)).toEqual([{ message: error, scope: "start" }]);
 });
 
 test.each(["error", "offline"] as const)("a memory refresh handles a whole context %s like lease start", async (failure) => {
@@ -466,7 +466,7 @@ test.each(["error", "offline"] as const)("a memory refresh handles a whole conte
   expect(await h.done).toBe(failure === "error" ? "failed" : "released");
   expect(h.link.released).toEqual([failure === "error" ? ReleaseLease_Reason.ERROR : ReleaseLease_Reason.IDLE]);
   expect(h.link.events.filter(({ kind }) => kind === Kind.ERROR).map(({ payload }) => payload))
-    .toEqual(failure === "error" ? [{ message: error, code: "cwd_not_directory" }] : []);
+    .toEqual(failure === "error" ? [{ message: error, scope: "start", code: "cwd_not_directory" }] : []);
   expect(h.link.persistedInputs.has(pending.inputId)).toBe(false);
   expect(h.query).toBeUndefined();
   expect(submit.mock.calls.map(([{ call }]) => call?.tool.case === "projectContext" && call.tool.value.memoryDir))
@@ -511,7 +511,7 @@ test("times out a hung project context after thirty seconds and reports a lease 
   expect(h.link.released).toEqual([ReleaseLease_Reason.ERROR]);
   expect(h.link.ops("takeInputs")).toEqual([]);
   expect(h.link.events.find(({ kind }) => kind === Kind.ERROR)?.payload).toEqual({
-    message: "Reading the device's project context timed out.",
+    message: "Reading the device's project context timed out.", scope: "start",
   });
 });
 

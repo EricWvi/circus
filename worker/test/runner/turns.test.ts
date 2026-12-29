@@ -211,7 +211,21 @@ describe("turns", () => {
     expect(ended(f)).toMatchObject([{ outcome: TurnOutcome.ERROR, transcriptIncomplete: false }]);
     expect(ended(f)[0].persisted).toBeUndefined();
     expect(f.link.released).toEqual([ReleaseLease_Reason.ERROR]);
-    expect(f.link.durable().some((e) => e.kind === Kind.ERROR && String(e.payload.message).includes("exited with code 1"))).toBe(true);
+    expect(f.link.durable().filter((e) => e.kind === Kind.ERROR).map((e) => e.payload))
+      .toEqual([{ message: expect.stringContaining("exited with code 1"), scope: "turn" }]);
+  });
+});
+
+describe("a CLI failure with no turn running", () => {
+  test("before the turn starts, it is an error of no turn: nothing is ended and the input waits", async () => {
+    const f = new Harness([[{ t: "push", i: 0 }, { t: "throw", message: "Claude Code process exited with code 1" }]]);
+    f.link.addInput({ inputId: "00000000-0000-4000-8000-000000000001", text: "hello" });
+    await f.start();
+    expect(await f.done).toBe("failed");
+    expect(ended(f)).toEqual([]);
+    expect(f.link.persistedInputs.has("00000000-0000-4000-8000-000000000001")).toBe(false);
+    expect(f.link.durable().filter((e) => e.kind === Kind.ERROR).map((e) => e.payload))
+      .toEqual([{ message: expect.stringContaining("exited with code 1"), scope: "start" }]);
   });
 });
 

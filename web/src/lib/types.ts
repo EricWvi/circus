@@ -327,20 +327,34 @@ export interface TurnInterruptedEvent extends EventBase {
 }
 
 /**
- * The turn ended with an error: the worker reported one (KIND_ERROR), or
- * the turn's RESULT says it failed.
+ * What an error means for the turn (the worker's ERROR `scope`): it ended
+ * the turn; it kept one from starting, and the input waits; or something
+ * failed inside a turn that goes on.
+ */
+export type TurnErrorScope = "turn" | "start" | "step"
+
+/**
+ * An error of the session's turn: the worker reported one (KIND_ERROR),
+ * or the turn's RESULT says it failed (`turn`).
  */
 export interface TurnErrorEvent extends EventBase {
   kind: "turn_error"
+  /** A RESULT's failure, a Codex error and an ERROR without a scope this client knows are `turn`. */
+  scope: TurnErrorScope
+  /**
+   * A `turn` line after the same turn's first: without a code the UI
+   * words, only developer mode shows it, so the turn has one red line.
+   */
+  again?: true
   /**
    * The worker's or the CLI's own description; not translated. Empty when
    * there is none, or when the turn's failed text already says it.
    */
   message: string
   /**
-   * What the cause is, when the user can do something about it (the
-   * worker's code, or one derived from Codex's error info), snake_case; ""
-   * when the failure is internal.
+   * What the cause is, when the user can do something about it, or (a
+   * `step`) what failed (the worker's code, or one derived from Codex's
+   * error info), snake_case; "" when the failure is internal.
    */
   code: string
 }
@@ -635,6 +649,8 @@ export type SettingChangedEvent = EventBase & {
   reason: string
 } & (
     | { setting: "permission_mode"; chosen: string; effective: string }
+    /** Model ids as the server names them. */
+    | { setting: "model"; chosen: string; effective: string }
     | { setting: "speed"; chosen: Speed; effective: Speed }
     | { setting: "effort"; chosen: Effort; effective: Effort }
   )

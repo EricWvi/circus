@@ -29,7 +29,7 @@ describe("the session's agent", () => {
     expect(await h.done).toBe("failed");
     expect(h.link.released).toEqual([ReleaseLease_Reason.ERROR]);
     expect(h.replay.instances).toEqual([]);
-    expect(h.link.durable().find((e) => e.kind === Kind.ERROR)?.payload).toEqual({ message: expect.stringContaining("not installed"), code: "agent_not_installed" });
+    expect(h.link.durable().find((e) => e.kind === Kind.ERROR)?.payload).toEqual({ message: expect.stringContaining("not installed"), scope: "start", code: "agent_not_installed" });
     expect(h.log.lines.some((l) => l.level === "error" && l.message.includes("not installed"))).toBe(true);
   });
 
@@ -40,6 +40,8 @@ describe("the session's agent", () => {
     expect(await h.done).toBe("failed");
     expect(h.link.released).toEqual([ReleaseLease_Reason.ERROR]);
     expect(h.replay.instances).toEqual([]);
+    expect(h.link.durable().filter((e) => e.kind === Kind.ERROR).map((e) => e.payload))
+      .toEqual([{ message: "This worker runs only Claude Code sessions.", scope: "start" }]);
   });
 
   test("an uninstall between CLI starts releases the session instead of starting another CLI", async () => {
@@ -52,5 +54,8 @@ describe("the session's agent", () => {
     expect(asked).toBe(2);
     expect(h.link.released).toEqual([ReleaseLease_Reason.ERROR]);
     expect(h.replay.instances).toEqual([]);
+    // The input's turn never started: it waits for the next lease.
+    expect(h.link.durable().filter((e) => e.kind === Kind.ERROR).map((e) => e.payload))
+      .toEqual([{ message: expect.stringContaining("not installed"), scope: "start", code: "agent_not_installed" }]);
   });
 });

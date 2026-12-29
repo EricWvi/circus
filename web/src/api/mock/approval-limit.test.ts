@@ -31,7 +31,18 @@ describe("the mock's limit on pending requests", () => {
     const r = { durable: vi.fn() }
     expect(makeRoomForApproval(session(approvals), r)).toBe(false)
     expect(approvals.every((a) => a.state === "pending")).toBe(true)
-    expect(r.durable).toHaveBeenCalledExactlyOnceWith("error", { message: expect.stringContaining("LIMIT") })
+    expect(r.durable).toHaveBeenCalledExactlyOnceWith("error", {
+      message: expect.stringMatching(/^Asking for approval of Bash failed: LIMIT/),
+      scope: "step",
+      code: "approval_request_failed",
+    })
+    r.durable.mockClear()
+    expect(makeRoomForApproval(session(approvals), r, "question")).toBe(false)
+    expect(r.durable).toHaveBeenCalledExactlyOnceWith("error", {
+      message: expect.stringContaining("LIMIT"),
+      scope: "step",
+      code: "question_request_failed",
+    })
   })
 
   it("leaves everything pending below the limit, however old", () => {

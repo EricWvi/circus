@@ -691,7 +691,8 @@ describe("release, idle and lease loss", () => {
     expect(await h.done).toBe("failed");
     expect(h.link.released).toEqual([ReleaseLease_Reason.ERROR]);
     expect(h.link.durable().map((e) => e.kind)).toEqual([Kind.ERROR]);
-    expect(h.link.durable()[0].payload.message).toContain("Device tools are unavailable.");
+    // A failure of the worker before any turn: none could start.
+    expect(h.link.durable()[0].payload).toEqual({ message: expect.stringContaining("Device tools are unavailable."), scope: "start" });
     expect(h.replay.instances).toHaveLength(0);
   });
 
@@ -699,7 +700,7 @@ describe("release, idle and lease loss", () => {
     const h = withInput(new Harness([steps("text")], { lease: (lease) => { lease.config!.cwd = "/nonexistent/circus"; } }));
     await h.start();
     expect(await h.done).toBe("failed");
-    expect(h.link.durable()[0].payload).toEqual({ message: expect.stringContaining("/nonexistent/circus"), code: "cwd_not_directory" });
+    expect(h.link.durable()[0].payload).toEqual({ message: expect.stringContaining("/nonexistent/circus"), scope: "start", code: "cwd_not_directory" });
   });
 });
 
@@ -1353,7 +1354,10 @@ describe("broken transcripts", () => {
       const repairedAt = h.link.indexOf((c) => c.op.case === "transcriptRepaired");
       const patchAt = h.link.indexOf((c) => c.op.case === "patchState" && c.op.value.persisted !== undefined);
       expect(patchAt).toBeLessThan(repairedAt);
-      expect(h.link.durable().some((e) => e.kind === Kind.ERROR && String(e.payload.message).includes("Saving the transcript failed"))).toBe(true);
+      // The mirror's failure ends the turn: one error, though more appends failed with it (logged).
+      expect(h.link.durable().filter((e) => e.kind === Kind.ERROR).map((e) => e.payload))
+        .toEqual([{ message: expect.stringContaining("Saving the transcript failed"), scope: "turn" }]);
+      expect(h.log.lines.filter((l) => l.message === "transcript mirror failed").length).toBeGreaterThan(1);
       // The worker's own interrupt is not shown as the user's.
       expect(h.link.durable().some((e) => e.payload.circus_note === "user_interrupt")).toBe(false);
       // The session goes on with a new query that resumes the transcript.
@@ -1377,7 +1381,10 @@ describe("broken transcripts", () => {
     expect(h.link.repaired).toBe(0);
     expect(h.link.ops("patchState").some((p) => p.persisted)).toBe(false);
     expect(h.link.released).toEqual([ReleaseLease_Reason.ERROR]);
-    expect(h.link.durable().some((e) => String(e.payload.message ?? "").includes("Repairing the transcript failed"))).toBe(true);
+    expect(h.link.durable().filter((e) => e.kind === Kind.ERROR).map((e) => e.payload)).toEqual([
+      { message: expect.stringContaining("Saving the transcript failed"), scope: "turn" },
+      { message: expect.stringContaining("Repairing the transcript failed"), scope: "turn" },
+    ]);
   });
 
   test("a repair reports the closed CLI's background tasks lost and stops holding the lease for them", async () => {

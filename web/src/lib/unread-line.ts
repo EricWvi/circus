@@ -8,11 +8,12 @@ import type { SessionEvent } from "./types"
 
 /**
  * The view events that are messages for the unread line: Claude's text,
- * thinking and tool calls (cards, approvals and questions), and a turn's
- * error or interruption line. The user's own messages and answers and the
- * rows around the conversation (notes, background task ends, notices,
- * ledger and folder lines, a stop the user asked for) are not: the line
- * goes to the next message after them.
+ * thinking and tool calls (cards, approvals and questions), and the
+ * (first) line of a turn that failed, couldn't start or was interrupted.
+ * The user's own messages and answers and the rows around the
+ * conversation (notes, background task ends, notices, a step's error
+ * inside a turn that went on, ledger and folder lines, a stop the user
+ * asked for) are not: the line goes to the next message after them.
  */
 export function isMessage(event: SessionEvent): boolean {
   switch (event.kind) {
@@ -22,9 +23,11 @@ export function isMessage(event: SessionEvent): boolean {
     case "reasoning":
     case "tool_call":
     case "question":
-    case "turn_error":
     case "turn_interrupted":
       return true
+    case "turn_error":
+      // A further line of the turn's failure: its first line is the message.
+      return event.scope !== "step" && !event.again
     default:
       return false
   }

@@ -155,7 +155,9 @@ describe("AskUserQuestion", () => {
     // The model may ask again, corrected.
     expect(h.query.canUseResults).toEqual([{ behavior: "deny", message: denials.questionInvalid("input_json: question 1 has no header") }]);
     expect(h.query.canUseResults[0]).toMatchObject({ message: expect.stringMatching(/^Your questions were not shown to the user: input_json: question 1 has no header\. Ask again/) });
-    expect(h.link.durable().some((e) => e.kind === Kind.ERROR && String(e.payload.message).includes("no header"))).toBe(true);
+    expect(h.link.durable().filter((e) => e.kind === Kind.ERROR).map((e) => e.payload)).toEqual([{
+      message: expect.stringContaining("no header"), scope: "step", code: "question_request_failed",
+    }]);
     expect(h.link.durable().some((e) => e.kind === Kind.APPROVAL_PENDING)).toBe(false);
     await finish(h);
   });
@@ -208,6 +210,10 @@ describe("a call the permission mode asks about", () => {
       h.link.interceptors.push((call) => call.op.case === "requestApproval" ? rejected(Code.LIMIT, "too many") : undefined);
     });
     expect(h.query.canUseResults).toEqual([{ behavior: "deny", message: denials.toolFailed }]);
+    // The turn goes on without the call: a step's error, named for the UI.
+    expect(h.link.durable().filter((e) => e.kind === Kind.ERROR).map((e) => e.payload)).toEqual([{
+      message: expect.stringMatching(/^Asking for approval of Bash failed: .*too many/), scope: "step", code: "approval_request_failed",
+    }]);
     await finish(h);
   });
 
@@ -487,7 +493,8 @@ describe("permission modes", () => {
     h.link.addInput({ inputId: INPUT1, text: "go" });
     await h.start();
     expect(await h.done).toBe("failed");
-    expect(h.link.durable().some((e) => e.kind === Kind.ERROR && String(e.payload.message).includes('Unknown permission mode "plan"'))).toBe(true);
+    expect(h.link.durable().filter((e) => e.kind === Kind.ERROR).map((e) => e.payload))
+      .toEqual([{ message: 'Unknown permission mode "plan".', scope: "start" }]);
     expect(h.replay.instances).toEqual([]);
   });
 });

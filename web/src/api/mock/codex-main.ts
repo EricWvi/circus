@@ -165,7 +165,7 @@ export function review(
 
 /** The approval a Codex worker requests for a request it declined; recorded as the control plane does. */
 function requestApproval(t: CodexMainTurn, approval: Omit<MockApproval, "approvalId" | "state" | "createdAtUnixMs">) {
-  if (!makeRoomForApproval(t.s, t.r)) return
+  if (!makeRoomForApproval(t.s, t.r, "tool", approval.tool)) return
   const approvalId = nanoid()
   t.s.approvals.push({ ...approval, approvalId, state: "pending", createdAtUnixMs: t.now() })
   t.r.durable("approval_pending", {
@@ -193,7 +193,7 @@ export function askQuestions(
   toolUseId = `item_${nanoid(10)}`,
 ): MockApproval | undefined {
   if (tool === CODEX_USER_INPUT) t.supersedeQuestions?.()
-  if (!makeRoomForApproval(t.s, t.r)) return
+  if (!makeRoomForApproval(t.s, t.r, "question")) return
   const approvalId = nanoid()
   const first = questions.questions[0]!.question
   const approval: MockApproval = {

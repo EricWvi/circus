@@ -1259,6 +1259,7 @@ export const zhCN = {
     ledgerDiscardedNoReason: "Ledger 改动已丢弃。",
     settingChanged: {
       permissionMode: "权限模式现在是“{{effective}}”，而不是所选的“{{chosen}}”",
+      model: "模型现在是 {{effective}}，而不是所选的 {{chosen}}",
       speed: "速度现在是 {{effective}}，而不是所选的 {{chosen}}",
       effort: "推理强度现在是 {{effective}}，而不是所选的 {{chosen}}",
     },
@@ -1301,6 +1302,16 @@ export const zhCN = {
     },
     turnError: "这一轮因错误而结束：{{reason}}",
     turnFailed: "这一轮因错误而结束",
+    turnNotStarted: "无法开始这一轮：{{reason}}",
+    turnNotStartedPlain: "无法开始这一轮",
+    stepError: {
+      approval_request_failed: "没能向你请求批准，这次工具调用已被拒绝。",
+      question_request_failed: "没能向你提出问题。",
+      event_too_large: "有一条内容过大，无法显示。",
+      model_switch_failed: "没能确认模型已切换。",
+      effort_switch_failed: "没能确认推理强度已切换。",
+      other: "出了一个错误，这一轮继续。",
+    },
     turnErrorCode: {
       agent_not_installed: "运行此会话的工作节点没有安装 {{product}}。",
       cwd_not_directory: "会话的工作目录在它的设备上不存在或无法读取。",

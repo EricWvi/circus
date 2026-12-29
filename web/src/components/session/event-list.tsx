@@ -1,4 +1,5 @@
 import {
+  ArrowRightLeftIcon,
   CheckIcon,
   CircleAlertIcon,
   CircleSlashIcon,
@@ -26,6 +27,7 @@ import { DisabledReason } from "@/components/disabled-reason"
 import { DecisionLinks, DecisionRefArea } from "@/components/ledger/decision-links"
 import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
+import { useModelNames } from "@/hooks/use-models"
 import type {
   ApprovalRequest,
   LedgerEvent,
@@ -41,6 +43,7 @@ import type {
 } from "@/lib/types"
 import { agentName, agentProductName } from "@/lib/agent-name"
 import { settingChangedText } from "@/lib/session-settings"
+import { developerOnlyRow, isTurnErrorCode } from "@/lib/turn-errors"
 import { parseAgentNotification } from "@/lib/agent-sessions"
 import { cn } from "@/lib/utils"
 import { workspaceEventText } from "@/lib/workspace"
@@ -57,41 +60,70 @@ import { ThinkingBlock } from "./thinking-block"
 import { ToolCall } from "./tool-call"
 import { UserMessage } from "./user-message"
 
-/** The codes of a turn's error that the UI words (`session.turnErrorCode`). */
-const turnErrorCodes = [
-  "agent_not_installed",
-  "cwd_not_directory",
-  "device_unavailable",
-  "usage_limit",
-  "spend_limit",
-  "rate_limit",
-  "overloaded",
-  "context_window",
-  "unauthorized",
-  "model_not_found",
-] as const
-const isTurnErrorCode = (code: string): code is (typeof turnErrorCodes)[number] =>
-  (turnErrorCodes as readonly string[]).includes(code)
 
 /**
- * The end of a turn that failed: why, in the UI's words, when its code
- * names a cause the user can do something about; only that it failed
- * otherwise. The worker's or CLI's own message, about what went wrong
- * inside, follows in developer mode.
+ * The end of a turn that failed (`turn`), or of one that couldn't start
+ * (`start`): why, in the UI's words, when its code names a cause the user
+ * can do something about; only that it failed otherwise. The worker's or
+ * CLI's own message, about what went wrong inside, follows in developer
+ * mode.
  */
-export function TurnErrorRow({ message, code, agent }: { message: string; code: string; agent: AgentKind }) {
+export function TurnErrorRow({
+  scope,
+  message,
+  code,
+  agent,
+}: {
+  scope: "turn" | "start"
+  message: string
+  code: string
+  agent: AgentKind
+}) {
   const { t } = useTranslation()
   const known = isTurnErrorCode(code)
+  const reason = known ? t(`session.turnErrorCode.${code}`, { product: agentProductName(agent) }) : ""
+  let line: string
+  if (scope === "start") line = known ? t("session.turnNotStarted", { reason }) : t("session.turnNotStartedPlain")
+  else line = known ? t("session.turnError", { reason }) : t("session.turnFailed")
   return (
-    <p className="flex items-start gap-1.5 text-xs text-destructive" data-turn-error={known ? code : ""}>
+    <p className="flex items-start gap-1.5 text-xs text-destructive" data-turn-error={known ? code : ""} data-error-scope={scope}>
       <CircleAlertIcon className="mt-px size-3 shrink-0" aria-hidden />
       <span className="min-w-0 break-words">
-        {known
-          ? t("session.turnError", { reason: t(`session.turnErrorCode.${code}`, { product: agentProductName(agent) }) })
-          : t("session.turnFailed")}
+        {line}
         {message && (
           <DevOnly>{t(known ? "common.detailAfterSentence" : "common.detailAfterClause", { detail: message })}</DevOnly>
         )}
+      </span>
+    </p>
+  )
+}
+
+/** The codes of a step's error that the UI words (`session.stepError`). */
+const stepErrorCodes = [
+  "approval_request_failed",
+  "question_request_failed",
+  "event_too_large",
+  "model_switch_failed",
+  "effort_switch_failed",
+] as const
+const isStepErrorCode = (code: string): code is (typeof stepErrorCodes)[number] =>
+  (stepErrorCodes as readonly string[]).includes(code)
+
+/**
+ * Something failed inside a turn that goes on: one quiet line, like the
+ * conversation's other notices, saying what in the UI's words by its code
+ * (only that something went wrong without one). The worker's own message
+ * follows in developer mode.
+ */
+export function StepErrorRow({ message, code }: { message: string; code: string }) {
+  const { t } = useTranslation()
+  const key = isStepErrorCode(code) ? code : "other"
+  return (
+    <p className="flex items-start gap-1.5 text-xs text-muted-foreground" data-step-error={key}>
+      <CircleAlertIcon className="mt-px size-3 shrink-0" aria-hidden />
+      <span className="min-w-0 [overflow-wrap:anywhere]">
+        {t(`session.stepError.${key}`)}
+        {message && <DevOnly>{t("common.detailAfterSentence", { detail: message })}</DevOnly>}
       </span>
     </p>
   )
@@ -205,9 +237,10 @@ export function WorkspaceRow({ workspace }: { workspace: WorkspaceStatus }) {
 }
 
 /**
- * The session's permission mode or speed runs other than the user
- * chose: the CLI refused a change or made one itself. One quiet line,
- * with the CLI's reason, when it gave one, in developer mode.
+ * The session's permission mode, model, speed or effort runs other than
+ * the user chose: the CLI refused a change or made one itself. One quiet
+ * line, a model by its name as the user's workers named it, with the
+ * CLI's reason, when it gave one, in developer mode.
  */
 export function SettingChangedRow({ event, agent }: { event: SettingChangedEvent; agent: AgentKind }) {
   const { t } = useTranslation()
@@ -215,15 +248,22 @@ export function SettingChangedRow({ event, agent }: { event: SettingChangedEvent
   const reason = event.reason.trim()
   let Icon = ShieldIcon
   if (event.setting === "speed") Icon = event.effective === "standard" ? ZapOffIcon : ZapIcon
+  else if (event.setting === "model") Icon = ArrowRightLeftIcon
   return (
     <p className="flex items-start gap-1.5 text-xs text-muted-foreground" data-setting-changed={event.setting}>
       <Icon className="mt-px size-3 shrink-0" aria-hidden />
       <span className="min-w-0 [overflow-wrap:anywhere]">
-        {settingChangedText(event, agent)}
+        {event.setting === "model" ? <ModelChangedText event={event} agent={agent} /> : settingChangedText(event, agent)}
         {reason && <DevOnly>{t("common.detailAfterClause", { detail: reason })}</DevOnly>}
       </span>
     </p>
   )
+}
+
+/** A model setting's line: its names as the user's workers named them, once they have loaded; the ids until then. */
+function ModelChangedText({ event, agent }: { event: SettingChangedEvent; agent: AgentKind }) {
+  const nameOf = useModelNames()
+  return settingChangedText(event, agent, (id) => nameOf(id).name)
 }
 
 /** A recorded merge or discard of the session's Ledger changes: one quiet line, the new decisions linked. */
@@ -478,8 +518,12 @@ export function EventItem({
       )
     case "reasoning":
       return <ThinkingBlock event={event} open={open} onOpenChange={onOpenChange} />
-    case "turn_error":
-      return <TurnErrorRow message={event.message} code={event.code} agent={agent} />
+    case "turn_error": {
+      if (event.scope === "step") return <StepErrorRow message={event.message} code={event.code} />
+      const row = <TurnErrorRow scope={event.scope} message={event.message} code={event.code} agent={agent} />
+      // One red line per failed turn: a further one without a cause the UI words is for developers.
+      return developerOnlyRow(event) ? <DevOnly block>{row}</DevOnly> : row
+    }
     case "note":
       return <NoteRow event={event} agent={agent} />
     case "workspace":

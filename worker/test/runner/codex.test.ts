@@ -328,7 +328,18 @@ test("without Codex installed on the worker the session fails, its error coded a
   expect(await h.done).toBe("failed");
   expect(h.link.released).toEqual([Release.ERROR]);
   expect(h.link.events.filter(({ kind }) => kind === Kind.ERROR).map(({ payload }) => payload))
-    .toEqual([{ message: expect.stringContaining("Codex is not installed"), code: "agent_not_installed" }]);
+    .toEqual([{ message: expect.stringContaining("Codex is not installed"), scope: "start", code: "agent_not_installed" }]);
+});
+
+test("a failure opening the thread, before any turn, is an error of no turn", async (t) => {
+  const h = new Harness(t, undefined, "", { codexProcesses: { acquire: async () => { throw new Error("spawn failed"); } } });
+  h.input("pending");
+  await h.start();
+  expect(await h.done).toBe("failed");
+  expect(h.link.released).toEqual([Release.ERROR]);
+  expect(h.link.reports).toEqual([]);
+  expect(h.link.events.filter(({ kind }) => kind === Kind.ERROR).map(({ payload }) => payload))
+    .toEqual([{ message: expect.stringContaining("spawn failed"), scope: "start" }]);
 });
 
 test("remote Codex checks the start directory before loading the thread without memory", async (t) => {
@@ -348,7 +359,7 @@ test("remote Codex checks the start directory before loading the thread without 
   await h.done;
   expect(h.link.released).toEqual([Release.ERROR]);
   expect(h.link.events.filter(({ kind }) => kind === Kind.ERROR).map(({ payload }) => payload))
-    .toEqual([{ message: expect.stringContaining("/missing"), code: "cwd_not_directory" }]);
+    .toEqual([{ message: expect.stringContaining("/missing"), scope: "start", code: "cwd_not_directory" }]);
   expect(h.acquire).not.toHaveBeenCalled();
   expect(h.link.ops("takeInputs")).toEqual([]);
 });
@@ -411,9 +422,36 @@ test.for(["suspended", "closed"] as const)("an initialization failure on a %s tu
   rpc.reject(new Error("Codex environment/info failed"));
   expect(await h.done).toBe("released");
   expect(h.link.released).toEqual([Release.IDLE]);
-  expect(h.link.events.some(({ payload }) => String(payload.message).includes("Pending input will wait for the device"))).toBe(true);
+  expect(h.link.events.filter(({ kind }) => kind === Kind.ERROR).map(({ payload }) => payload)).toEqual([{
+    message: expect.stringContaining("Pending input will wait for the device"), scope: "start", code: "device_unavailable",
+  }]);
   expect(h.link.persistedInputs.has("pending")).toBe(false);
   expect(h.link.reports).toEqual([]);
+});
+
+test("a device that goes away after the turn was reported started ends the turn with its error; the input waits", async (t) => {
+  let unavailable: CodexDeviceUnavailable | undefined;
+  const tunnel = { deviceId: "device", closed: new AbortController().signal, get unavailable() { return unavailable; } } as CodexTunnel;
+  const h = new Harness(t, undefined, "", {
+    codexTunnels: { hold: () => ({ current: async () => tunnel, release: () => {} }) },
+    remote: { link: { deviceCall: async (submit) => contextReply(submit, []) } },
+  });
+  h.link.lease.config!.local = false;
+  h.link.lease.deviceId = tunnel.deviceId;
+  const message = "The Codex execution device is offline. Pending input will wait for the device.";
+  h.link.interceptors.push(({ op }) => {
+    if (op.case === "reportTurn" && op.value.phase === Phase.STARTED) unavailable = new CodexDeviceUnavailable(message);
+  });
+  h.input("pending");
+  await h.start();
+  expect(await h.done).toBe("released");
+  expect(h.link.released).toEqual([Release.IDLE]);
+  // The turn started: the error ends it, with the device's code.
+  expect(h.link.events.filter(({ kind }) => kind === Kind.ERROR).map(({ payload }) => payload))
+    .toEqual([{ message, scope: "turn", code: "device_unavailable" }]);
+  expect(h.ended).toMatchObject([{ outcome: TurnOutcome.ERROR }]);
+  expect(h.messages("turn/start")).toEqual([]);
+  expect(h.link.persistedInputs.has("pending")).toBe(false);
 });
 
 test("resume unarchives and waits for an unloading thread, then reuses its stored ID", async (t) => {
@@ -433,7 +471,7 @@ test("a missing rollout flushes the error and releases with the recorded thread 
   h.input("first");
   await h.start();
   expect(await h.done).toBe("released");
-  expect(h.link.events).toMatchObject([{ kind: Kind.ERROR, payload: { message: expect.stringContaining("missing") } }]);
+  expect(h.link.events.map(({ kind, payload }) => [kind, payload])).toEqual([[Kind.ERROR, { message: expect.stringContaining("missing"), scope: "start" }]]);
   expect(h.link.indexOf(({ op }) => op.case === "publishEvents")).toBeLessThan(h.link.indexOf(({ op }) => op.case === "releaseLease"));
   expect(h.link.reports).toEqual([]);
   expect(h.link.released).toEqual([Release.CODEX_THREAD_LOST]);
@@ -907,6 +945,9 @@ test("a rejected steer waits for turn reconciliation while a fresh input can sti
   await h.finish();
   expect(await h.waitForMethod("turn/start", 2)).toMatchObject({ clientUserMessageId: "retry" });
   expect(h.messages("turn/steer").map(({ params }) => params.clientUserMessageId)).toEqual(["retry", "next"]);
+  // The turn went on: a step's error, without a code.
+  expect(h.link.events.filter(({ kind }) => kind === Kind.ERROR).map(({ payload }) => payload))
+    .toEqual([{ message: expect.stringContaining("turn/steer failed"), scope: "step" }]);
 });
 
 test("user stop drops an unrecorded prompt and retains the terminal diagnostics", async (t) => {
@@ -1445,6 +1486,11 @@ test.for([Reject.INVALID, Reject.TRANSCRIPT_FULL, "fenced", "transient"] as cons
     }
     expect(await h.done).toBe(failure === "fenced" ? "lost" : failure === Reject.TRANSCRIPT_FULL ? "released" : "failed");
     if (failure === Reject.INVALID) {
+      // The turn ends with the failure; the failed repair that follows is that turn's too.
+      expect(h.link.events.filter(({ kind }) => kind === Kind.ERROR).map(({ payload }) => payload)).toEqual([
+        { message: "Saving the Codex transcript failed.", scope: "turn" },
+        { message: expect.stringContaining("The worker failed: TranscriptLostError"), scope: "turn" },
+      ]);
       expect(h.ended).toMatchObject([{ outcome: TurnOutcome.ERROR, transcriptIncomplete: true }]);
       expect(h.ended[0].persisted).toBeUndefined();
       expect(h.link.released).toEqual([Release.ERROR]);
@@ -1648,6 +1694,28 @@ test("turn RESULT and lease release wait for a declined request's approval to be
   expect(h.ended).toMatchObject([{ outcome: TurnOutcome.COMPLETED }]);
   expect(h.link.released).toEqual([Release.IDLE]);
   expect(recordedAt).toEqual({ result: 1, release: 1 });
+});
+
+test("a tool approval the control plane refuses is declined and shown as a step's error; the turn goes on", async (t) => {
+  const h = new Harness(t);
+  h.link.lease.identity!.parentSessionName = "";
+  h.link.lease.config!.permissionMode = "ask";
+  h.input("first");
+  const runner = await h.start();
+  await h.waitForMethod("turn/start");
+  const base = await activeTurnParams(h);
+  h.link.interceptors.push(({ op }) => op.case === "requestApproval" ? rejected(Reject.LIMIT, "too many") : undefined);
+  expect(await fixtureRequest(h, "refused", "item/commandExecution/requestApproval",
+    { ...base, itemId: "command", command: "pwd" })).toEqual({ decision: "decline" });
+  await waitFor(() => h.link.events.some(({ kind }) => kind === Kind.ERROR), "refusal published");
+  expect(h.link.events.filter(({ kind }) => kind === Kind.ERROR).map(({ payload }) => payload)).toEqual([{
+    message: expect.stringMatching(/^Asking for approval of .+ failed: .*too many/), scope: "step", code: "approval_request_failed",
+  }]);
+  await h.finish();
+  await waitFor(() => h.ended.length === 1, "turn ended");
+  expect(h.ended).toMatchObject([{ outcome: TurnOutcome.COMPLETED }]);
+  runner.shutdown();
+  await h.done;
 });
 
 test("Codex tool approvals decline before the user RPC completes and consume a retry grant once", async (t) => {
@@ -1865,6 +1933,11 @@ test("Codex questions preserve raw options and return answers and retries as use
   h.link.interceptors.push(({ op }) => op.case === "requestApproval" ? rejected(Reject.INVALID, "bad question") : undefined);
   expect(await fixtureRequest(h, "rejected", method, { ...base, itemId: "rejected", questions }))
     .toMatchObject({ answers: { color: { answers: [expect.stringContaining("could not be shown")] } } });
+  // The turn goes on without the question: a step's error, named for the UI.
+  await waitFor(() => h.link.events.some(({ kind }) => kind === Kind.ERROR), "question error published");
+  expect(h.link.events.filter(({ kind }) => kind === Kind.ERROR).map(({ payload }) => payload)).toEqual([{
+    message: expect.stringMatching(/^Asking the user the model's questions failed: .*bad question/), scope: "step", code: "question_request_failed",
+  }]);
   h.input("Blue, please", InputPriority.NORMAL, InputKind.ANSWER);
   await waitFor(() => h.link.taken.some(({ inputId }) => inputId === "Blue, please"), "answer taken during the question turn");
   const takes = h.link.ops("takeInputs").length;

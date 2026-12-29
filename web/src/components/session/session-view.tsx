@@ -70,6 +70,7 @@ import { serverNow } from "@/lib/server-clock"
 import { approvalNoLongerPending, showsTurnFailure, turnRunning } from "@/lib/session-state"
 import { sessionTitle } from "@/lib/title"
 import { newSessionPath, newSessionState, sessionPath } from "@/lib/tree"
+import { developerOnlyRow } from "@/lib/turn-errors"
 import { interruptedTurnMessage, latestInterruptId } from "@/lib/turns"
 import { sessionDraftKey } from "@/state/composer-drafts"
 import { useOutbox, useOutboxMessages } from "@/state/outbox-context"
@@ -133,8 +134,8 @@ export function SessionView({
   const developerMode = useDeveloperMode()
   const events = useMemo(() => {
     const all = withOutbox(transcript.events, outboxMessages)
-    // How the folder was made ready is a detail for developer mode; a failure stays for everyone.
-    return developerMode ? all : all.filter((e) => !(e.kind === "workspace" && e.status.state === "ready"))
+    // How the folder was made ready, and a turn's further failure lines, are details for developer mode.
+    return developerMode ? all : all.filter((e) => !developerOnlyRow(e))
   }, [transcript.events, outboxMessages, developerMode])
   // Messages the stream shows now leave the outbox (also once a send that
   // the stream answered first has finished).
@@ -811,7 +812,7 @@ export function SessionView({
                   )}
                   <KeepPlaceOnRegroup turn={openTurn === null ? null : transcript.turnNo} />
                   <ScrollToUnreadLine opening={reading.line?.opened && !agent ? reading.line.readSeq : null} />
-                  {showsTurnFailure(transcript, session, busy) && <TurnErrorRow message="" code="" agent={session.agent} />}
+                  {showsTurnFailure(transcript, session, busy) && <TurnErrorRow scope="turn" message="" code="" agent={session.agent} />}
                   {/* A typed /compact compacts before its turn starts. */}
                   {transcript.activity ? (
                     <ActivityLine activity={transcript.activity} />

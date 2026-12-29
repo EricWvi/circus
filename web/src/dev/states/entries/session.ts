@@ -497,6 +497,7 @@ export const sessionEntries: Entry[] = [
       "permissionMode.immediateNote",
       "permissionMode.modes.auto.name",
       "session.settingChanged.speed",
+      "session.settingChanged.model",
       "models.triggerLabel",
       "models.triggerLabelSpeed",
       "models.triggerLabelModel",

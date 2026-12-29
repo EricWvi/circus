@@ -40,6 +40,8 @@ interface SessionLifecycle {
   settings(config: SessionConfig): Promise<void>;
   nudge(reasons: readonly Reason[], inputs: boolean): void;
   busy(): boolean;
+  /** Whether a turn the control plane was told of (it has a turn number) is running: a failure then ends it. */
+  turnRunning(): boolean;
   /** Why the lease must be kept on a ReleaseIdle request, or an empty string. */
   keptBy(): string;
   runningTaskStarts?(): number[];
@@ -299,7 +301,9 @@ export class SessionCore {
     else if (isLeaseAbort(error)) return;
     else {
       this.#log.error("session runner failed", { session_id: this.sessionId, error: String(error).slice(0, 1024) });
-      this.publisher.add(Kind.ERROR, errorPayload(`The worker failed: ${String(error).slice(0, 1024)}`, error instanceof CodedError ? error.code : undefined));
+      // A failure ends the turn running; without one, no turn could start.
+      this.publisher.add(Kind.ERROR, errorPayload(`The worker failed: ${String(error).slice(0, 1024)}`,
+        this.lifecycle.turnRunning() ? "turn" : "start", error instanceof CodedError ? error.code : undefined));
       this.finish({ release: ReleaseLease_Reason.ERROR });
     }
   }

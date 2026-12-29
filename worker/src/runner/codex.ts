@@ -257,6 +257,8 @@ export class CodexSessionRunner {
       },
       nudge: (_reasons, inputs) => this.#onNudge(inputs),
       busy: () => this.#busy(),
+      // A turn whose transcript is being repaired failed with it: a failure of the repair is that turn's.
+      turnRunning: () => !!(this.#turn?.report.turnNo || this.#repairTurn),
       keptBy: () => this.#busy() ? "Codex turn or inputs" : "",
     });
     this.#settings = {
@@ -315,7 +317,7 @@ export class CodexSessionRunner {
         throw new Error(`Remote Codex requires a device ID and an absolute working directory. Received ${JSON.stringify(this.#cwd)}.`);
       }
     } else if (!this.#cwd || !statSync(this.#cwd, { throwIfNoEntry: false })?.isDirectory()) {
-      this.#core.publisher.add(Kind.ERROR, errorPayload(`The session's working directory ${JSON.stringify(this.#cwd)} is not a directory on this machine.`, "cwd_not_directory"));
+      this.#core.publisher.add(Kind.ERROR, errorPayload(`The session's working directory ${JSON.stringify(this.#cwd)} is not a directory on this machine.`, "start", "cwd_not_directory"));
       this.#core.finish({ release: ReleaseLease_Reason.ERROR });
       return;
     }
@@ -355,7 +357,7 @@ export class CodexSessionRunner {
       signal.throwIfAborted();
       if (error instanceof FencedError || error instanceof ReleaseRequiredError) throw error;
       if (error instanceof ProjectContextError) {
-        this.#core.publisher.add(Kind.ERROR, errorPayload(`Cannot start in ${JSON.stringify(this.#cwd)}. ${error.message}`, error.code));
+        this.#core.publisher.add(Kind.ERROR, errorPayload(`Cannot start in ${JSON.stringify(this.#cwd)}. ${error.message}`, "start", error.code));
         this.#core.finish({ release: ReleaseLease_Reason.ERROR });
       } else if (error instanceof DeviceOfflineError) {
         this.#deferUnavailable(new CodexDeviceUnavailable("The Codex execution device is offline. Pending input will wait for the device."));
@@ -521,10 +523,11 @@ export class CodexSessionRunner {
     }
   }
 
-  #deferUnavailable(error?: CodexDeviceUnavailable): boolean {
+  /** `scope`: `turn` once the turn was reported started (the release then ends it with ERROR), else `start`. */
+  #deferUnavailable(error?: CodexDeviceUnavailable, scope: "start" | "turn" = "start"): boolean {
     if (!error) return false;
     if (!this.ending) {
-      this.#core.publisher.add(Kind.ERROR, errorPayload(error.message, "device_unavailable"));
+      this.#core.publisher.add(Kind.ERROR, errorPayload(error.message, scope, "device_unavailable"));
       this.#core.finish({ release: ReleaseLease_Reason.IDLE });
     }
     return true;
@@ -604,7 +607,7 @@ export class CodexSessionRunner {
         }
         const prepared = await this.#prepareRollout(app, this.#threadId, signal);
         if (!prepared) {
-          this.#core.publisher.add(Kind.ERROR, errorPayload("The Codex thread history is missing from the transcript store."));
+          this.#core.publisher.add(Kind.ERROR, errorPayload("The Codex thread history is missing from the transcript store.", "start"));
           this.#core.finish({ release: ReleaseLease_Reason.CODEX_THREAD_LOST });
           return;
         }
@@ -699,7 +702,7 @@ export class CodexSessionRunner {
     if (isLeaseAbort(error) || this.#mirrorFailed) return;
     this.#mirrorFailed = true;
     this.deps.log.error("saving Codex rollout failed", { session_id: this.sessionId, error: String(error).slice(0, 1024) });
-    this.#core.publisher.add(Kind.ERROR, errorPayload("Saving the Codex transcript failed."));
+    this.#core.publisher.add(Kind.ERROR, errorPayload("Saving the Codex transcript failed.", "turn"));
     if (this.#turn) {
       if (!this.#turn.terminal) void this.#interrupt(this.#turn, false);
     } else this.#core.finish({ release: ReleaseLease_Reason.ERROR });
@@ -881,10 +884,10 @@ export class CodexSessionRunner {
     await this.#events.idle();
     await this.#core.publisher.flush();
     if (turn.terminal || this.#work.signal.aborted || turn.environmentDisconnected) return;
-    if (this.#deferUnavailable(thread.tunnel?.unavailable)) {
-      this.#finish(turn, TurnOutcome.INTERRUPTED);
-      return;
-    }
+    // The device went away while the input was being prepared, after the
+    // turn was reported started: the release interrupts the unsent turn,
+    // which ends with ERROR (#interruptTurn), and the input waits.
+    if (this.#deferUnavailable(thread.tunnel?.unavailable, "turn")) return;
     const permissions = permissionSettings(settings.permissionMode);
     turn.sent = true;
     this.#accept(delivery);
@@ -1072,7 +1075,7 @@ export class CodexSessionRunner {
           // notification still supplies the outcome and final answer.
           await waitForStop(turn.completed.promise, this.#core.signal);
           if (!turn.terminal) this.#finish(turn, TurnOutcome.ERROR, "Codex did not report how the previous turn ended.");
-        } else this.#publish(Kind.ERROR, errorPayload(String(error)));
+        } else this.#publish(Kind.ERROR, errorPayload(String(error), "step"));
       }
     };
     const pending = steer();

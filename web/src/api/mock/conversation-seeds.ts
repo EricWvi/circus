@@ -2,7 +2,9 @@
 // every note the worker and the control plane write for Claude (`?mock=notes`),
 // a session whose view is full (`?mock=viewfull`), Claude's decided
 // approvals (`?mock=approvals`), the CLI's answers to settings changes
-// (`?mock=settings`) and the causes a failed turn names (`?mock=turnerrors`).
+// (`?mock=settings`), the causes a failed or unstarted turn names
+// (`?mock=turnerrors`) and the errors of a step inside a turn that goes on
+// (`?mock=steperrors`).
 
 import { nanoid } from "nanoid"
 
@@ -36,6 +38,8 @@ export const APPROVALS_DEMO_ID = "approvals-demo"
 export const SETTINGS_DEMO_ID = "settings-demo"
 /** The failed turns demo session. */
 export const TURN_ERRORS_DEMO_ID = "turn-errors"
+/** The step errors demo session. */
+export const STEP_ERRORS_DEMO_ID = "step-errors"
 
 const MINUTE = 60_000
 
@@ -174,8 +178,9 @@ export function addNotesDemo(state: MockState, now: number) {
  * `settings-demo` in circus: a Claude Code main session where the CLI ran
  * other settings than the user chose, each notice the control plane
  * records then (KIND_SETTING_CHANGED): the permission mode Claude Code
- * left after a model switch, a mode it refused with its error, and a
- * speed other than chosen, with and without the CLI's reason. Claude Code
+ * left after a model switch, a mode it refused with its error, a model
+ * other than chosen (named as the workers name it), and a speed other
+ * than chosen, with and without the CLI's reason. Claude Code
  * refuses Fast here (`speedRefusal`), as for an account whose extra usage
  * is off: choosing it records one more (at once while the session holds a
  * lease, else when its next turn starts one); and it leaves auto mode when
@@ -185,11 +190,12 @@ export function addSettingsDemo(state: MockState, now: number) {
   const made = added(state, now, seed(SETTINGS_DEMO_ID, "Settings demo: the CLI's answers to settings changes", 15))
   if (!made) return
   const { session, r } = made
-  const changed = (setting: "permission_mode" | "speed", chosen: string, effective: string, reason?: string) =>
+  const changed = (setting: "permission_mode" | "model" | "speed", chosen: string, effective: string, reason?: string) =>
     r.durable("setting_changed", { setting, chosen, effective, ...(reason ? { reason } : {}) })
   turn(r, [], "Switch to Sonnet for the docs pass", "Done: the docs read the same as the code now.")
   changed("permission_mode", "auto", "default")
   changed("permission_mode", "dontAsk", "acceptEdits", "Error: setPermissionMode timed out")
+  changed("model", "claude-opus-5-5", "claude-sonnet-5-5", "Error: model claude-opus-5-5 is not available to this provider")
   changed("speed", "fast", "standard", "extra_usage_disabled")
   changed("speed", "fast", "standard")
   changed("speed", "standard", "fast", "fast mode stayed on after a model fallback")
@@ -253,12 +259,14 @@ export function addApprovalsDemo(state: MockState, now: number) {
 
 /**
  * `turn-errors`, a Codex session in circus on devbox, whose turns each
- * failed for another reason: the worker's errors whose code names a cause
- * the user can act on (Codex not installed, the folder missing, the device
- * unreachable; the worker reports these before a turn starts, here inside
- * one so that each has its own message), Codex's errors whose error info
- * does (each code the view knows), one whose info it doesn't know, and an
- * internal error of the worker. The messages are the worker's and Codex's.
+ * failed or couldn't start for another reason: first the worker's errors
+ * that keep a turn from starting (scope `start`; the message waits), with
+ * a code naming a cause the user can act on (Codex not installed, the
+ * folder missing, the device unreachable) and one without (the device's
+ * project context timing out); here each with a message of its own. Then
+ * turns that failed: Codex's errors whose error info names a cause (each
+ * code the view knows), one whose info it doesn't know, and an internal
+ * error of the worker. The messages are the worker's and Codex's.
  */
 export function addTurnErrorsDemo(state: MockState, now: number) {
   const project = state.projects.find((p) => p.projectId === "circus" && p.owner === SEED_OWNER_ID)
@@ -269,7 +277,7 @@ export function addTurnErrorsDemo(state: MockState, now: number) {
   let at = now - 20 * MINUTE
   const session = blank(TURN_ERRORS_DEMO_ID, place, at, {
     name: "calm-heron",
-    title: "Turn errors demo: every cause a failed turn names",
+    title: "Turn errors demo: every cause a failed or unstarted turn names",
     model,
     effort: "high",
     agent: "codex",
@@ -282,9 +290,14 @@ export function addTurnErrorsDemo(state: MockState, now: number) {
     r.turnStarted()
     r.durable("result", codexResult("", 6_000, record()))
   }
-  const worker = (prompt: string, message: string, code?: string) =>
+  /** No turn started: the lease ended with the error, before one, and the input waits. */
+  const unstarted = (prompt: string, message: string, code?: string) => {
+    r.input(prompt)
+    r.durable("error", { message, scope: "start", ...(code ? { code } : {}) })
+  }
+  const worker = (prompt: string, message: string) =>
     failed(prompt, () => {
-      r.durable("error", code ? { message, code } : { message })
+      r.durable("error", { message, scope: "turn" })
       // The RESULT repeats it: the view shows it once.
       return [message]
     })
@@ -298,13 +311,14 @@ export function addTurnErrorsDemo(state: MockState, now: number) {
       })
       return [message]
     })
-  worker("Tighten the thumbnail cache's limits.", "The worker failed: Error: Codex is not installed", "agent_not_installed")
-  worker(
+  unstarted("Tighten the thumbnail cache's limits.", "The worker failed: Error: Codex is not installed", "agent_not_installed")
+  unstarted(
     "Try it again.",
     `The session's working directory ${JSON.stringify(`${location.path}/thumbs`)} is not a directory on this machine.`,
     "cwd_not_directory",
   )
-  worker("And again.", "The Codex execution device is offline. Pending input will wait for the device.", "device_unavailable")
+  unstarted("And again.", "The Codex execution device is offline. Pending input will wait for the device.", "device_unavailable")
+  unstarted("Once the device is back.", `Cannot start in ${JSON.stringify(location.path)}. Reading the device's project context timed out.`)
   codex("Cap the cache at 64 MiB.", "You've hit your usage limit. Try again in 2 hours.", "usageLimitExceeded")
   codex("Cap it now.", "Your organization has reached its monthly spend limit.", "organizationSpendLimitExceeded")
   codex("Once more.", "Rate limit reached for requests per minute. Please try again in 20s.", "rateLimitExceeded")
@@ -318,6 +332,67 @@ export function addTurnErrorsDemo(state: MockState, now: number) {
   codex("With the other model.", `The model \`${model}\` does not exist or you do not have access to it.`, "modelNotFound")
   codex("Go on.", "unexpected status 500 Internal Server Error", { responseTooManyFailedAttempts: { httpStatusCode: 500 } })
   worker("Go on, please.", "Saving the Codex transcript failed.")
+  session.state = "idle"
+  session.lastTurnOutcome = "error"
+  session.readSeq = session.events.at(-1)?.seq ?? 0
+}
+
+/**
+ * `step-errors` in circus: turns that each went on after something failed
+ * inside them, the worker's ERROR events of scope `step`, each a quiet row
+ * by its code: an approval the control plane refused (the tool call
+ * denied), a question it refused, an event too large to publish, model and
+ * effort switches whose effect is unknown, and an error without a code
+ * (the CLI's `auto_mode_no_server_check` notice). A model switch's row
+ * sits next to the Fast speed Claude Code refused in the same message (a
+ * `setting_changed` row). The last turn failed after a step's error: its
+ * own failure line follows. The messages are the worker's.
+ */
+export function addStepErrorsDemo(state: MockState, now: number) {
+  const made = added(state, now, seed(STEP_ERRORS_DEMO_ID, "Step errors demo: what failed while a turn went on", 18))
+  if (!made) return
+  const { session, r } = made
+  const step = (message: string, code?: string) => r.durable("error", { message, scope: "step", ...(code ? { code } : {}) })
+  /**
+   * A turn that went on: `before` records what failed before the turn
+   * started (the worker switches the model and effort before TURN_STARTED),
+   * `inside` what failed once the input reached the agent.
+   */
+  const went = (text: string, reply: string, { before, inside }: { before?: () => void; inside?: () => void }) => {
+    const inputId = r.input(text)
+    before?.()
+    r.turnStarted()
+    r.durable("user", userMessage(inputId, text))
+    inside?.()
+    r.text(reply, `msg_${nanoid()}`, false, inputId)
+    r.durable("result", result(reply, inputId))
+  }
+  went("Push the release branch", "I couldn't get your approval for the push, so the branch stays local for now.", {
+    inside: () => step("Asking for approval of Bash failed: LIMIT: too many pending approvals", "approval_request_failed"),
+  })
+  went("Ask me which changelog format to use", "I couldn't ask you, so I kept the changelog's current format.", {
+    inside: () =>
+      step("Asking the user the model's questions failed: INVALID: input_json: question 1 has no header", "question_request_failed"),
+  })
+  went("Paste the whole build log", "The log was too long to show; the failure is in the web step.", {
+    inside: () => step("A USER event of 9437312 bytes was too large to publish.", "event_too_large"),
+  })
+  went("Switch to Opus for the review", "Reviewed: two nits in session-view.tsx, nothing blocking.", {
+    before: () => step("Switching the CLI's model failed.", "model_switch_failed"),
+    // The CLI's first answer in the turn reports the speed it refused.
+    inside: () => r.durable("setting_changed", { setting: "speed", chosen: "fast", effective: "standard", reason: "extra_usage_disabled" }),
+  })
+  went("Think harder about the race", "The race is in the lease renewal: the timer outlives the lease.", {
+    before: () => step("Switching the CLI's effort failed.", "effort_switch_failed"),
+  })
+  went("Go on in auto mode", "Done: the renewal timer stops with its lease now.", {
+    inside: () => step("Auto mode could not reach its server check; tool calls are checked locally."),
+  })
+  const inputId = r.input("Run the e2e suite")
+  r.turnStarted()
+  r.durable("user", userMessage(inputId, "Run the e2e suite"))
+  step("A ASSISTANT event of 9437400 bytes was too large to publish.", "event_too_large")
+  r.durable("result", result("", inputId, "API Error: 500 Internal server error"))
   session.state = "idle"
   session.lastTurnOutcome = "error"
   session.readSeq = session.events.at(-1)?.seq ?? 0

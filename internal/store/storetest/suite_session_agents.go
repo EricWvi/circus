@@ -363,9 +363,54 @@ func recordLaunchFailure(t *testing.T, s store.Store, f fixture, agent store.Ses
 	ctx := t.Context()
 	fence := acquire(t, s, child.ID, f.worker.ID, "b1", at)
 	must(t, errOf(s.AppendEvents(ctx, child.ID, &store.EventPublish{Fence: fence, BatchSeq: 1},
-		[]store.EventInput{{Kind: "ERROR", At: at, Payload: []byte(`{"message":"failed"}`)}}, store.DefaultMaxViewBytes)))
+		[]store.EventInput{{Kind: "ERROR", At: at, Payload: []byte(`{"message":"failed","scope":"start"}`)}}, store.DefaultMaxViewBytes)))
 	must(t, errOf(s.ReleaseLease(ctx, fence)))
 	return s.RecordAgentStartFailure(ctx, child, fence.Epoch, at)
+}
+
+// An agent's turn that failed names its own error, not one of a step that
+// failed inside it and went on; a step's error alone is no launch failure.
+func testAgentStepErrorIsNotTheTurnsProblem(t *testing.T, b Backend) {
+	s, _ := open(t, b)
+	f := seed(t, s)
+	ctx := t.Context()
+	createSession(t, s, f, "main")
+	agent := func(name string) store.Fence {
+		t.Helper()
+		child := newSession(name, f)
+		child.Name, child.ParentSessionID, child.StartDirectory, child.ClientRequestID = name, "main", "/work", ""
+		_, err := s.CreateSession(ctx, child, store.DefaultMaxSessionsPerUser)
+		must(t, err)
+		return acquire(t, s, child.ID, f.worker.ID, "b1", t0+1)
+	}
+	publish := func(fence store.Fence, payloads ...string) {
+		t.Helper()
+		var events []store.EventInput
+		for _, p := range payloads {
+			events = append(events, store.EventInput{Kind: "ERROR", At: fence.Now, Payload: []byte(p)})
+		}
+		must(t, errOf(s.AppendEvents(ctx, fence.SessionID, &store.EventPublish{Fence: fence, BatchSeq: 1}, events, store.DefaultMaxViewBytes)))
+	}
+	failed := agent("failed-agent")
+	report(t, s, at(failed, t0+2), store.TurnReport{LocalSeq: 1, Phase: store.TurnStarted})
+	publish(at(failed, t0+3), `{"message":"the turn's failure","scope":"turn"}`, `{"message":"a step's failure","scope":"step"}`)
+	ended := report(t, s, at(failed, t0+4), store.TurnReport{LocalSeq: 1, Phase: store.TurnEnded, Outcome: store.TurnError})
+	mustEqual(t, "note inserted", ended.AgentNoteInserted, true)
+
+	// Released with ERROR before any turn, its only error a step's: no launch failure.
+	stepOnly := agent("step-agent")
+	publish(at(stepOnly, t0+5), `{"message":"a step's failure","scope":"step"}`)
+	must(t, errOf(s.ReleaseLease(ctx, at(stepOnly, t0+6))))
+	inserted, err := s.RecordAgentStartFailure(ctx, getSession(t, s, stepOnly.SessionID), stepOnly.Epoch, t0+6)
+	must(t, err)
+	mustEqual(t, "no launch failure from a step's error", inserted, false)
+
+	parent := acquire(t, s, "main", f.worker.ID, "b1", t0+8)
+	notes, err := s.TakeInputs(ctx, parent)
+	must(t, err)
+	mustEqual(t, "note count", len(notes), 1)
+	mustEqual(t, "note text", notes[0].Text,
+		"<agent-notification>\n<name>failed-agent</name>\n<status>error</status>\n<result>the turn's failure</result>\n</agent-notification>")
 }
 
 func testAgentNoteBacklog(t *testing.T, b Backend) {

@@ -208,7 +208,9 @@ export class CodexApprovals {
       else if (error instanceof RejectedError) {
         const detail = error.message.slice(0, 512);
         this.#warn("RequestApproval rejected", { error: detail });
-        this.core.publisher.add(Kind.ERROR, errorPayload(`Asking for approval of ${value.tool} failed: ${detail}`));
+        this.core.publisher.add(Kind.ERROR, value.kind === ApprovalKind.QUESTION
+          ? errorPayload(`Asking the user the model's questions failed: ${detail}`, "step", "question_request_failed")
+          : errorPayload(`Asking for approval of ${value.tool} failed: ${detail}`, "step", "approval_request_failed"));
       } else this.core.fatal(error);
       return false;
     }

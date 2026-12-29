@@ -22,17 +22,30 @@ export type TurnOriginName = "input" | "notification" | "cli";
 export const turnStartedPayload = (turnNo: bigint, origin: TurnOriginName) => ({ turn_no: turnNo.toString(), origin });
 
 /**
- * The codes of KIND_ERROR events whose cause the user can do something
- * about; the Web UI says each in its own words. An error without a code is
- * internal: its message is for developers.
+ * What a KIND_ERROR event means for the session's turn: `turn`, the turn
+ * ended with it; `start`, no turn could start and the input waits for the
+ * next lease; `step`, something failed inside a turn that goes on.
  */
-export type ErrorCode = "agent_not_installed" | "cwd_not_directory" | "device_unavailable";
+export type ErrorScope = "turn" | "start" | "step";
 
-export const errorPayload = (message: string, code?: ErrorCode) => (code ? { message, code } : { message });
+/**
+ * The codes of KIND_ERROR events the Web UI says in its own words: a
+ * cause the user can do something about (the `start` ones), or what
+ * failed inside a turn that goes on (the `step` ones). An error without a
+ * code is internal: its message is for developers.
+ */
+export type ErrorCode = StartErrorCode |
+  "approval_request_failed" | "question_request_failed" | "event_too_large" | "model_switch_failed" | "effort_switch_failed";
+
+/** The codes of causes that keep a turn from starting. */
+export type StartErrorCode = "agent_not_installed" | "cwd_not_directory" | "device_unavailable";
+
+export const errorPayload = (message: string, scope: ErrorScope, code?: ErrorCode) =>
+  (code ? { message, scope, code } : { message, scope });
 
 /** An error that may name, with `code`, a cause the user can do something about. */
 export class CodedError extends Error {
-  constructor(message: string, readonly code?: ErrorCode) {
+  constructor(message: string, readonly code?: StartErrorCode) {
     super(message);
   }
 }
@@ -135,7 +148,7 @@ export class EventPublisher {
     if (bytes > MAX_EVENT_BYTES) {
       if (ephemeral) return false;
       this.log.warn("session event too large; replaced by an error event", { session_id: this.ops.sessionId, bytes });
-      json = JSON.stringify(errorPayload(`A ${Kind[kind]} event of ${bytes} bytes was too large to publish.`));
+      json = JSON.stringify(errorPayload(`A ${Kind[kind]} event of ${bytes} bytes was too large to publish.`, "step", "event_too_large"));
       kind = Kind.ERROR;
       bytes = Buffer.byteLength(json);
     }

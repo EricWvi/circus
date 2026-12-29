@@ -463,6 +463,7 @@ function notInstalled(c: WordContext): Step[] {
     () => {
       c.r.durable("error", {
         message: "Claude Code is not installed on this worker. Install it from the worker's page in the Web UI.",
+        scope: "start",
         code: "agent_not_installed",
       })
       c.s.state = "idle"
@@ -638,7 +639,7 @@ function asked(c: WordContext, input: MockQuestionInput, display = input.questio
       r.durable("assistant", c.payloads.assistantMessage(`msg_${nanoid()}`, c.payloads.askToolUse(toolId, input)))
     },
     () => {
-      if (!makeRoomForApproval(c.s, r)) return
+      if (!makeRoomForApproval(c.s, r, "question")) return
       const approvalId = nanoid()
       c.s.approvals.push({ approvalId, toolUseId: toolId, command: display, state: "pending", createdAtUnixMs: c.now(), question: input })
       r.durable("approval_pending", {
@@ -684,7 +685,7 @@ function questionUnshowable(c: WordContext): Step[] {
   return [
     c.start,
     () => {
-      if (!makeRoomForApproval(c.s, c.r)) return
+      if (!makeRoomForApproval(c.s, c.r, "question")) return
       const approvalId = nanoid()
       const toolId = `toolu_${nanoid()}`
       c.s.approvals.push({ approvalId, toolUseId: toolId, command: "", state: "pending", createdAtUnixMs: c.now(), question: { questions: [] } })

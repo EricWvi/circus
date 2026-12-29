@@ -308,6 +308,68 @@ describe("turns that end early", () => {
     ])
   })
 
+  describe("by its scope", () => {
+    const ev = (seq: number, kind: SessionEventKind, payload: object): RawSessionEvent => ({
+      seq,
+      tsUnixMs: 1_700_000_000_000 + seq,
+      kind,
+      payloadJson: JSON.stringify(payload),
+      ephemeral: false,
+      truncated: false,
+    })
+    const turn = [
+      ev(1, "input_accepted", { input_id: "in1", client_msg_id: "c1", text: "go" }),
+      ev(2, "turn_started", { turn_no: "1" }),
+      ev(3, "user", { type: "user", uuid: "in1", message: { role: "user", content: "go" } }),
+    ]
+    const step = ev(4, "error", {
+      message: "Asking for approval of Bash failed: LIMIT: too many",
+      scope: "step",
+      code: "approval_request_failed",
+    })
+    const result = (fields: object) => ev(5, "result", { type: "result", subtype: "success", is_error: false, result: "", ...fields })
+
+    it("a step's error then a completed RESULT: a quiet row, no failure", () => {
+      const t = run([...turn, step, result({})])
+      expect(ofKind(t, "turn_error")).toEqual([
+        expect.objectContaining({ scope: "step", code: "approval_request_failed", message: "Asking for approval of Bash failed: LIMIT: too many" }),
+      ])
+      expect(t.turnFailureShown).toBe(false)
+    })
+
+    it("a step's error then a failed RESULT: one failure line of the turn's own", () => {
+      const t = run([...turn, step, result({ subtype: "error_during_execution", is_error: true, errors: [] })])
+      expect(ofKind(t, "turn_error").map((e) => e.scope)).toEqual(["step", "turn"])
+      expect(t.turnFailureShown).toBe(true)
+      // The RESULT's own error, not the step's, is the turn's failure.
+      const failed = run([...turn, step, result({ subtype: "error_during_execution", is_error: true, errors: ["API Error: 500"] })])
+      expect(ofKind(failed, "turn_error").map((e) => [e.scope, e.message])).toEqual([
+        ["step", "Asking for approval of Bash failed: LIMIT: too many"],
+        ["turn", "API Error: 500"],
+      ])
+    })
+
+    it("a turn that couldn't start: one line, and the session's failure needs no other", () => {
+      const t = run([
+        ev(1, "input_accepted", { input_id: "in1", client_msg_id: "c1", text: "go" }),
+        ev(2, "error", { message: "The session's working directory is not a directory.", scope: "start", code: "cwd_not_directory" }),
+      ])
+      expect(kinds(t)).toEqual(["user_message", "turn_error"])
+      expect(ofKind(t, "turn_error")).toEqual([expect.objectContaining({ scope: "start", code: "cwd_not_directory" })])
+      // The input waits: it isn't the agent's yet.
+      expect(ofKind(t, "user_message")[0]!.delivery).not.toBe("delivered")
+      expect(t.turnFailureShown).toBe(true)
+    })
+
+    it("an ERROR without a scope, or with one this client doesn't know, ended the turn", () => {
+      for (const scope of [undefined, "later"]) {
+        const t = run([...turn, ev(4, "error", { message: "boom", ...(scope ? { scope } : {}) })])
+        expect(ofKind(t, "turn_error")).toEqual([expect.objectContaining({ scope: "turn", message: "boom" })])
+        expect(t.turnFailureShown).toBe(true)
+      }
+    })
+  })
+
   it("shows a worker error once, though the turn's RESULT is an error too", () => {
     const t = run(raw("error"))
     expect(kinds(t)).toEqual(["user_message", "turn_error"])
@@ -853,6 +915,29 @@ describe("notes to Claude", () => {
     expect(alone.events.map((e) => e.id).slice(0, 2)).toEqual(["msg:c-in-1", "note:p-1"])
   })
 
+  it("moves the notes past a step's error before the turn, but not past the line of a failed turn", () => {
+    const accepted: RawSessionEvent = {
+      ...base,
+      seq: 1,
+      kind: "input_accepted",
+      payloadJson: JSON.stringify({ input_id: "in-1", client_msg_id: "c-in-1", text: "Switch to Opus" }),
+    }
+    const error = (scope: string): RawSessionEvent => ({
+      ...base,
+      seq: 2,
+      kind: "error",
+      payloadJson: JSON.stringify({ message: "Switching the CLI's model failed.", scope, code: "model_switch_failed" }),
+    })
+    const rest: RawSessionEvent[] = [
+      { ...base, seq: 3, kind: "turn_started", payloadJson: '{"turn_no":"2"}' },
+      user(4, { uuid: "n-1", circus_note: "ledger_merged", message: { role: "user", content: "[circus ledger] Your ledger changes were merged." } }),
+      user(5, { uuid: "in-1", message: { role: "user", content: "Switch to Opus" } }),
+    ]
+    // The worker switches the model before the input's turn starts.
+    expect(run([accepted, error("step"), ...rest]).events.map((e) => e.id)).toEqual(["note:n-1", "msg:c-in-1", "error:2"])
+    expect(run([accepted, error("turn"), ...rest]).events.map((e) => e.id)).toEqual(["msg:c-in-1", "error:2", "note:n-1"])
+  })
+
   it("never moves a note above an earlier turn: a message accepted during it keeps the note after it", () => {
     // The second message is sent while turn 1 runs; the worker dies before
     // the CLI takes it, and the next worker delivers it with the
@@ -1210,11 +1295,49 @@ describe("a turn that fails", () => {
     expect(ofKind(same, "turn_error").map((e) => e.message)).toEqual(["boom"])
   })
 
-  it("counts an ERROR too large to keep as shown, without a second, empty line", () => {
+  it("leaves an ERROR too large to keep, which has no scope, to the RESULT to say the turn failed", () => {
     const tooLarge: RawSessionEvent = { ...at(4, "error", {}), payloadJson: "", truncated: true }
+    const alone = run([...start, tooLarge])
+    expect(kinds(alone)).toEqual(["user_message", "truncated"])
+    expect(alone.turnFailureShown).toBe(false)
     const t = run([...start, tooLarge, result(5, { subtype: "error_during_execution", is_error: true })])
-    expect(kinds(t)).toEqual(["user_message", "truncated"])
+    expect(kinds(t)).toEqual(["user_message", "truncated", "turn_error"])
+    expect(ofKind(t, "turn_error")).toEqual([expect.objectContaining({ scope: "turn", message: "" })])
     expect(t.turnFailureShown).toBe(true)
+  })
+
+  it("marks a turn's failure lines after its first as said again, until the next turn", () => {
+    const t = run([
+      ...start,
+      at(4, "error", { message: "Saving the transcript failed: x", scope: "turn" }),
+      result(5, { subtype: "error_during_execution", is_error: true, errors: ["API Error: 500"] }),
+      at(6, "error", { message: "Repairing the transcript failed: y", scope: "turn" }),
+      // A cause the UI words is said again too; the row shows it to everyone (developerOnlyRow).
+      at(7, "error", { message: "Codex is not installed", scope: "turn", code: "agent_not_installed" }),
+    ])
+    expect(ofKind(t, "turn_error").map((e) => [e.message, e.again ?? false])).toEqual([
+      ["Saving the transcript failed: x", false],
+      ["API Error: 500", true],
+      ["Repairing the transcript failed: y", true],
+      ["Codex is not installed", true],
+    ])
+    const next = run(
+      [
+        at(8, "input_accepted", { input_id: "in-2", client_msg_id: "c-2", priority: "normal", text: "again" }),
+        at(9, "turn_started", { turn_no: "2", origin: "input" }),
+        at(10, "error", { message: "boom", scope: "turn" }),
+      ],
+      t,
+    )
+    expect(ofKind(next, "turn_error").at(-1)).toMatchObject({ message: "boom" })
+    expect(ofKind(next, "turn_error").at(-1)!.again).toBeUndefined()
+    // Neither a start nor a step line is the turn's failure line.
+    const others = run([
+      ...start,
+      at(4, "error", { message: "s", scope: "step", code: "event_too_large" }),
+      at(5, "error", { message: "boom", scope: "turn" }),
+    ])
+    expect(ofKind(others, "turn_error").at(-1)!.again).toBeUndefined()
   })
 
   it("forgets the failure when the next turn starts", () => {
@@ -1538,6 +1661,8 @@ describe("a message with attachments", () => {
     const ends = [
       ev(4, "result", { type: "result", subtype: "success", is_error: false, result: "" }),
       ev(4, "error", { message: "the worker crashed" }),
+      ev(4, "error", { message: "the worker crashed", scope: "turn" }),
+      ev(4, "error", { message: "Claude Code is not installed", scope: "start", code: "agent_not_installed" }),
       ev(4, "turn_stopped", { turn_no: "1", outcome: "stopped" }),
       ev(4, "turn_interrupted", { turn_no: "1" }),
       ev(4, "session_state", { state: "read_only", reason: "transcript_full" }),
@@ -1548,6 +1673,13 @@ describe("a message with attachments", () => {
     }
     // A worker that is back (no disconnect time) changes nothing.
     expect(message(run([ev(0, "worker", { disconnected_at_unix_ms: "0" }, true)], during)).transferring).toBe(true)
+  })
+
+  it("goes on transferring after a step's error: the turn goes on", () => {
+    const during = run([accepted, started, transfer(true)])
+    const step = run([ev(4, "error", { message: "Switching the CLI's model failed.", scope: "step", code: "model_switch_failed" })], during)
+    expect(message(step).transferring).toBe(true)
+    expect(ofKind(step, "turn_error")).toEqual([expect.objectContaining({ scope: "step", code: "model_switch_failed" })])
   })
 
   it("takes its attachments from USER when INPUT_ACCEPTED named none", () => {

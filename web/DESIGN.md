@@ -85,20 +85,51 @@ changing it. Start with [README.md](README.md) for running and testing it.
   stream shows nothing of that failed turn (its RESULT too large to keep, a
   worker-side abort), the view adds the failure line itself
   (`showsTurnFailure`), so the header and the conversation agree.
-- The failure line says why the turn failed only when the error has a code
-  naming a cause the user can do something about: the `code` of the
-  worker's ERROR event (see ERROR in
-  [docs/wire/turns.md](../docs/wire/turns.md#worker-event-payloads)), or
-  one `readCodexError` (`src/lib/session-events/codex.ts`) derives from a
-  Codex error's `codexErrorInfo` (`usage_limit`, `spend_limit`,
-  `rate_limit`, `overloaded`, `context_window`, `unauthorized`,
-  `model_not_found`). The sentence for each code is in
-  `session.turnErrorCode`; a failed RESULT has no code, and neither has a
-  code this client doesn't know. Without one the line says only "The turn
-  ended with an error". The worker's, the CLI's or Codex's own message is
-  internal detail: it follows in developer mode only, as do the messages of
-  the errors Codex retries (see
-  [Developer mode](docs/design/developer-mode.md)).
+- A worker's ERROR event says by its `scope` what became of the turn (see
+  ERROR in [docs/wire/turns.md](../docs/wire/turns.md#worker-event-payloads)),
+  and the view (`turn_error` with its `scope`) shows it so:
+  - `turn`, the turn ended with it: the red failure line, "The turn ended
+    with an error". So do a failed RESULT, a Codex error and an ERROR
+    without a scope this client knows. A turn has one red line for
+    ordinary users: a further `turn` line of the same turn without a code
+    the UI words (a transcript that failed to save, then its failed
+    repair) is marked `again` and shows in developer mode only, with its
+    message (`developerOnlyRow` in `src/lib/turn-errors.ts`). An ERROR too
+    large to keep has no scope: it shows as "Too large to show here" and
+    doesn't count as the turn's failure line, so the RESULT and
+    `showsTurnFailure` decide.
+  - `start`, no turn could start and the input waits: a red line "The turn
+    couldn't start". The session is queued again (or idle), so the view
+    adds no failure line of its own.
+  - `step`, something failed inside a turn that goes on: one quiet muted
+    row like the conversation's other notices (the `setting_changed` row:
+    the same icon and text size and color), never red, saying what failed
+    (`session.stepError`): an approval or question the worker couldn't
+    ask, an item too large to show, a model or effort switch the worker
+    couldn't confirm ("Couldn't confirm that the model switched.": the CLI
+    may still answer late that it did), else "Something went wrong. The
+    turn goes on." It is no
+    failure of the turn: it doesn't count as one for the no-repeat between
+    an ERROR and a failed RESULT (a failed RESULT after it still gets its
+    own line), doesn't end the attachments moving to the device, and the
+    unread line goes past it as past other notices.
+- The red line says why the turn failed or couldn't start only when the
+  error has a code naming a cause the user can do something about: the
+  `code` of the worker's ERROR event, or one `readCodexError`
+  (`src/lib/session-events/codex.ts`) derives from a Codex error's
+  `codexErrorInfo` (`usage_limit`, `spend_limit`, `rate_limit`,
+  `overloaded`, `context_window`, `unauthorized`, `model_not_found`). The
+  sentence for each code is in `session.turnErrorCode`, the same for both
+  lines; a failed RESULT has no code, and neither has a code this client
+  doesn't know. Without one the line says only "The turn ended with an
+  error" or "The turn couldn't start". The worker's, the CLI's or Codex's
+  own message is internal detail: it follows in developer mode only, on
+  every one of these rows, as do the messages of the errors Codex retries
+  (see [Developer mode](docs/design/developer-mode.md)).
+- A `setting_changed` row says a permission mode, model, speed or effort
+  runs other than chosen ("Model is Sonnet 5.5, not Opus 5.5 as chosen"),
+  a model by the name the user's workers give it (as the model panel
+  does), else by its id; the CLI's reason follows in developer mode.
 - Session lists refetch every five seconds while the tab is visible; the
   open session's state is read again at turn and approval boundaries. The
   stream decides whether a turn runs, except that a read-only or broken

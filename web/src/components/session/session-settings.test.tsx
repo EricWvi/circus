@@ -276,6 +276,7 @@ describe("the CLI's notices", () => {
     expect(notices()).toEqual([
       "Permission mode is Manual, not Auto as chosen",
       "Permission mode is Accept edits, not Don't ask as chosen",
+      "Model is Sonnet 5.5, not Opus 5.5 as chosen",
       "Speed is Standard, not Fast as chosen",
       "Speed is Standard, not Fast as chosen",
       "Speed is Fast, not Standard as chosen",
@@ -287,6 +288,7 @@ describe("the CLI's notices", () => {
     expect(notices()).toEqual([
       "权限模式现在是“手动”，而不是所选的“自动”",
       "权限模式现在是“接受修改”，而不是所选的“不询问”",
+      "模型现在是 Sonnet 5.5，而不是所选的 Opus 5.5",
       "速度现在是 Standard，而不是所选的 Fast",
       "速度现在是 Standard，而不是所选的 Fast",
       "速度现在是 Fast，而不是所选的 Standard",
@@ -299,14 +301,16 @@ describe("the CLI's notices", () => {
     expect(notices()).toEqual([
       "Permission mode is Manual, not Auto as chosen",
       "Permission mode is Accept edits, not Don't ask as chosen: Error: setPermissionMode timed out",
+      "Model is Sonnet 5.5, not Opus 5.5 as chosen: Error: model claude-opus-5-5 is not available to this provider",
       "Speed is Standard, not Fast as chosen: extra_usage_disabled",
       "Speed is Standard, not Fast as chosen",
       "Speed is Fast, not Standard as chosen: fast mode stayed on after a model fallback",
       "Speed is Fast, not Ultra Fast as chosen",
     ])
     await act(() => i18n.changeLanguage("zh-CN"))
-    expect(notices().slice(1, 3)).toEqual([
+    expect(notices().slice(1, 4)).toEqual([
       "权限模式现在是“接受修改”，而不是所选的“不询问”：Error: setPermissionMode timed out",
+      "模型现在是 Sonnet 5.5，而不是所选的 Opus 5.5：Error: model claude-opus-5-5 is not available to this provider",
       "速度现在是 Standard，而不是所选的 Fast：extra_usage_disabled",
     ])
   })
@@ -316,7 +320,7 @@ describe("the CLI's notices", () => {
     await pickSpeed("Fast")
     expect(shownSpeed()).toBe("Fast")
     await advance(testSessionTiming.stepMs + 50)
-    expect(notices()).toHaveLength(7)
+    expect(notices()).toHaveLength(8)
     expect(notices().at(-1)).toBe("Speed is Standard, not Fast as chosen")
     expect(alertText()).toBeNull()
     expect(shownSpeed()).toBe("Standard")
@@ -329,10 +333,10 @@ describe("the CLI's notices", () => {
     // Without a lease the value in effect is the choice at once; no CLI has seen it yet.
     expect(shownSpeed()).toBe("Fast")
     expect(mockSession(state, SETTINGS_DEMO_ID).settingsUnconfirmed).toBeUndefined()
-    expect(notices()).toHaveLength(6)
+    expect(notices()).toHaveLength(7)
     // The next turn's CLI refuses it.
     await message(client, "Go on")
-    expect(notices()).toHaveLength(7)
+    expect(notices()).toHaveLength(8)
     expect(alertText()).toBeNull()
     expect(shownSpeed()).toBe("Standard")
   })

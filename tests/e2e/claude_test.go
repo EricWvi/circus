@@ -1066,7 +1066,8 @@ func TestClaudeMissingDirectory(t *testing.T) {
 	sess.send("nowhere to run", pb.InputPriority_INPUT_PRIORITY_NORMAL)
 	events := durableUntil(t, w, func(e *pb.SessionEvent) bool { return e.GetKind() == pb.SessionEvent_KIND_ERROR })
 	if got := strings.Join(kinds(events), " "); got != "INPUT_ACCEPTED ERROR" ||
-		!strings.Contains(eventString(t, events[1], "message"), "is not a directory on this machine") {
+		!strings.Contains(eventString(t, events[1], "message"), "is not a directory on this machine") ||
+		eventString(t, events[1], "scope") != "start" || eventString(t, events[1], "code") != "cwd_not_directory" {
 		t.Fatalf("events: %s %v", got, events)
 	}
 	wait(t, 10*time.Second, func() bool {

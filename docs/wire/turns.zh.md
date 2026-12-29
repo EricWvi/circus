@@ -260,7 +260,7 @@ worker 注册 `canUseTool`，并禁止 `EnterPlanMode` 和 `ExitPlanMode`（并�
 in mind.`，每个问题和回答都是 JSON 字符串，回答先是其选中的标签，然后是用户自己的文本，
 以 `, ` 连接。子 agent 的 `AskUserQuestion` 会在没有审批的情况下被拒绝；超过 32 KiB 的输入
 会在不询问的情况下被拒绝，控制面以 INVALID 拒绝的输入会带原因被拒绝（用户会看到一个
-`ERROR` 事件）；模型被告知它可以用更正后的调用再次提问。在 `dontAsk` 模式下，CLI 会在
+scope 为 `step`、code 为 `question_request_failed` 的 `ERROR` 事件）；模型被告知它可以用更正后的调用再次提问。在 `dontAsk` 模式下，CLI 会在
 `canUseTool` 之前自行拒绝 `AskUserQuestion`：不会询问任何问题，且该拒绝（一次
 `permission_denied`，然后是一次 result 拒绝）绝不会变成审批。
 
@@ -333,7 +333,7 @@ result 和轮次结束不会等待该答案。在一个轮次期间，一旦窗�
 
 载荷保留整个 SDK 消息。状态消息和 API 重试消息是瞬时的。通知可以先于轮次到达，或在空闲时
 到达。它们不会启动轮次。压缩边界、模型拒绝回退和无回退消息以及信息性消息是持久的。信息性
-标签 `auto_mode_no_server_check` 保留其 ERROR 事件。被拒绝或 allowed_warning 的限流事件在其
+标签 `auto_mode_no_server_check` 保留其 ERROR 事件（scope 为 `step`，没有 code）。被拒绝或 allowed_warning 的限流事件在其
 状态或窗口类型与此前的限流事件不同时是持久的。allowed 事件会重置该比较。用量上报独立继续。
 模型 ID 和撤回的消息 UUID 直接来自 CLI。
 
@@ -397,17 +397,31 @@ StopBackgroundTask（在设备上执行 TaskStop，在该轮次中产生 `bgtask
 | 字段 | 类型与含义 |
 | --- | --- |
 | `message` | worker 错误描述字符串，英文。这是 worker 或 CLI 自己对出错内部原因的说明，所以 Web UI 只在开发者模式下显示 |
-| `code` | 可选，snake_case 字符串，说明错误的原因；只有用户能对这个原因做些什么时才有。没有 code 的错误属于内部错误 |
+| `scope` | `turn`、`start` 或 `step`：这个错误对会话的这一轮意味着什么（见下）。worker 发送的每个 ERROR 都带它 |
+| `code` | 可选，snake_case 字符串，说明错误的原因或失败的是什么；只有 Web UI 有相应的话可说时才有。没有 code 的错误属于内部错误 |
 
-带 code 的错误是用户能修正或等它过去的，Web UI 会用自己的话、以各种界面语言向所有用户说明。其余错误都不带 code，Web UI 只说这一轮因错误而结束。worker 发送这些 code：
+`scope` 说明这一轮怎样了。worker 按自己的状态判断，而不看 code：它报告已开始的轮次（有轮次编号）正在运行时的失败结束这一轮；没有轮次在运行时的失败让轮次无法开始。
 
-| Code | 原因 | 何时发布 |
-| --- | --- | --- |
-| `agent_not_installed` | 接下会话租约的 worker 上没有安装会话的 agent | Claude Code：租约开始时，worker 上没有与其版本对应的 Claude Code。Codex：启动 app-server 时找不到 Codex，通过 worker 的失败错误（`The worker failed: …`）发布 |
-| `cwd_not_directory` | 会话的工作目录在它的设备上不存在，或者无法读取 | 租约开始时，本地会话的目录不存在；或者设备对项目上下文调用返回了不属于 daemon 故障的错误：只有无法把这个目录当作目录读取时，daemon 才会这样回答，目录不存在、是一个文件、或位于无权读取的文件夹之下，它都一样回答 |
-| `device_unavailable` | 远程 Codex 会话现在无法在它的设备上运行 | Codex 会话因设备或其隧道离线、消失，或者没有可用的隧道（隧道数已到上限）而释放租约时；待处理的输入会等到可以运行时再发送 |
+- `turn`：这一轮因这个错误而结束，它的 ENDED（以及 RESULT）报告 ERROR。CLI 在轮次中退出或失败，transcript 无法保存（`mirror_error`：每次失败一个 ERROR，随之失败的后续追加只写日志；Codex 的 rollout）或修复（对 Codex，修复失败轮次的 transcript 时出的错属于那一轮），worker 在轮次中失败，或者远程 Codex 会话的设备在准备这一轮的输入时消失（`device_unavailable`；输入等设备回来）。
+- `start`：没有轮次能开始。worker 在自己没有轮次运行时释放租约，输入保持待处理，等下一个租约。会话的 agent 没有安装、工作目录不存在、远程 Codex 会话的设备不可用（以 IDLE 释放）、会话属于 worker 不运行的 agent 类型、权限模式未知、设备的项目上下文读取超时或因 daemon 故障失败（`DeviceResult.fault`：panic、内部错误、结果过大）、transcript 存储中没有 Codex 的线程历史（以 CODEX_THREAD_LOST 释放，会话随之变为只读），或者 worker 在没有轮次运行时失败：CLI 在 `system/init` 之前或空闲时退出或失败、设备工具不可用、Codex 打开或恢复线程或读取模型列表失败，或者它的 app-server 被退役。
+- `step`：轮次中有一步失败了，但这一轮继续，它自己的 RESULT 说明它怎样结束。控制面拒绝了审批或提问请求（这次工具调用被拒绝，模型会得知），切换 CLI 的模型或推理强度失败（输入在 CLI 实际运行的设置下继续），某个事件太大无法发布（由这个错误取代它，轮次之间也会发生），Codex 的 steer 因轮次已结束以外的原因失败（输入等下一轮），或者 Claude Code CLI 发出了 `auto_mode_no_server_check` 通知。
 
-其余错误都不带 code：worker 不运行的 agent 类型、未知的权限模式、读取项目上下文超时或因 daemon 故障失败（`DeviceResult.fault`：panic、内部错误、结果过大）、CLI 退出或失败、transcript 无法保存、修复或找到、审批或提问请求被拒绝、切换模型或推理强度失败、事件太大无法发布、steer 失败、Claude Code CLI 的 `auto_mode_no_server_check` 通知，以及 worker 的其他失败。
+code 说明用户能修正或等它过去的原因（`start` 的 code），或者轮次中失败的是什么（`step` 的 code），Web UI 会用自己的话、以各种界面语言向所有用户说明。没有 code 时，Web UI 只说这一轮因错误而结束、无法开始，或者出了一个错误而这一轮继续。worker 发送这些 code：
+
+| Code | Scope | 原因 | 何时发布 |
+| --- | --- | --- | --- |
+| `agent_not_installed` | `start` | 接下会话租约的 worker 上没有安装会话的 agent | Claude Code：租约开始时或要启动 CLI 时，worker 上没有与其版本对应的 Claude Code。Codex：启动 app-server 时找不到 Codex，通过 worker 的失败错误（`The worker failed: …`）发布 |
+| `cwd_not_directory` | `start` | 会话的工作目录在它的设备上不存在，或者无法读取 | 租约开始时，本地会话的目录不存在；或者设备对项目上下文调用返回了不属于 daemon 故障的错误：只有无法把这个目录当作目录读取时，daemon 才会这样回答，目录不存在、是一个文件、或位于无权读取的文件夹之下，它都一样回答 |
+| `device_unavailable` | `start`；轮次报告开始之后为 `turn` | 远程 Codex 会话现在无法在它的设备上运行 | Codex 会话因设备或其隧道离线、消失，或者没有可用的隧道（隧道数已到上限）而释放租约时；待处理的输入会等到可以运行时再发送。如果设备在轮次报告开始之后消失（输入还在准备、附件还在传输），释放会以 ERROR 结束这一轮 |
+| `approval_request_failed` | `step` | 控制面拒绝了工具审批请求（RequestApproval 被拒绝，比如 LIMIT） | Claude Code：来自 `canUseTool`，这次调用被拒绝。Codex：在 ask 模式下拒绝一个审批请求时 |
+| `question_request_failed` | `step` | 控制面拒绝了提问请求 | Claude Code：模型的 `AskUserQuestion`（见上文）。Codex：`item/tool/requestUserInput` |
+| `event_too_large` | `step` | 某个视图事件超过了 worker 能发布的大小 | worker 用这个错误取代那个事件时；消息里写明它的类型和大小 |
+| `model_switch_failed` | `step` | 在输入之前切换 CLI 的模型失败 | Claude Code：`setModel` 被拒绝或超时，或者另一项设置的切换还没有应答 |
+| `effort_switch_failed` | `step` | 在输入之前切换 CLI 的推理强度失败 | Claude Code：同模型，用的是 `applyFlagSettings({effortLevel})` |
+
+无论 worker 能否知道之后实际运行的是哪个值，模型或推理强度切换失败都是 `step` 错误：被拒绝后原来的值不变，但超时的切换在 CLI 迟到的应答之前无法得知。ReportSettings 只携带权限模式和速度，所以 CLI 保留原来的模型或推理强度时，不会有 SETTING_CHANGED 记录下来。（Web UI 能读取设置为 `model`、带 `chosen` 和 `effective` 模型 ID 的 SETTING_CHANGED，但目前没有任何一方发送它。）
+
+控制面为 agent 的停止通知（`agent_stopped`）保留它最近一次的错误；它跳过 `step` 错误，这类错误从来不是这一轮或这次启动的问题。
 
 Codex 轮次自身的失败以 `CODEX_ERROR` 事件到达，内容是 app-server 原样发出的错误通知。其中的 `error.codexErrorInfo` 说明原因，Web UI 从它推出同一类 code（见 Web UI 的 `readCodexError`）。
 

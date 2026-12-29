@@ -149,8 +149,9 @@ pushed out before anyone decided it.
 changes` to circus, a Claude Code main session with the notices the
 control plane records when the CLI runs other settings than chosen
 (`setting_changed`): the permission mode left after a model switch, a mode
-refused with the CLI's error, and a speed other than chosen, with and
-without the CLI's reason (the reasons show in developer mode only). Its
+refused with the CLI's error, a model other than chosen (named as the
+workers name it), and a speed other than chosen, with and without the
+CLI's reason (the reasons show in developer mode only). Its
 "CLI" refuses any speed but Standard (`extra_usage_disabled`, as for an
 account whose extra usage is off): choosing Fast records one more notice,
 when the next turn starts a CLI (the session holds no lease until then) or
@@ -158,16 +159,28 @@ at once while it holds one, and the session's speed is Standard again. The
 notice is a row of the conversation only; nothing shows on the session's
 action error line. A message that switches its model takes Claude Code out
 of auto mode (to `default`), recorded as the CLI's own change.
-`?mock=turnerrors` adds `Turn errors demo: every cause a failed turn
-names` to circus on devbox, a Codex main session (`turn-errors`) whose
-twelve turns each failed: three with a worker ERROR whose code names its
-cause (`agent_not_installed`, `cwd_not_directory`, `device_unavailable`;
-a real worker reports these before a turn starts, here each in a turn of
-its own), seven with a Codex error whose `codexErrorInfo` the view words
-(usage limit, spending limit, rate limit, overloaded, context window,
-unauthorized, model not found), one with an error info it doesn't know,
-and one with an internal worker error. The messages are the worker's and
-Codex's own, which only developer mode shows.
+`?mock=turnerrors` adds `Turn errors demo: every cause a failed or
+unstarted turn names` to circus on devbox, a Codex main session
+(`turn-errors`). Four of its messages couldn't start a turn, each with a
+worker ERROR of scope `start` (the lease ends before a turn and the
+message waits): three whose code names the cause (`agent_not_installed`,
+`cwd_not_directory`, `device_unavailable`; a real worker retries the same
+message, here each has a message of its own) and one without a code (the
+device's project context timing out). Nine turns failed: seven with a
+Codex error whose `codexErrorInfo` the view words (usage limit, spending
+limit, rate limit, overloaded, context window, unauthorized, model not
+found), one with an error info it doesn't know, and one with an internal
+worker error. The messages are the worker's and Codex's own, which only
+developer mode shows.
+`?mock=steperrors` adds `Step errors demo: what failed while a turn went
+on` to circus, a Claude Code main session (`step-errors`) whose turns each
+went on after something failed inside them, a worker ERROR of scope
+`step` shown as a quiet row: an approval and a question the control plane
+refused, an event too large to publish, a model and an effort switch the
+worker couldn't confirm (the model's row next to a speed the CLI refused in the
+same message, a `setting_changed` row, to compare), and an error without a
+code (the CLI's `auto_mode_no_server_check` notice). Its last turn failed
+after a step's error: the turn's own failure line follows the quiet row.
 
 These words in a message play the cards of Claude Code's own tools
 (`src/api/mock/session-words.ts`):
@@ -202,8 +215,9 @@ These words in a message play the cards of Claude Code's own tools
 - `delete me`: a short reply, then the session is deleted three seconds
   later, as DeleteSession does, while its page is open;
 - `not installed`: the worker has no Claude Code at its version: before the
-  turn starts it reports an ERROR with the code `agent_not_installed`, and
-  the message waits, as the real worker does.
+  turn starts it reports an ERROR of scope `start` with the code
+  `agent_not_installed` ("The turn couldn't start: …"), and the message
+  waits, as the real worker does.
 
 And these the corners of questions and approvals:
 

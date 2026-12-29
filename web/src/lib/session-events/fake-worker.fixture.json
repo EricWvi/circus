@@ -5596,7 +5596,8 @@
     "ephemeral": false,
     "truncated": false,
     "payload": {
-     "message": "scripted transcript mirror failure"
+     "message": "scripted transcript mirror failure",
+     "scope": "turn"
     }
    },
    {
@@ -8311,7 +8312,8 @@
     "ephemeral": false,
     "truncated": false,
     "payload": {
-     "message": "scripted worker error"
+     "message": "scripted worker error",
+     "scope": "turn"
     }
    },
    {

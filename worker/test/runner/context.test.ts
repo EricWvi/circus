@@ -67,7 +67,7 @@ test("notices preserve SDK fields, durability and rate limit transitions", async
   const h = await run([...live, ...durable, auto, warn, warn, week, reject, reject, rate("allowed","seven_day"), reject], () => snapshot);
   expect(h.link.events.filter(e => e.kind === Kind.SDK_NOTICE).map(e => [e.ephemeral,e.payload]))
     .toEqual([[true, expect.objectContaining({ subtype: "status", status: "requesting" })], ...live.map(m => [true,m]), ...[...durable,warn,week,reject,reject].map(m => [false,m])]);
-  expect(h.link.events.filter(e => e.kind === Kind.ERROR).map(e => e.payload)).toContainEqual({message:"auto notice"});
+  expect(h.link.events.filter(e => e.kind === Kind.ERROR).map(e => e.payload)).toContainEqual({ message: "auto notice", scope: "step" });
   h.runner.shutdown();
   await h.done;
 });

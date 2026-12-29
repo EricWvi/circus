@@ -17,10 +17,13 @@ Internal detail: what describes how circus, its worker or an agent's CLI
 works inside, rather than something the user can act on.
 
 - **Raw messages** from the worker, Claude Code or Codex, in English as they
-  wrote them: the message of a failed turn, of an error Codex retries, the
-  error behind an agent's notice that it couldn't start or that its turn
-  failed ("Show error"), and the CLI's reason when a permission mode, speed
-  or effort runs other than chosen.
+  wrote them: the message of a failed turn (and the turn's further failure
+  lines, such as a failed repair after a transcript that failed to save:
+  ordinary users read one line), of one that couldn't start, of
+  something that failed inside a turn that went on, of an error Codex
+  retries, the error behind an agent's notice that it couldn't start or
+  that its turn failed ("Show error"), and the CLI's reason when a
+  permission mode, model, speed or effort runs other than chosen.
 - **Addresses and paths**: the repository and the path while the session's
   folder is prepared, and the line recording how it was made ready.
 - **Timings and cache use**: the time a folder's preparation has taken so
@@ -28,13 +31,19 @@ works inside, rather than something the user can act on.
   Codex turn's usage line.
 
 A cause the user can do something about is not internal: it is said to
-everyone, in the UI's own words and in every language. A failed turn whose
-error has a code (see ERROR in
+everyone, in the UI's own words and in every language. A failed turn, or
+one that couldn't start, whose error has a code (see ERROR in
 [docs/wire/turns.md](../../../docs/wire/turns.md#worker-event-payloads))
-says why for everyone ("The turn ended with an error: Codex isn't installed
-on the worker that runs this session."); only its raw message is
-developer-only. Without a code, everyone reads "The turn ended with an
-error", and developer mode adds the message.
+says why for everyone ("The turn couldn't start: Codex isn't installed on
+the worker that runs this session.", "The turn ended with an error: The
+provider has used up its quota. Wait until it resets, or switch model.");
+only its raw message is developer-only. Without a code, everyone reads
+"The turn ended with an error" or "The turn couldn't start", and developer
+mode adds the message. So does what failed inside a turn that went on: its
+quiet row says it in the UI's words by its code ("Couldn't ask you to
+approve this. The tool call was denied."), or "Something went wrong. The
+turn goes on." without one, and developer mode adds the worker's message
+after that sentence.
 
 ## The component
 
@@ -108,7 +117,8 @@ on the dark one.
 - In the browser, with the mock: open a scenario with developer mode on
   and off (`mockDev=1`, `mockDev=0`), such as
   `/?mockState=chat.turns&mockVariant=causes&mockDev=1` (every cause a failed
-  turn names) or `…&mockVariant=codexRetry` (an error Codex retries). With
+  or unstarted turn names), `…&mockVariant=stepErrors` (what failed while a
+  turn went on) or `…&mockVariant=codexRetry` (an error Codex retries). With
   it off nothing is tinted and no raw message shows; with it on, only the
   developer-only pieces are.
 - Nothing moves: measure each `[data-dev-only]` element and the rows around

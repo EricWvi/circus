@@ -154,7 +154,7 @@ func TestWorkerEventPayloads(t *testing.T) {
 	events := []named{
 		{"turn_started", pb.SessionEvent_KIND_TURN_STARTED, turnStartedPayload(18446744073709551615, "input")},
 		{"turn_started_cli", pb.SessionEvent_KIND_TURN_STARTED, turnStartedPayload(2, "cli")},
-		{"error", pb.SessionEvent_KIND_ERROR, errorPayload("scripted worker error")},
+		{"error", pb.SessionEvent_KIND_ERROR, errorPayload("scripted worker error", errorScopeTurn)},
 		{"gap_detected", pb.SessionEvent_KIND_TRANSCRIPT_GAP_DETECTED, gapDetectedPayload("", []string{eventID, inputID})},
 		{"lost_task", pb.SessionEvent_KIND_BGTASK_ENDED, lostTaskPayload(sessionID, eventID,
 			&pb.PatchSessionState_BackgroundTask{TaskId: "task-1", ToolUseId: "toolu_fake"}, "Background task task-1 was lost.")},

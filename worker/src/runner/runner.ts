@@ -397,6 +397,7 @@ export class SessionRunner {
       settings: (config) => this.#applySettings(config),
       nudge: (reasons, inputs) => this.#onNudge(reasons, inputs),
       busy: () => this.#busy(),
+      turnRunning: () => !!this.#turn?.turnNo,
       keptBy: () => this.#keeps(),
       runningTaskStarts: () => this.#runningTaskStarts(),
       idleHeld: () => this.#keepaliveHold,
@@ -762,7 +763,7 @@ export class SessionRunner {
       this.#log.error("lease of a session for an agent this worker does not run; releasing it", {
         session_id: this.sessionId, agent: config?.agent ?? AgentKind.UNSPECIFIED,
       });
-      this.#publisher.add(Kind.ERROR, errorPayload("This worker runs only Claude Code sessions."));
+      this.#publisher.add(Kind.ERROR, errorPayload("This worker runs only Claude Code sessions.", "start"));
       this.#core.finish({ release: ReleaseLease_Reason.ERROR });
       return;
     }
@@ -777,7 +778,7 @@ export class SessionRunner {
       }
       if (!isDirectory) {
         this.#log.error("session working directory is missing", { session_id: this.sessionId, cwd: cwd.slice(0, 1024) });
-        this.#publisher.add(Kind.ERROR, errorPayload(`The session's working directory ${JSON.stringify(cwd)} is not a directory on this machine.`, "cwd_not_directory"));
+        this.#publisher.add(Kind.ERROR, errorPayload(`The session's working directory ${JSON.stringify(cwd)} is not a directory on this machine.`, "start", "cwd_not_directory"));
         this.#core.finish({ release: ReleaseLease_Reason.ERROR });
         return;
       }
@@ -814,7 +815,7 @@ export class SessionRunner {
     }
     const mode = config.permissionMode || "auto";
     if (!permissionModes.has(mode as PermissionMode)) {
-      this.#publisher.add(Kind.ERROR, errorPayload(`Unknown permission mode ${JSON.stringify(mode)}.`));
+      this.#publisher.add(Kind.ERROR, errorPayload(`Unknown permission mode ${JSON.stringify(mode)}.`, "start"));
       this.#core.finish({ release: ReleaseLease_Reason.ERROR });
       return;
     }
@@ -902,7 +903,7 @@ export class SessionRunner {
         this.#core.finish({ release: ReleaseLease_Reason.IDLE });
       } else if (error instanceof ProjectContextError) {
         if (!this.#core.ending) {
-          this.#publisher.add(Kind.ERROR, errorPayload(error.message, error.code));
+          this.#publisher.add(Kind.ERROR, errorPayload(error.message, "start", error.code));
           this.#core.finish({ release: ReleaseLease_Reason.ERROR });
         }
       } else {
@@ -949,7 +950,7 @@ export class SessionRunner {
     this.#log.error("Claude Code is not installed on this worker at its version; releasing the session", {
       session_id: this.sessionId,
     });
-    this.#publisher.add(Kind.ERROR, errorPayload("Claude Code is not installed on this worker. Install it from the worker's page in the Web UI.", "agent_not_installed"));
+    this.#publisher.add(Kind.ERROR, errorPayload("Claude Code is not installed on this worker. Install it from the worker's page in the Web UI.", "start", "agent_not_installed"));
     this.#core.finish({ release: ReleaseLease_Reason.ERROR });
     return undefined;
   }
@@ -1558,7 +1559,7 @@ export class SessionRunner {
         break;
       case "system/informational":
         if (message.tag === "auto_mode_no_server_check") {
-          this.#publisher.add(Kind.ERROR, errorPayload(clipUtf8(String(message.content ?? ""), 4096)));
+          this.#publisher.add(Kind.ERROR, errorPayload(clipUtf8(String(message.content ?? ""), 4096), "step"));
         } else {
           await this.#publishView(Kind.SDK_NOTICE, message);
         }
@@ -1964,8 +1965,9 @@ export class SessionRunner {
     const message = failure === undefined ? "Claude Code exited unexpectedly." : `Claude Code failed: ${String(failure).slice(0, 2048)}`;
     this.#log.error("Claude Code ended", { session_id: this.sessionId, error: message });
     await this.#closeQuery(false);
-    this.#publisher.add(Kind.ERROR, errorPayload(message));
     const turn = this.#turn;
+    // Before init or while idle no turn was running: none could start.
+    this.#publisher.add(Kind.ERROR, errorPayload(message, turn?.turnNo ? "turn" : "start"));
     if (turn?.turnNo) {
       // A failure before the result is no evidence of persistence.
       turn.noteMarks = create(ReportTurn_PersistedSchema);
@@ -1984,8 +1986,9 @@ export class SessionRunner {
       session_id: this.sessionId, subpath: key?.subpath ?? "", error: String(message.error ?? "").slice(0, 1024),
     });
     this.#broken = true;
-    this.#publisher.add(Kind.ERROR, errorPayload(`Saving the transcript failed: ${String(message.error ?? "").slice(0, 1024)}`));
+    // One error per failure: the later appends that fail with it are only logged.
     if (this.#repair) return;
+    this.#publisher.add(Kind.ERROR, errorPayload(`Saving the transcript failed: ${String(message.error ?? "").slice(0, 1024)}`, "turn"));
     this.#repair = true;
     this.#gen?.device?.abandon();
     const turn = this.#turn;
@@ -2074,7 +2077,7 @@ export class SessionRunner {
     }
     if (failure !== undefined) {
       this.#log.error("transcript repair failed", { session_id: this.sessionId, error: String(failure).slice(0, 1024) });
-      this.#publisher.add(Kind.ERROR, errorPayload(`Repairing the transcript failed: ${String(failure).slice(0, 1024)}`));
+      this.#publisher.add(Kind.ERROR, errorPayload(`Repairing the transcript failed: ${String(failure).slice(0, 1024)}`, "turn"));
       this.#core.finish({ release: ReleaseLease_Reason.ERROR });
       return;
     }
@@ -2390,10 +2393,11 @@ export class SessionRunner {
     }
   }
 
+  /** The input goes on under whatever the CLI runs: a quiet error of its step, named by its code. */
   #selectionFailed(field: "model" | "effort"): void {
     const message = `Switching the CLI's ${field} failed.`;
     this.#log.warn(message, { session_id: this.sessionId });
-    this.#publisher.add(Kind.ERROR, errorPayload(message));
+    this.#publisher.add(Kind.ERROR, errorPayload(message, "step", field === "model" ? "model_switch_failed" : "effort_switch_failed"));
   }
 
   #push(gen: Generation, input: SessionReply_Inputs_Input, silent: boolean, nowAfter: boolean, reminder?: string[],
@@ -2647,7 +2651,7 @@ export class SessionRunner {
       }
       if (!(error instanceof RejectedError)) throw error;
       this.#log.warn("RequestApproval rejected", { session_id: this.sessionId, error: error.message.slice(0, 512) });
-      this.#publisher.add(Kind.ERROR, errorPayload(`Asking the user the model's questions failed: ${error.message.slice(0, 512)}`));
+      this.#publisher.add(Kind.ERROR, errorPayload(`Asking the user the model's questions failed: ${error.message.slice(0, 512)}`, "step", "question_request_failed"));
       // A question the control plane found malformed may be asked again, corrected.
       return error.code === RejectCode.INVALID ? denials.questionInvalid(error.message.replace(/^INVALID: /, "")) : denials.questionFailed;
     }
@@ -2670,7 +2674,7 @@ export class SessionRunner {
       }
       if (!(error instanceof RejectedError)) throw error;
       this.#log.warn("RequestApproval rejected", { session_id: this.sessionId, error: error.message.slice(0, 512) });
-      this.#publisher.add(Kind.ERROR, errorPayload(`Asking for approval of ${subject.tool} failed: ${error.message.slice(0, 512)}`));
+      this.#publisher.add(Kind.ERROR, errorPayload(`Asking for approval of ${subject.tool} failed: ${error.message.slice(0, 512)}`, "step", "approval_request_failed"));
       return false;
     }
   }

@@ -51,10 +51,25 @@ describe("a setting_changed event", () => {
     expect(speed).toMatchObject({ id: "setting:5", setting: "speed", chosen: "fast", effective: "standard", reason: "extra_usage_disabled" })
   })
 
+  it("reads a model by the name it is given, else by its id, in English and Chinese", async () => {
+    const [model] = notices(event(1, { setting: "model", chosen: "claude-opus-5-5", effective: "claude-sonnet-5-5", reason: "x" }))
+    expect(model).toMatchObject({ setting: "model", chosen: "claude-opus-5-5", effective: "claude-sonnet-5-5", reason: "x" })
+    const names = (id: string) => (id === "claude-opus-5-5" ? "Opus 5.5" : id)
+    expect(settingChangedText(model!, "claude_code", names)).toBe("Model is claude-sonnet-5-5, not Opus 5.5 as chosen")
+    expect(settingChangedText(model!, "claude_code")).toBe("Model is claude-sonnet-5-5, not claude-opus-5-5 as chosen")
+    await i18n.changeLanguage("zh-CN")
+    try {
+      expect(settingChangedText(model!, "claude_code", names)).toBe("模型现在是 claude-sonnet-5-5，而不是所选的 Opus 5.5")
+    } finally {
+      await i18n.changeLanguage("en")
+    }
+  })
+
   it("shows nothing for a setting or values this client doesn't know, or live only", () => {
     expect(
       notices(
-        event(1, { setting: "model", chosen: "a", effective: "b" }),
+        event(1, { setting: "sandbox", chosen: "a", effective: "b" }),
+        event(6, { setting: "model", chosen: "", effective: "b" }),
         event(2, { setting: "speed", chosen: "flex", effective: "standard" }),
         event(3, { setting: "permission_mode", chosen: "auto" }),
         event(4, { setting: "speed", chosen: "fast", effective: "standard" }, true),

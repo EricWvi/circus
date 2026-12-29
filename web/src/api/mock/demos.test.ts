@@ -3,9 +3,11 @@
 import { describe, expect, it } from "vitest"
 
 import { isApiError } from "@/api/errors"
+import { applyEvents, emptyTranscript } from "@/lib/session-events/transcript"
 
 import { createMockBackend } from "./backend"
 import { scanNativeMemory } from "./memory-import"
+import { STEP_ERRORS_DEMO_ID, TURN_ERRORS_DEMO_ID } from "./conversation-seeds"
 import { applyPresets } from "./presets"
 import { SEED_OWNER_ID, seedState } from "./state"
 
@@ -156,5 +158,41 @@ describe("memory import words", () => {
 
   it("fails with an unknown code under mystery", () => {
     expect(scanNativeMemory("/home/eric/src/mystery/toolbox", "/home/eric", 0).outcome).toMatchObject({ code: "unspecified" })
+  })
+})
+
+describe("turnerrors and steperrors presets", () => {
+  const errors = (presets: string[], id: string) => {
+    const { state } = mock(presets)
+    const session = state.sessions.find((s) => s.sessionId === id)!
+    const t = applyEvents(emptyTranscript, session.events)
+    return { t, rows: t.events.flatMap((e) => (e.kind === "turn_error" ? [[e.scope, e.code]] : [])) }
+  }
+
+  it("has the turns that couldn't start before those that failed, one line each", () => {
+    const { rows } = errors(["turnerrors"], TURN_ERRORS_DEMO_ID)
+    expect(rows.slice(0, 4)).toEqual([
+      ["start", "agent_not_installed"],
+      ["start", "cwd_not_directory"],
+      ["start", "device_unavailable"],
+      ["start", ""],
+    ])
+    expect(rows.slice(4).every(([scope]) => scope === "turn")).toBe(true)
+    expect(rows).toHaveLength(13)
+  })
+
+  it("has a step's error of every code, and a failed turn's own line after one", () => {
+    const { t, rows } = errors(["steperrors"], STEP_ERRORS_DEMO_ID)
+    expect(rows).toEqual([
+      ["step", "approval_request_failed"],
+      ["step", "question_request_failed"],
+      ["step", "event_too_large"],
+      ["step", "model_switch_failed"],
+      ["step", "effort_switch_failed"],
+      ["step", ""],
+      ["step", "event_too_large"],
+      ["turn", ""],
+    ])
+    expect(t.turnFailureShown).toBe(true)
   })
 })

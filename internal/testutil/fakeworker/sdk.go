@@ -488,7 +488,14 @@ func turnStartedPayload(turnNo uint64, origin string) object {
 	return object{"turn_no": strconv.FormatUint(turnNo, 10), "origin": origin}
 }
 
-func errorPayload(message string) object { return object{"message": message} }
+// Error scopes as the worker names them: the turn ended with the error, or
+// no turn could start and the input waits.
+const (
+	errorScopeTurn  = "turn"
+	errorScopeStart = "start"
+)
+
+func errorPayload(message, scope string) object { return object{"message": message, "scope": scope} }
 
 func gapDetectedPayload(subpath string, unknownParents []string) object {
 	return object{"subpath": subpath, "unknown_parents": unknownParents}

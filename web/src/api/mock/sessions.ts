@@ -1386,7 +1386,7 @@ export function seedSession(seed: SeedSession, cwd: string, loadedAt: number, lo
       const inputId = r.input(seed.followUp ?? "Go on")
       r.turnStarted()
       r.durable("user", userMessage(inputId, seed.followUp ?? "Go on"))
-      r.durable("error", { message: "transcript mirror failure" })
+      r.durable("error", { message: "transcript mirror failure", scope: "turn" })
       r.durable("result", result("", inputId, "transcript mirror failure"))
       session.state = "broken"
       session.lastTurnOutcome = "error"
@@ -2345,7 +2345,7 @@ export function createMockSessionRuntime(host: MockSessionHost): MockSessionRunt
               r.durable("approval_resolved", { approval_id: a.approvalId, kind: "question", state: "superseded" })
             }
           }
-          if (!makeRoomForApproval(s, r)) return
+          if (!makeRoomForApproval(s, r, "question")) return
           const approvalId = nanoid()
           const first = MOCK_QUESTIONS.questions[0].question
           s.approvals.push({ approvalId, toolUseId: toolId, command: first, state: "pending", createdAtUnixMs: host.now(), question: MOCK_QUESTIONS })
