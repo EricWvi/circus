@@ -103,6 +103,7 @@ export const groups = {
     "TestFakeWorkerSessions",
     "TestLibrary",
     "TestListDirectoryOnDaemon",
+    "TestSessionFilesOnDaemon",
     "TestNativeCodexRemoteProjectMemory",
     "TestRunDirectorySweepUsesFlock",
     "TestWorkerPackage",
