@@ -241,11 +241,15 @@ session: "don't collapse for the panel".
   session's flag isn't set; otherwise it is shown. Showing the panel
   collapses a shown sidebar, and hiding it shows the sidebar again; a
   sidebar the user collapsed stays collapsed whatever the panel does.
-- **The flag**: opening the sidebar (its button, ⌘B, keeping the floating
-  sidebar open) while only the panel collapses it sets the session's flag:
-  from then on the session's panel leaves the sidebar alone. The user's
-  setting stays "shown". Collapsing the sidebar then is the user's own
-  setting changing, as on any page; the flag stays.
+- **The flag**: beside a session's shown panel, the sidebar's button, ⌘B
+  and keeping the floating sidebar open decide whether this session's
+  panel collapses the sidebar. Opening the sidebar sets the session's
+  flag: from then on the session's panel leaves the sidebar alone.
+  Collapsing it there clears the flag: the panel collapses the sidebar
+  again, and hiding the panel brings it back. Either way the user's own
+  setting is "shown" (opening it there after the user had collapsed it
+  makes it so). While the panel is hidden, and on every other page, the
+  button and ⌘B change the user's own setting.
 - **Per session**: going to another session, by the sidebar, the floating
   list, a link, back or forward, applies that session's panel and flag at
   once, without the sidebar's animation; pages that aren't a session's

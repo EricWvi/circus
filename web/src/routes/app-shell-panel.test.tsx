@@ -126,18 +126,34 @@ describe("the sidebar beside a session's tab panel", () => {
     await shortcut()
     expect(sidebarState()).toBe("expanded")
     expect(stored("web-vite").keepSidebar).toBe(true)
-    expect(userCookie()).toBe("true")
+    // The user's own setting was "shown" and stays so: nothing is written.
+    expect(userCookie()).toBeUndefined()
     await hidePanel()
     expect(sidebarState()).toBe("expanded")
     await showPanel()
     expect(sidebarState()).toBe("expanded")
-    // Collapsing it now is the user's own setting; the flag stays.
+    // Collapsing it beside the shown panel gives it back to the panel: the
+    // flag goes, the user's setting stays "shown", and the sidebar follows
+    // the panel again.
     await shortcut()
     expect(sidebarState()).toBe("collapsed")
-    expect(userCookie()).toBe("false")
-    expect(stored("web-vite").keepSidebar).toBe(true)
+    expect(userCookie()).toBeUndefined()
+    expect(stored("web-vite").keepSidebar).toBeUndefined()
     await hidePanel()
+    expect(sidebarState()).toBe("expanded")
+    await showPanel()
     expect(sidebarState()).toBe("collapsed")
+  })
+
+  it("opened beside a shown panel when the user had collapsed it, the user's setting is shown again", async () => {
+    await renderShell("/p/circus/s/web-vite")
+    await shortcut()
+    expect(userCookie()).toBe("false")
+    await showPanel()
+    await shortcut()
+    expect(sidebarState()).toBe("expanded")
+    expect(userCookie()).toBe("true")
+    expect(stored("web-vite").keepSidebar).toBe(true)
   })
 
   it("keeps the sidebar when it is kept open from the floating sidebar, too", async () => {

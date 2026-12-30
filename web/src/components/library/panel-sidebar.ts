@@ -21,7 +21,7 @@ const NONE: PanelSidebar = { shown: false, keepSidebar: false }
 const known = new Map<string, PanelSidebar>()
 const listeners = new Set<() => void>()
 /** How each mounted panel takes the flag the shell sets. */
-const keepers = new Map<string, () => void>()
+const keepers = new Map<string, (keep: boolean) => void>()
 
 const notify = () => listeners.forEach((listener) => listener())
 
@@ -43,17 +43,20 @@ export function publishPanelSidebar(sessionId: string, next: PanelSidebar) {
   notify()
 }
 
-/** Sets a session's flag: its panel no longer collapses the sidebar. */
-export function keepSidebarFor(sessionId: string) {
+/**
+ * Sets or clears a session's flag: set, its panel no longer collapses the
+ * sidebar; cleared, it does again.
+ */
+export function keepSidebarFor(sessionId: string, keep = true) {
   const entry = read(sessionId)
-  if (entry.keepSidebar) return
-  known.set(sessionId, { ...entry, keepSidebar: true })
-  keepers.get(sessionId)?.()
+  if (entry.keepSidebar === keep) return
+  known.set(sessionId, { ...entry, keepSidebar: keep })
+  keepers.get(sessionId)?.(keep)
   notify()
 }
 
 /** Registers how a mounted panel keeps the flag with its state; returns the function that removes it. */
-export function setSidebarKeeper(sessionId: string, keep: () => void): () => void {
+export function setSidebarKeeper(sessionId: string, keep: (keep: boolean) => void): () => void {
   keepers.set(sessionId, keep)
   return () => {
     if (keepers.get(sessionId) === keep) keepers.delete(sessionId)

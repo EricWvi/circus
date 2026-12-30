@@ -173,7 +173,7 @@ export function TabPanelLayout({
   const keepSidebar = state.keepSidebar === true
   useLayoutEffect(() => publishPanelSidebar(sessionId, { shown, keepSidebar }), [sessionId, shown, keepSidebar])
   useEffect(
-    () => setSidebarKeeper(sessionId, () => setState((s) => (s.keepSidebar ? s : { ...s, keepSidebar: true }))),
+    () => setSidebarKeeper(sessionId, (keep) => setState((s) => ((s.keepSidebar === true) === keep ? s : { ...s, keepSidebar: keep }))),
     [sessionId],
   )
 

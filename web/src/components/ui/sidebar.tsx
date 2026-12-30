@@ -25,9 +25,8 @@ import {
 import { PanelLeftIcon } from "lucide-react"
 import { useTranslation } from "react-i18next"
 
-const SIDEBAR_COOKIE_NAME = "sidebar_state"
-// As long as browsers keep a cookie (400 days): the setting is the user's until they change it.
-const SIDEBAR_COOKIE_MAX_AGE = 60 * 60 * 24 * 400
+import { keepSidebarState } from "@/lib/sidebar-state"
+
 const SIDEBAR_WIDTH = "16rem"
 const SIDEBAR_WIDTH_MOBILE = "18rem"
 const SIDEBAR_WIDTH_ICON = "3rem"
@@ -86,8 +85,10 @@ function SidebarProvider({
         _setOpen(openState)
       }
 
-      // This sets the cookie to keep the sidebar state.
-      document.cookie = `${SIDEBAR_COOKIE_NAME}=${openState}; path=/; max-age=${SIDEBAR_COOKIE_MAX_AGE}`
+      // This sets the cookie to keep the sidebar state. Controlled from
+      // outside, the owner keeps it (`keepSidebarState`): what it shows
+      // need not be what the user chose.
+      if (!setOpenProp) keepSidebarState(openState)
     },
     [setOpenProp, open]
   )

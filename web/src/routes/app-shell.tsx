@@ -15,6 +15,7 @@ import { NotificationSheet } from "@/components/notification-center"
 import { NoticeProvider, NoticeStrip } from "@/components/notices"
 import { NewProjectDialogProvider } from "@/components/projects/new-project-dialog"
 import { Sidebar, SidebarInset, SidebarProvider, useSidebar } from "@/components/ui/sidebar"
+import { keepSidebarState, keptSidebarState } from "@/lib/sidebar-state"
 import { useIsMobile } from "@/hooks/use-mobile"
 import { LibraryUploadsProvider } from "@/state/library-uploads-provider"
 import { OutboxProvider } from "@/state/outbox-provider"
@@ -65,19 +66,24 @@ export function AppShell() {
  * Whether the sidebar is shown on a wide screen: the user's own setting
  * (its button, ⌘B, keeping the floating sidebar open), and on a session's
  * page collapsed too while the session's tab panel shows, unless the
- * session keeps it. Opening it while only the panel collapses it sets the
- * session's flag, and leaves the user's setting as it is ("shown"): the
- * automatic collapse never writes the user's setting. `instant`: the page
+ * session keeps it. Beside a shown panel the button and shortcut set and
+ * clear the session's flag instead of the user's setting (see `change`):
+ * the automatic collapse never writes the user's setting. `instant`: the page
  * changed to another session or page, so the sidebar takes its state at
  * once, without its animation.
  */
 function useSidebarOpen() {
   const sessionId = useMatch("/p/:projectId/s/:sessionId")?.params.sessionId
   const isMobile = useIsMobile()
-  // What the user chose last, kept by the sidebar's cookie: a reload finds it.
-  const [userOpen, setUserOpen] = useState(() => !/(?:^|;\s*)sidebar_state=false(?:;|$)/.test(document.cookie))
+  // What the user chose last: a reload finds it.
+  const [userOpen, setUserOpen] = useState(keptSidebarState)
   const panel = usePanelSidebar(sessionId)
   const byPanel = !isMobile && panel.shown && !panel.keepSidebar
+  const panelDecides = sessionId !== undefined && !isMobile && panel.shown
+  const keepUser = (open: boolean) => {
+    setUserOpen(open)
+    keepSidebarState(open)
+  }
   const [page, setPage] = useState(sessionId)
   const [instant, setInstant] = useState(false)
   if (page !== sessionId) {
@@ -93,8 +99,16 @@ function useSidebarOpen() {
     open: userOpen && !byPanel,
     instant,
     change: (open: boolean) => {
-      setUserOpen(open)
-      if (open && byPanel && sessionId !== undefined) keepSidebarFor(sessionId)
+      // Beside a session's shown panel, the sidebar's button and shortcut
+      // decide whether this session's panel collapses it: opening sets the
+      // session's flag, collapsing clears it (the panel collapses it
+      // again). The user's own setting is "shown" either way.
+      if (panelDecides) {
+        keepSidebarFor(sessionId, open)
+        if (!userOpen) keepUser(true)
+        return
+      }
+      keepUser(open)
     },
   }
 }
