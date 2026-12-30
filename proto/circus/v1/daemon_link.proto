@@ -960,8 +960,8 @@ enum GitRemoteError {
 }
 
 // AttachmentTransfer asks the daemon to move attachment content between the
-// control plane and the device for one session's message or attachment tool call
-// (WorkerUplink AttachmentRequest's transfer operations, worker_link.proto).
+// control plane and the device for a message, an attachment tool call or a
+// browser request to download or save a session file.
 // Like DeviceQuery it is not persisted, deduplicated, fenced to a boot or
 // resent, has no ordering relative to calls, ListJobs or StopSessionJobs
 // and is never a barrier; if the link closes, both sides abandon every
@@ -989,9 +989,11 @@ enum GitRemoteError {
 //     retries after a short delay). A request's slot is freed only once
 //     its reply has been written.
 //   - The control plane runs at most 2 downloads or uploads and at most 4
-//     checks (Scan, Prepare) per daemon at a time and queues the rest, one
-//     FIFO per class, so a queued download never holds up a check; a daemon
-//     that receives more answers BUSY.
+//     checks (Scan, Prepare) per link. Worker orders queue in one FIFO per
+//     class. At most one of the two transfer slots can serve TakeFile.
+//     Browser orders never queue. A second TakeFile or two active worker
+//     transfers give FILES_BUSY. The device allows two browser readers
+//     across connections. A blocked read counts until it returns.
 //   - Attachment messages have their own ordering key, attachment/<transfer_id>,
 //     in both directions: heartbeats, GoAway and acknowledgements keep their
 //     control priority, other business messages are never queued behind
@@ -1020,6 +1022,17 @@ message AttachmentTransfer {
     Scan scan = 11;
     Upload upload = 12;
     Prepare prepare = 13;
+    TakeFile take_file = 14;
+  }
+
+  // Browser only. Open a readable regular file by a clean absolute path or
+  // a path relative to cwd. Follow all links, including a final link and
+  // links outside cwd. Send BeginUpload (FILE, count 1, up to 2 GiB) and
+  // WriteChunk in order. Linux procfs and sysfs snapshots use at most
+  // 64 MiB in the daemon state directory. Check size and mtime on the open
+  // file before reporting Taken. No scan, worker lease or CommitUpload.
+  message TakeFile {
+    string path = 1;
   }
 
   // Prepare makes .circus/ ready in cwd. With setup_script present it
@@ -1063,7 +1076,7 @@ message AttachmentTransfer {
     string path = 4;
   }
 
-  // Scan walks path (absolute, or relative to cwd) as an upload would and
+  // Scan walks path (absolute or relative to cwd) for a model upload and
   // reports what it holds. The resolved selection must stay within cwd on scan,
   // reopen and commit. Ancestor symlinks are confined to cwd. A symlink,
   // device, FIFO or socket at or below the selection fails NOT_REGULAR. The Library's limits
@@ -1079,11 +1092,11 @@ message AttachmentTransfer {
     string path = 1;
   }
 
-  // Upload walks path as Scan does and fails CHANGED unless the walk's
-  // fingerprint equals fingerprint; it then sends BeginUpload, DeclareFiles
-  // (folders), WriteChunk for every file in order, and CommitUpload. A file
-  // whose size or modification time changes while it is read, and any
-  // difference found by a second walk just before CommitUpload, fail
+  // Upload is for the model. It walks path as Scan does and fails CHANGED
+  // unless the walk's fingerprint matches. It then sends BeginUpload,
+  // DeclareFiles (folders), WriteChunk for every file in order, and
+  // CommitUpload. A change in size or modification time during the read or any
+  // difference found by a second walk just before CommitUpload gives
   // CHANGED (no item is created). A CommitUpload answered LIMIT is resent
   // only after another walk matched. A file that cannot be opened or read
   // (permissions, I/O) fails IO naming it, not CHANGED.
@@ -1108,7 +1121,8 @@ message CancelAttachmentTransfer {
 // item, the user and the session come from the transfer; the control plane
 // checks each request against it: the transfer still runs on this
 // connection (Rejected ENDED otherwise; the daemon stops it) and every
-// path is inside the item or upload.
+// chunk path is inside the item or upload. TakeFile uses an empty chunk
+// path. Its device path comes only from the browser order.
 message AttachmentTransferRequest {
   // Nonzero; unique among the link's outstanding requests.
   uint64 request_id = 1;
@@ -1143,7 +1157,8 @@ message AttachmentTransferRequest {
   }
   // Starts the upload: kind FILE (file_count 1; its one file has path ""
   // and size total_bytes) or kind FOLDER (file_count 1 to 10000, declared
-  // with DeclareFiles). It reserves total_bytes against the user's quota
+  // with DeclareFiles). TakeFile only declares the size here. A worker
+  // upload reserves total_bytes against the user's quota
   // (Rejected QUOTA past it, also when the user's item count is full) and
   // counts against the user's uncommitted uploads (Rejected USER_LIMIT
   // past them). Once per transfer.
@@ -1236,7 +1251,10 @@ message AttachmentTransferResult {
     // the item from its reply.
     Uploaded uploaded = 12;
     Prepared prepared = 13;
+    // The control plane may now publish the user attachment or finish HTTP.
+    Taken taken = 14;
   }
+  message Taken {}
   message Prepared {
     // Absolute device path of <cwd>/.circus.
     string device_path = 1;
@@ -1285,8 +1303,9 @@ message AttachmentDeviceError {
     CODE_REFUSED = 5;
     // The working directory or the path to upload does not exist.
     CODE_NOT_FOUND = 6;
-    // A symlink, device, FIFO or socket at or below the path to upload, or
-    // the path is not a file or directory.
+    // Model Scan or Upload found a symlink or special file at or below
+    // the selection. Browser TakeFile followed links and found a directory
+    // or special file.
     CODE_NOT_REGULAR = 7;
     // Over a size or count limit.
     CODE_TOO_LARGE = 8;
@@ -1304,6 +1323,8 @@ message AttachmentDeviceError {
     // Any other I/O error (permissions, a read-only file system, .circus
     // not a directory); message says which.
     CODE_IO = 14;
+    // TakeFile could not open the selected file for reading.
+    CODE_PERMISSION_DENIED = 15;
   }
   Code code = 1;
   // At most 1024 bytes; shown to the model, may name a path.

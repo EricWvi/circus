@@ -14,6 +14,10 @@ import (
 // ErrLibraryCanceled is the cause when the worker sent CancelTransfer.
 var ErrLibraryCanceled = errors.New("worker canceled Library transfer")
 
+// ErrLibraryBusy means a browser transfer is active or both slots are in
+// use by workers. Browser requests never join the worker queue.
+var ErrLibraryBusy = errors.New("device attachment transfers busy")
+
 const libraryStall = 60 * time.Second
 
 // LibraryStep serves one request on an admitted transfer.
@@ -103,6 +107,10 @@ func (p *libraryPeer) run(ctx context.Context, order *pb.AttachmentTransfer, ste
 		p.mu.Unlock()
 		return nil, ErrNoRoute
 	}
+	if order.GetTakeFile() != nil && p.full(t) {
+		p.mu.Unlock()
+		return nil, ErrLibraryBusy
+	}
 	p.active[order.GetTransferId()] = t
 	if order.GetScan() != nil || order.GetPrepare() != nil {
 		t.class = 1
@@ -136,6 +144,21 @@ func (p *libraryPeer) run(ctx context.Context, order *pb.AttachmentTransfer, ste
 	return result, err
 }
 
+// full counts canceled transfers until the daemon releases their slot.
+func (p *libraryPeer) full(t *libraryTransfer) bool {
+	n := 0
+	for _, active := range p.active {
+		if !active.running || active.class != t.class {
+			continue
+		}
+		if t.order.GetTakeFile() != nil && active.order.GetTakeFile() != nil {
+			return true
+		}
+		n++
+	}
+	return n >= [2]int{2, 4}[t.class]
+}
+
 // advance starts orders in arrival order within their class. Hold mu.
 func (p *libraryPeer) advance(class int) {
 	queue := &p.queues[class]
@@ -145,13 +168,7 @@ func (p *libraryPeer) advance(class int) {
 		if t.ctx.Err() != nil {
 			delete(p.active, id)
 		} else {
-			n := 0
-			for _, active := range p.active {
-				if active.running && active.class == class {
-					n++
-				}
-			}
-			if n >= [2]int{2, 4}[class] {
+			if p.full(t) {
 				return
 			}
 			message := &pb.DaemonDownlink{Payload: &pb.DaemonDownlink_AttachmentTransfer{AttachmentTransfer: t.order}}
@@ -185,6 +202,9 @@ func (p *libraryPeer) await(ctx context.Context, t *libraryTransfer) (*pb.Attach
 		case <-p.link.Done():
 			return nil, ErrNoRoute
 		case <-timer.C:
+			if t.order.GetTakeFile() != nil {
+				return nil, context.DeadlineExceeded
+			}
 			return nil, ErrNoRoute
 		case <-t.progress:
 			timer.Reset(p.stall)
@@ -221,6 +241,13 @@ func (p *libraryPeer) finish(t *libraryTransfer) bool {
 		p.stop()
 		return false
 	}
+	// A browser read can be stuck in a filesystem call that ignores cancel.
+	// Retain only its slot until the result arrives. Timing out cleanup here
+	// would disconnect every other operation on this device.
+	if t.order.GetTakeFile() != nil {
+		p.active[id] = &libraryTransfer{order: t.order, running: true, ended: true}
+		return false
+	}
 	// The device still owns this slot until it acknowledges cleanup.
 	t.draining = time.AfterFunc(p.stall, func() {
 		p.mu.Lock()
@@ -240,9 +267,13 @@ func (p *libraryPeer) result(r *pb.AttachmentTransferResult) {
 	if t == nil || !t.running {
 		return
 	}
+	delete(p.active, id)
+	if t.cancel == nil { // Canceled browser read.
+		p.advance(t.class)
+		return
+	}
 	t.ended = true
 	t.cancel()
-	delete(p.active, id)
 	if t.draining != nil {
 		t.draining.Stop()
 	}
@@ -356,6 +387,9 @@ func (p *libraryPeer) close() {
 	p.mu.Lock()
 	p.closed = true
 	for _, t := range p.active {
+		if t.cancel == nil {
+			continue
+		}
 		t.ended = true
 		t.cancel()
 		if t.draining != nil {

@@ -225,6 +225,7 @@ type Client struct {
 	live               atomic.Pointer[connection]
 	// The last accepted Welcome also applies while calls survive a disconnect.
 	maxUplink         atomic.Int64
+	fileReaders       library.FileReaders
 	querySlots        chan struct{}
 	outsideSlots      chan struct{}
 	nativeMemorySlots chan struct{}
@@ -335,7 +336,8 @@ func New(o Options) (*Client, error) {
 	}
 	c := &Client{opts: o, bootID: id.String(), endpoint: endpoint, http: httpClient, machineID: machine, hostname: hostname,
 		osUser: machineid.OSUser(), hostBootID: machineid.HostBootID(),
-		querySlots: make(chan struct{}, maxDeviceQueries), outsideSlots: make(chan struct{}, maxDeviceQueries-1),
+		fileReaders: library.FileReaders{StateDir: o.StateDir},
+		querySlots:  make(chan struct{}, maxDeviceQueries), outsideSlots: make(chan struct{}, maxDeviceQueries-1),
 		nativeMemorySlots: make(chan struct{}, maxNativeMemoryScans), directories: dirlist.New(o.DirectoryFS, o.Logger),
 		searches: make(map[string]*activeSearch), searchEngine: ripgrep.Engine{StateDir: o.StateDir},
 		gitQueries: make(map[chan struct{}]struct{})}
@@ -634,7 +636,7 @@ func (c *Client) accept(handshake context.Context, raw wire.Conn, principalID st
 	}
 	a.library = library.NewLink(a.ctx, options.MaxFragmentBytes, func(ctx context.Context, m *circusv1.DaemonUplink) error {
 		return l.Send(ctx, m)
-	}, a.fail)
+	}, a.fail, &c.fileReaders)
 	// Reset retry state before publishing a, so Stats never reports a connected
 	// link together with the previous retry delay.
 	c.mu.Lock()

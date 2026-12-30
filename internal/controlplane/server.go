@@ -421,7 +421,7 @@ func New(ctx context.Context, st store.Store, cfg Config) (*Server, error) {
 	s.hooks = append(s.hooks, shutdownHook{"session watchers", func(context.Context) error { s.bus.Close(); return nil }})
 	web, err := webapi.New(webapi.Config{EndTerminals: s.terminals.End, Store: st, RevokeTunnelIdentity: s.revokeTunnelIdentity, Interceptor: s.webAuth.Interceptor(), Online: s.onlineDevices, Now: now, Logger: s.logger,
 		Bus: s.bus, WatchOutput: s.router.WatchOutput, KeepaliveTiming: cfg.keepaliveTiming, WakeKeepalive: s.sessions.WakeKeepalive, StopJobs: s.router.StopSessionJobs, Waker: s.sessions, Scheduler: s.sessions, OnlineWorkers: s.sessions.OnlineWorkers, Secrets: s.secrets,
-		PublicURL: cfg.PublicURL, Version: cfg.Version, Query: s.query, Workspaces: s.workspaces, Ledger: ledgerManager, Memory: s.memory,
+		PublicURL: cfg.PublicURL, Version: cfg.Version, Query: s.query, Library: s.library, Workspaces: s.workspaces, Ledger: ledgerManager, Memory: s.memory,
 		ScanNativeMemory: s.scanNativeMemory,
 		Workers:          s.authn, Snapshots: s.snapshots, LedgerWrites: s.ledgerSlots, Updates: s.updates, Dialer: s.dialer, RejoinOnline: s.identityPresence, Hosts: s.sessions.Hosts})
 	if err != nil {

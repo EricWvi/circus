@@ -92,6 +92,8 @@ type Config struct {
 	Online OnlineFunc
 	// Query sends live device queries. Nil reports that devices are offline.
 	Query QueryFunc
+	// Library provides device transfers and user attachment storage.
+	Library *Library
 	// Now supplies time; nil means time.Now.
 	Now func() time.Time
 	// Logger receives store failures; nil discards them.
@@ -193,6 +195,7 @@ type Service struct {
 	maxLifetime     time.Duration
 	writeTimeout    time.Duration
 	query           QueryFunc
+	library         *Library
 	updates         *updates.Manager
 	dialer          *machinedial.Manager
 	deviceQueryMu   sync.Mutex
@@ -220,7 +223,7 @@ func New(cfg Config) (*Service, error) {
 		keepaliveTiming: cfg.KeepaliveTiming, wakeKeepalive: cfg.WakeKeepalive,
 		bus: cfg.Bus, watchOutput: cfg.WatchOutput, waker: cfg.Waker, stopJobs: cfg.StopJobs, endTerminals: cfg.EndTerminals, scheduler: cfg.Scheduler, onlineWorkers: cfg.OnlineWorkers, secrets: cfg.Secrets, keepalive: cfg.WatchKeepalive, recheck: cfg.WatchRecheck,
 		maxLifetime: cfg.WatchMaxLifetime, writeTimeout: cfg.WatchWriteTimeout,
-		query: cfg.Query, workspaces: cfg.Workspaces, ledger: cfg.Ledger, memory: cfg.Memory, snapshots: cfg.Snapshots, writes: cfg.LedgerWrites,
+		query: cfg.Query, library: cfg.Library, workspaces: cfg.Workspaces, ledger: cfg.Ledger, memory: cfg.Memory, snapshots: cfg.Snapshots, writes: cfg.LedgerWrites,
 		scanMemory:           cfg.ScanNativeMemory,
 		revokeTunnelIdentity: cfg.RevokeTunnelIdentity, workers: cfg.Workers, updates: cfg.Updates, dialer: cfg.Dialer, rejoinOnline: cfg.RejoinOnline, hosts: cfg.Hosts, deviceQueries: make(map[string]int),
 		fileSearches: make(map[string]map[string]int)}

@@ -275,6 +275,10 @@ Attachment request for "report.txt": The copy did not match the attachment servi
 
 Attachment request for "report.txt": The device could not read or write the path. The device reported "Failed at report.txt". Check permissions or ask the user to check the device's file system.
 
+## attachment_upload / device PERMISSION_DENIED / error
+
+Attachment request for "report.txt": The device's user is not allowed to read the path. The device reported "Failed at report.txt". Choose a readable path or ask the user to check its permissions.
+
 ## attachment_read / file with path / error
 
 An attachment path requires a folder item.

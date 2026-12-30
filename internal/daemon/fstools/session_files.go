@@ -13,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	pb "github.com/EricWvi/circus/gen/go/circus/v1"
+	"github.com/EricWvi/circus/internal/daemon/sessionfile"
 	"github.com/EricWvi/circus/internal/preview"
 	"github.com/EricWvi/circus/internal/wire"
 	"golang.org/x/sys/unix"
@@ -82,31 +83,12 @@ func readSessionPath(ctx context.Context, q *pb.SessionFileQuery, list bool, try
 		}
 		return &pb.DeviceQueryResult{Outcome: &pb.DeviceQueryResult_ListSessionFiles{ListSessionFiles: listing}}, nil
 	}
-	dir, name := unix.AT_FDCWD, q.Path
-	if !filepath.IsAbs(name) {
-		fd, err := unix.Open(q.Root, sessionDirFlags, 0)
-		if err != nil {
-			return nil, err
-		}
-		defer unix.Close(fd)
-		dir = fd
-		if name == "" {
-			name = "."
-		}
-	}
-	var info unix.Stat_t
-	if err := unix.Fstatat(dir, name, &info, 0); err != nil {
-		return nil, err
-	}
-	if info.Mode&unix.S_IFMT != unix.S_IFREG {
-		return nil, errRawType
-	}
-	file, err := openSessionFile(dir, name, &info)
+	file, info, err := sessionfile.Open(q.Root, q.Path)
 	if err != nil {
 		return nil, err
 	}
 	defer file.Close()
-	data, err := readSessionPreview(ctx, file, &info)
+	data, err := readSessionPreview(ctx, file, info)
 	if err != nil {
 		return nil, err
 	}
@@ -131,11 +113,10 @@ func readSessionPreview(ctx context.Context, file previewFile, before *unix.Stat
 		if err != nil {
 			return nil, err
 		}
-		st := opened.Sys().(*syscall.Stat_t)
-		if !opened.Mode().IsRegular() || before.Dev != st.Dev || before.Ino != st.Ino || opened.Size() < 0 {
+		if !sessionfile.Matches(opened, before) {
 			return nil, errRawChanged
 		}
-		if virtualSessionFile(int(file.Fd())) {
+		if sessionfile.Virtual(int(file.Fd())) {
 			data, size, err := preview.ReadUnknownSize(file)
 			if err != nil {
 				return nil, err
@@ -185,7 +166,7 @@ func listSessionFiles(ctx context.Context, q *pb.SessionFileQuery, tryOutside fu
 		}
 		// Let the kernel apply its link limit to the entire original path,
 		// including any links before the escape. Never reopen the named root.
-		pin, err := root.OpenFile(".", sessionDirFlags, 0)
+		pin, err := root.OpenFile(".", sessionfile.DirFlags, 0)
 		if err != nil {
 			return nil, err
 		}
@@ -213,7 +194,7 @@ func listSessionFiles(ctx context.Context, q *pb.SessionFileQuery, tryOutside fu
 // An outside link may point back inside. Only resume resolving entries
 // through the root if it still names the same opened directory.
 func (r sessionRoot) returnedDirectory(dir *os.File) string {
-	path, err := sessionDirectoryPath(dir, r.real)
+	path, err := sessionfile.DirectoryPath(dir, r.real)
 	if err != nil {
 		return ""
 	}

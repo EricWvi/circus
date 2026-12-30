@@ -118,16 +118,23 @@ the daemon user, starts in that user's home, and communicates through stdio.
 | `HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY` (or lowercase) | unset | Download proxy settings. HTTP proxies can tunnel HTTPS with CONNECT. Host, port, IP and CIDR exclusions apply, and localhost and loopback addresses connect directly. |
 
 The device daemon copies a main session's attachments into its start
-directory and uploads files from it. A copy lands in
-`.circus/attachments/<id>/v<version>/<name>` as a read-only file (mode
-0400) once its size and SHA-256 are verified, and a matching cached copy
-is reused. An upload needs no approval, but its path must resolve inside
-the session's start directory: the daemon checks this when it scans the
-path, when it reopens each file and before the commit. A scan covers at
+directory. A copy lands in `.circus/attachments/<id>/v<version>/<name>`
+as a read-only file (mode 0400) once its size and SHA-256 are verified,
+and a matching cached copy is reused. A model upload needs no approval.
+The daemon rejects a final symlink and requires the resolved path to stay
+inside the session's start directory at scan, reopen and commit. A scan covers at
 most 10,000 files, 10,000 directories and 100,000 entries. The daemon
 compares the scan's fingerprint before it sends content and checks the
 files again before the commit. See
 [features/library-attachment.md](features/library-attachment.md#in-a-session).
+
+The browser can download a [session file](features/files.md) or save it
+as a new attachment. The daemon accepts clean absolute paths and paths
+relative to the working directory. It follows links, including a final
+symlink, to readable regular files anywhere on the device. A connection
+allows one browser transfer at a time. The device allows two browser
+readers across connections. A blocked read keeps its place through
+reconnects until the filesystem call returns.
 
 When a main session creates an agent, the daemon checks the agent's
 directory first. It resolves a relative `cwd` from the main session's

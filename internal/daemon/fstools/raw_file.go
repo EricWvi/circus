@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	pb "github.com/EricWvi/circus/gen/go/circus/v1"
+	"github.com/EricWvi/circus/internal/daemon/sessionfile"
 	"github.com/EricWvi/circus/internal/daemon/workspace/library"
 	"github.com/EricWvi/circus/internal/identifier"
 	"golang.org/x/sys/unix"
@@ -29,9 +30,9 @@ var (
 	rawTmpPath     = filepath.Join(rawCircusDir, "tmp")
 	errRawSize     = errors.New("file content exceeds max_bytes")
 	errRawUTF8     = errors.New("file content must be valid UTF-8")
-	errRawChanged  = errors.New("resolved path changed during file access")
+	errRawChanged  = sessionfile.ErrChanged
 	errRawReserved = errors.New(".circus and .circus/.gitignore are reserved output paths")
-	errRawType     = errors.New("target must be a regular file")
+	errRawType     = sessionfile.ErrNotRegular
 )
 
 // RawFile handles one whole-file order and returns its single reply.

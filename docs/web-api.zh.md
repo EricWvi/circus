@@ -134,7 +134,23 @@ Library 资源拒绝会包含 `google.rpc.ErrorInfo`，域为 `circus`，原因�
 
 路径必须是合法的 UTF-8，连同开头的斜杠在内最多 4096 字节。含 NUL、空名称、`.` 或 `..` 的路径无效（`FILES_INVALID_PATH`）。
 
-会话文件预览设置 `Cache-Control: no-store`，沿用资料空间的预览类型和响应头，包括文本截断时的 `Circus-Truncated: true`。预览成功（200）、图片过大（413，`FILE_TOO_LARGE`）和普通文件类型不支持预览（415）时，`X-Circus-File-Size` 返回文件的十进制总字节数。目录或特殊文件的 415 响应以及其他错误响应都不带该头。Linux 的 procfs 和 sysfs 文件按实际读到的字节数计大小，最多计到预览上限再加一个字节。所有 415 响应都不带 `Circus-Error-Reason`，包括不支持的二进制文件。
+会话文件预览设置 `Cache-Control: no-store`，沿用资料空间的预览类型和响应头，包括文本截断时的 `Circus-Truncated: true`。预览成功（200）、图片过大（413，`FILE_TOO_LARGE`）和普通文件类型不支持预览（415）时，`X-Circus-File-Size` 返回文件的十进制总字节数。目录或特殊文件的 415 响应以及其他错误响应都不带该头。Linux 的 procfs 和 sysfs 文件按实际读到的字节数计大小，最多计到预览上限再加一个字节。预览的所有 415 响应都不带 `Circus-Error-Reason`，包括不支持的二进制文件。
+
+`GET /v1/sessions/{session}/files/download?path=...` 接受一个预览路径。成功时返回 200，流式发送整个文件，响应头如下。
+
+```http
+Content-Type: application/octet-stream
+X-Content-Type-Options: nosniff
+Content-Disposition: attachment; filename*=UTF-8''<按百分号编码的文件名>
+Content-Length: <文件字节数>
+Cache-Control: no-store
+```
+
+`SaveSessionFileAsAttachment(session_id, path)` 接受相同的路径，存储完成后返回 `attachment_id`、`name`、`size_bytes`。文件名取路径的最后一段。每次保存都会新建一个只有版本 1 的用户附件，即使已有同名附件。保存沿用浏览器上传槽位和配额检查。限制原因包括 `TOO_MANY_UPLOADS`、`STORAGE_FULL`、`DISK_FULL`、`TOO_MANY_ATTACHMENTS`（每个会话最多 1,000 个附件）。与浏览器上传一样，没有事件通知新附件：发起保存的页面自己重新读取会话的附件。
+
+两种操作都沿用预览的访问检查。目录或特殊文件返回 `INVALID_ARGUMENT`（415，`FILES_NOT_REGULAR`）。Linux 的 procfs 和 sysfs 快照最多 64 MiB，其他文件最多 2 GiB。超过上限返回 `RESOURCE_EXHAUSTED`（413，`FILES_TOO_LARGE`）。读取期间大小或修改时间变化返回 `ABORTED`（409，`FILES_CHANGED`）。连续 60 秒没有进展返回 `UNAVAILABLE`（503，`FILES_TIMEOUT`）。开始发送下载正文后发生错误会中断传输。传输总时长没有上限。
+
+下载与附件下载共用每用户 8 个、全局 64 个下载槽位。每条设备链路同时只允许一次浏览器下载或保存。worker 可以使用两个传输槽位，满时排队。浏览器传输不排队。已有浏览器传输、两次 worker 传输同时进行或下载槽位已满时，浏览器请求返回 `FILES_BUSY`（429）。
 
 `SearchSessionFiles(session_id, query)` 返回 `root`、排序后的相对路径 `paths`（最多 200 条）和 `truncated`。查询占 1 到 256 个 UTF-8 字节，至少有一个词，词之间用空白分隔。所有词都必须出现在路径中，不区分大小写。详见[搜索顺序与排除规则](features/files.zh.md#搜索)。
 

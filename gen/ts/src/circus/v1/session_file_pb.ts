@@ -10,7 +10,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file circus/v1/session_file.proto.
  */
 export const file_circus_v1_session_file: GenFile = /*@__PURE__*/
-  fileDesc("ChxjaXJjdXMvdjEvc2Vzc2lvbl9maWxlLnByb3RvEgljaXJjdXMudjEiOwoXTGlzdFNlc3Npb25GaWxlc1JlcXVlc3QSEgoKc2Vzc2lvbl9pZBgBIAEoCRIMCgRwYXRoGAIgASgJImkKGExpc3RTZXNzaW9uRmlsZXNSZXNwb25zZRIMCgRyb290GAEgASgJEiwKB2VudHJpZXMYAiADKAsyGy5jaXJjdXMudjEuU2Vzc2lvbkZpbGVFbnRyeRIRCgl0cnVuY2F0ZWQYAyABKAgi/gEKEFNlc3Npb25GaWxlRW50cnkSDAoEbmFtZRgBIAEoCRIuCgRraW5kGAIgASgOMiAuY2lyY3VzLnYxLlNlc3Npb25GaWxlRW50cnkuS2luZBIXCgpzaXplX2J5dGVzGAMgASgDSACIAQESDwoHc3ltbGluaxgEIAEoCBITCgtsaW5rX3RhcmdldBgFIAEoCSJeCgRLaW5kEhQKEEtJTkRfVU5TUEVDSUZJRUQQABISCg5LSU5EX0RJUkVDVE9SWRABEg0KCUtJTkRfRklMRRACEg4KCktJTkRfT1RIRVIQAxINCglLSU5EX0xJTksQBEINCgtfc2l6ZV9ieXRlcyI+ChlTZWFyY2hTZXNzaW9uRmlsZXNSZXF1ZXN0EhIKCnNlc3Npb25faWQYASABKAkSDQoFcXVlcnkYAiABKAkiTAoaU2VhcmNoU2Vzc2lvbkZpbGVzUmVzcG9uc2USDAoEcm9vdBgBIAEoCRINCgVwYXRocxgCIAMoCRIRCgl0cnVuY2F0ZWQYAyABKAgiggEKIFNlYXJjaFNlc3Npb25GaWxlQ29udGVudHNSZXF1ZXN0EhIKCnNlc3Npb25faWQYASABKAkSDwoHcGF0dGVybhgCIAEoCRIWCg5jYXNlX3NlbnNpdGl2ZRgDIAEoCBISCgp3aG9sZV93b3JkGAQgASgIEg0KBXJlZ2V4GAUgASgIInkKIVNlYXJjaFNlc3Npb25GaWxlQ29udGVudHNSZXNwb25zZRIMCgRyb290GAEgASgJEjMKBWZpbGVzGAIgAygLMiQuY2lyY3VzLnYxLlNlc3Npb25GaWxlQ29udGVudE1hdGNoZXMSEQoJdHJ1bmNhdGVkGAMgASgIIlkKGVNlc3Npb25GaWxlQ29udGVudE1hdGNoZXMSDAoEcGF0aBgBIAEoCRIuCgVsaW5lcxgCIAMoCzIfLmNpcmN1cy52MS5TZXNzaW9uRmlsZUxpbmVNYXRjaCJwChRTZXNzaW9uRmlsZUxpbmVNYXRjaBIMCgRsaW5lGAEgASgNEgwKBHRleHQYAiABKAkSLwoGcmFuZ2VzGAMgAygLMh8uY2lyY3VzLnYxLlNlc3Npb25GaWxlVGV4dFJhbmdlEgsKA2N1dBgEIAEoCCIyChRTZXNzaW9uRmlsZVRleHRSYW5nZRINCgVzdGFydBgBIAEoDRILCgNlbmQYAiABKA0yzAIKElNlc3Npb25GaWxlU2VydmljZRJbChBMaXN0U2Vzc2lvbkZpbGVzEiIuY2lyY3VzLnYxLkxpc3RTZXNzaW9uRmlsZXNSZXF1ZXN0GiMuY2lyY3VzLnYxLkxpc3RTZXNzaW9uRmlsZXNSZXNwb25zZRJhChJTZWFyY2hTZXNzaW9uRmlsZXMSJC5jaXJjdXMudjEuU2VhcmNoU2Vzc2lvbkZpbGVzUmVxdWVzdBolLmNpcmN1cy52MS5TZWFyY2hTZXNzaW9uRmlsZXNSZXNwb25zZRJ2ChlTZWFyY2hTZXNzaW9uRmlsZUNvbnRlbnRzEisuY2lyY3VzLnYxLlNlYXJjaFNlc3Npb25GaWxlQ29udGVudHNSZXF1ZXN0GiwuY2lyY3VzLnYxLlNlYXJjaFNlc3Npb25GaWxlQ29udGVudHNSZXNwb25zZUI1WjNnaXRodWIuY29tL0VyaWNXdmkvY2lyY3VzL2dlbi9nby9jaXJjdXMvdjE7Y2lyY3VzdjFiBnByb3RvMw");
+  fileDesc("ChxjaXJjdXMvdjEvc2Vzc2lvbl9maWxlLnByb3RvEgljaXJjdXMudjEiOwoXTGlzdFNlc3Npb25GaWxlc1JlcXVlc3QSEgoKc2Vzc2lvbl9pZBgBIAEoCRIMCgRwYXRoGAIgASgJImkKGExpc3RTZXNzaW9uRmlsZXNSZXNwb25zZRIMCgRyb290GAEgASgJEiwKB2VudHJpZXMYAiADKAsyGy5jaXJjdXMudjEuU2Vzc2lvbkZpbGVFbnRyeRIRCgl0cnVuY2F0ZWQYAyABKAgi/gEKEFNlc3Npb25GaWxlRW50cnkSDAoEbmFtZRgBIAEoCRIuCgRraW5kGAIgASgOMiAuY2lyY3VzLnYxLlNlc3Npb25GaWxlRW50cnkuS2luZBIXCgpzaXplX2J5dGVzGAMgASgDSACIAQESDwoHc3ltbGluaxgEIAEoCBITCgtsaW5rX3RhcmdldBgFIAEoCSJeCgRLaW5kEhQKEEtJTkRfVU5TUEVDSUZJRUQQABISCg5LSU5EX0RJUkVDVE9SWRABEg0KCUtJTkRfRklMRRACEg4KCktJTkRfT1RIRVIQAxINCglLSU5EX0xJTksQBEINCgtfc2l6ZV9ieXRlcyI+ChlTZWFyY2hTZXNzaW9uRmlsZXNSZXF1ZXN0EhIKCnNlc3Npb25faWQYASABKAkSDQoFcXVlcnkYAiABKAkiTAoaU2VhcmNoU2Vzc2lvbkZpbGVzUmVzcG9uc2USDAoEcm9vdBgBIAEoCRINCgVwYXRocxgCIAMoCRIRCgl0cnVuY2F0ZWQYAyABKAgiggEKIFNlYXJjaFNlc3Npb25GaWxlQ29udGVudHNSZXF1ZXN0EhIKCnNlc3Npb25faWQYASABKAkSDwoHcGF0dGVybhgCIAEoCRIWCg5jYXNlX3NlbnNpdGl2ZRgDIAEoCBISCgp3aG9sZV93b3JkGAQgASgIEg0KBXJlZ2V4GAUgASgIInkKIVNlYXJjaFNlc3Npb25GaWxlQ29udGVudHNSZXNwb25zZRIMCgRyb290GAEgASgJEjMKBWZpbGVzGAIgAygLMiQuY2lyY3VzLnYxLlNlc3Npb25GaWxlQ29udGVudE1hdGNoZXMSEQoJdHJ1bmNhdGVkGAMgASgIIlkKGVNlc3Npb25GaWxlQ29udGVudE1hdGNoZXMSDAoEcGF0aBgBIAEoCRIuCgVsaW5lcxgCIAMoCzIfLmNpcmN1cy52MS5TZXNzaW9uRmlsZUxpbmVNYXRjaCJwChRTZXNzaW9uRmlsZUxpbmVNYXRjaBIMCgRsaW5lGAEgASgNEgwKBHRleHQYAiABKAkSLwoGcmFuZ2VzGAMgAygLMh8uY2lyY3VzLnYxLlNlc3Npb25GaWxlVGV4dFJhbmdlEgsKA2N1dBgEIAEoCCIyChRTZXNzaW9uRmlsZVRleHRSYW5nZRINCgVzdGFydBgBIAEoDRILCgNlbmQYAiABKA0iRgoiU2F2ZVNlc3Npb25GaWxlQXNBdHRhY2htZW50UmVxdWVzdBISCgpzZXNzaW9uX2lkGAEgASgJEgwKBHBhdGgYAiABKAkiZAojU2F2ZVNlc3Npb25GaWxlQXNBdHRhY2htZW50UmVzcG9uc2USFQoNYXR0YWNobWVudF9pZBgBIAEoCRIMCgRuYW1lGAIgASgJEhIKCnNpemVfYnl0ZXMYBCABKANKBAgDEAQyygMKElNlc3Npb25GaWxlU2VydmljZRJbChBMaXN0U2Vzc2lvbkZpbGVzEiIuY2lyY3VzLnYxLkxpc3RTZXNzaW9uRmlsZXNSZXF1ZXN0GiMuY2lyY3VzLnYxLkxpc3RTZXNzaW9uRmlsZXNSZXNwb25zZRJhChJTZWFyY2hTZXNzaW9uRmlsZXMSJC5jaXJjdXMudjEuU2VhcmNoU2Vzc2lvbkZpbGVzUmVxdWVzdBolLmNpcmN1cy52MS5TZWFyY2hTZXNzaW9uRmlsZXNSZXNwb25zZRJ2ChlTZWFyY2hTZXNzaW9uRmlsZUNvbnRlbnRzEisuY2lyY3VzLnYxLlNlYXJjaFNlc3Npb25GaWxlQ29udGVudHNSZXF1ZXN0GiwuY2lyY3VzLnYxLlNlYXJjaFNlc3Npb25GaWxlQ29udGVudHNSZXNwb25zZRJ8ChtTYXZlU2Vzc2lvbkZpbGVBc0F0dGFjaG1lbnQSLS5jaXJjdXMudjEuU2F2ZVNlc3Npb25GaWxlQXNBdHRhY2htZW50UmVxdWVzdBouLmNpcmN1cy52MS5TYXZlU2Vzc2lvbkZpbGVBc0F0dGFjaG1lbnRSZXNwb25zZUI1WjNnaXRodWIuY29tL0VyaWNXdmkvY2lyY3VzL2dlbi9nby9jaXJjdXMvdjE7Y2lyY3VzdjFiBnByb3RvMw");
 
 /**
  * @generated from message circus.v1.ListSessionFilesRequest
@@ -380,9 +380,65 @@ export const SessionFileTextRangeSchema: GenMessage<SessionFileTextRange> = /*@_
   messageDesc(file_circus_v1_session_file, 9);
 
 /**
+ * @generated from message circus.v1.SaveSessionFileAsAttachmentRequest
+ */
+export type SaveSessionFileAsAttachmentRequest = Message<"circus.v1.SaveSessionFileAsAttachmentRequest"> & {
+  /**
+   * @generated from field: string session_id = 1;
+   */
+  sessionId: string;
+
+  /**
+   * As a preview's path: relative to the working directory, or a clean
+   * absolute path. Symbolic links are followed.
+   *
+   * @generated from field: string path = 2;
+   */
+  path: string;
+};
+
+/**
+ * Describes the message circus.v1.SaveSessionFileAsAttachmentRequest.
+ * Use `create(SaveSessionFileAsAttachmentRequestSchema)` to create a new message.
+ */
+export const SaveSessionFileAsAttachmentRequestSchema: GenMessage<SaveSessionFileAsAttachmentRequest> = /*@__PURE__*/
+  messageDesc(file_circus_v1_session_file, 10);
+
+/**
+ * @generated from message circus.v1.SaveSessionFileAsAttachmentResponse
+ */
+export type SaveSessionFileAsAttachmentResponse = Message<"circus.v1.SaveSessionFileAsAttachmentResponse"> & {
+  /**
+   * @generated from field: string attachment_id = 1;
+   */
+  attachmentId: string;
+
+  /**
+   * The attachment's name: the file's name.
+   *
+   * @generated from field: string name = 2;
+   */
+  name: string;
+
+  /**
+   * @generated from field: int64 size_bytes = 4;
+   */
+  sizeBytes: bigint;
+};
+
+/**
+ * Describes the message circus.v1.SaveSessionFileAsAttachmentResponse.
+ * Use `create(SaveSessionFileAsAttachmentResponseSchema)` to create a new message.
+ */
+export const SaveSessionFileAsAttachmentResponseSchema: GenMessage<SaveSessionFileAsAttachmentResponse> = /*@__PURE__*/
+  messageDesc(file_circus_v1_session_file, 11);
+
+/**
  * Browse and search the working directory tree of the caller's main session on its device.
- * GET /v1/sessions/{session}/files/preview?path=... also accepts clean absolute
- * paths. Previews follow links to readable regular files anywhere on the device.
+ * GET /v1/sessions/{session}/files/preview?path=... and /files/download?path=...
+ * follow links to readable regular files anywhere on the device, including
+ * clean absolute paths. Downloads and saves take up to 2 GiB per file, or
+ * 64 MiB for Linux procfs and sysfs snapshots.
  *
  * @generated from service circus.v1.SessionFileService
  */
@@ -428,6 +484,22 @@ export const SessionFileService: GenService<{
     methodKind: "unary";
     input: typeof SearchSessionFileContentsRequestSchema;
     output: typeof SearchSessionFileContentsResponseSchema;
+  },
+  /**
+   * Saves a regular file of the session's device as a new user attachment
+   * on every call, even for the same name. Answers once it is stored.
+   * Errors as ListSessionFiles, and: INVALID_ARGUMENT FILES_NOT_REGULAR,
+   * RESOURCE_EXHAUSTED FILES_TOO_LARGE (over the file or snapshot limit),
+   * the attachment limits' own reasons as a browser
+   * upload gives them, ABORTED FILES_CHANGED (the file changed while it was
+   * read).
+   *
+   * @generated from rpc circus.v1.SessionFileService.SaveSessionFileAsAttachment
+   */
+  saveSessionFileAsAttachment: {
+    methodKind: "unary";
+    input: typeof SaveSessionFileAsAttachmentRequestSchema;
+    output: typeof SaveSessionFileAsAttachmentResponseSchema;
   },
 }> = /*@__PURE__*/
   serviceDesc(file_circus_v1_session_file, 0);

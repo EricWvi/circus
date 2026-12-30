@@ -23,7 +23,15 @@ const libraryProgressInterval = 15 * time.Second
 
 type sendFunc func(context.Context, *pb.DaemonUplink) error
 
+// FileReaders bounds browser reads across reconnects. A blocked filesystem
+// call may outlive its connection, but never consumes a query slot.
+type FileReaders struct {
+	StateDir string
+	active   atomic.Int32
+}
+
 type Link struct {
+	readers  *FileReaders
 	ctx      context.Context
 	send     sendFunc
 	failed   func(error)
@@ -51,8 +59,8 @@ type operation struct {
 	reportedSteps uint64
 }
 
-func NewLink(ctx context.Context, frame int, send sendFunc, failed func(error)) *Link {
-	return &Link{ctx: ctx, frame: min(frame, wire.DefaultMaxFragmentBytes), send: send, failed: failed,
+func NewLink(ctx context.Context, frame int, send sendFunc, failed func(error), readers *FileReaders) *Link {
+	return &Link{readers: readers, ctx: ctx, frame: min(frame, wire.DefaultMaxFragmentBytes), send: send, failed: failed,
 		active: make(map[string]*operation), replies: make(map[uint64]chan *pb.AttachmentTransferReply)}
 }
 
@@ -75,12 +83,19 @@ func (l *Link) Start(order *pb.AttachmentTransfer) {
 	default:
 		check := libraryCheck(order)
 		n := 0
+		browserBusy := false
 		for _, active := range l.active {
 			if libraryCheck(active.order) == check {
 				n++
 			}
+			if active.order.GetTakeFile() != nil {
+				browserBusy = true
+			}
 		}
-		if check && n >= 4 || !check && n >= 2 {
+		if check && n >= 4 || !check && n >= 2 || order.GetTakeFile() != nil && browserBusy {
+			err = failure(pb.AttachmentDeviceError_CODE_BUSY, "device attachment transfer limit")
+		} else if order.GetTakeFile() != nil && l.readers.active.Add(1) > 2 {
+			l.readers.active.Add(-1)
 			err = failure(pb.AttachmentDeviceError_CODE_BUSY, "device attachment transfer limit")
 		}
 	}
@@ -95,7 +110,7 @@ func (l *Link) Start(order *pb.AttachmentTransfer) {
 	ctx, cancel := context.WithCancelCause(l.ctx)
 	op := &operation{Link: l, ctx: ctx, cancel: cancel, order: order, lastRequest: time.Now()}
 	l.active[id] = op
-	l.work.Go(func() {
+	run := func() {
 		progressDone := make(chan struct{})
 		go func() {
 			defer close(progressDone)
@@ -109,9 +124,18 @@ func (l *Link) Start(order *pb.AttachmentTransfer) {
 		<-progressDone
 		l.mu.Lock()
 		delete(l.active, id)
+		if order.GetTakeFile() != nil {
+			l.readers.active.Add(-1)
+		}
 		l.mu.Unlock()
 		l.sendResult(result, err)
-	})
+	}
+	if order.GetTakeFile() != nil {
+		// A hung mount must not block Close and the next connection.
+		go run()
+	} else {
+		l.work.Go(run)
+	}
 	l.mu.Unlock()
 }
 
@@ -156,7 +180,7 @@ func (l *Link) Stop() {
 	}
 }
 
-// Close joins all file work after the connection reader stops.
+// Close joins worker file work after the connection reader stops.
 func (l *Link) Close() {
 	l.Stop()
 	l.mu.Lock()
@@ -203,6 +227,10 @@ func (op *operation) run() (*pb.AttachmentTransferResult, error) {
 		if err == nil {
 			out.Outcome = &pb.AttachmentTransferResult_Scanned_{Scanned: plan.scan()}
 		}
+		return out, err
+	case op.order.GetTakeFile() != nil:
+		err := op.takeFile(op.order.GetTakeFile().Path)
+		out.Outcome = &pb.AttachmentTransferResult_Taken_{Taken: &pb.AttachmentTransferResult_Taken{}}
 		return out, err
 	case op.order.GetUpload() != nil:
 		err := op.upload()

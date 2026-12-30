@@ -500,8 +500,44 @@ successful previews (200),
 oversized images (413, `FILE_TOO_LARGE`) and regular files of unsupported
 type (415). A 415 for a directory or special file omits the header, as
 do other errors. For Linux procfs and sysfs files, the size is the byte
-count observed up to one byte beyond the preview limit. All 415 responses
+count observed up to one byte beyond the preview limit. All preview 415 responses
 omit `Circus-Error-Reason`, including unsupported binary files.
+
+`GET /v1/sessions/{session}/files/download?path=...` takes one preview path.
+It streams the whole file with status 200 and these headers.
+
+```http
+Content-Type: application/octet-stream
+X-Content-Type-Options: nosniff
+Content-Disposition: attachment; filename*=UTF-8''<percent-encoded name>
+Content-Length: <size in bytes>
+Cache-Control: no-store
+```
+
+`SaveSessionFileAsAttachment(session_id, path)` accepts the same path and
+returns `attachment_id`, `name` and `size_bytes` after storage. The name
+is the last path component. Every save creates a new user attachment with
+one version, even for the same name. Save shares browser upload slots and
+quota checks. Limit reasons include `TOO_MANY_UPLOADS`, `STORAGE_FULL`,
+`DISK_FULL` and `TOO_MANY_ATTACHMENTS` (1,000 per session). As with a
+browser upload, no event announces the new attachment: the page that
+saved reads the session's attachments again.
+
+Both operations use the preview access checks. A directory or special file
+gives `INVALID_ARGUMENT` (415, `FILES_NOT_REGULAR`). The size limit is
+64 MiB for Linux procfs and sysfs snapshots and 2 GiB for other files.
+Exceeding it gives `RESOURCE_EXHAUSTED` (413, `FILES_TOO_LARGE`). A size
+or modification time change during the read gives `ABORTED` (409,
+`FILES_CHANGED`). After 60 seconds without progress the caller gets
+`UNAVAILABLE` (503, `FILES_TIMEOUT`). Once the download body starts,
+failures abort the stream. There is no overall transfer deadline.
+
+Downloads share the attachment download limits of eight per user and
+64 overall. Each device link allows one browser download or save at a
+time. Worker transfers can use either of two slots and queue when both
+are busy. Browser transfers never queue. A second browser transfer, two
+active worker transfers or exhausted download slots give `FILES_BUSY`
+(429).
 
 `SearchSessionFiles(session_id, query)` returns `root`, ranked relative
 `paths` (up to 200) and `truncated`. The query is 1–256 UTF-8 bytes with

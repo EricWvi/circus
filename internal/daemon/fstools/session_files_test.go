@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	pb "github.com/EricWvi/circus/gen/go/circus/v1"
+	"github.com/EricWvi/circus/internal/daemon/sessionfile"
 	"github.com/EricWvi/circus/internal/wire"
 	"golang.org/x/sys/unix"
 	"google.golang.org/protobuf/proto"
@@ -173,7 +174,7 @@ func TestSessionPreviewReplacement(t *testing.T) {
 	rawFixture(t, os.Rename(name, dir+"/original"))
 	rawFixture(t, unix.Mkfifo(dir+"/pipe", 0600))
 	rawFixture(t, os.Symlink("pipe", name))
-	if file, err := openSessionFile(unix.AT_FDCWD, name, &before); err == nil {
+	if file, err := sessionfile.OpenAt(unix.AT_FDCWD, name, &before); err == nil {
 		file.Close()
 		t.Fatal("opened a substituted FIFO")
 	}

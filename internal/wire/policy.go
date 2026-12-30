@@ -33,7 +33,7 @@ const (
 )
 
 // ValidSessionFilePath accepts the empty root and clean relative paths.
-// Only previews also accept an absolute path, including "/" itself.
+// Previews and transfers also accept an absolute path, including "/" itself.
 func ValidSessionFilePath(path string, list bool) bool {
 	if len(path) > 4096 || strings.ContainsRune(path, 0) {
 		return false

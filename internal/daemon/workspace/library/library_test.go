@@ -58,7 +58,7 @@ func openTestDevice(t *testing.T, frame int) *testDevice {
 		case p.messages <- proto.CloneOf(m):
 			return nil
 		}
-	}, func(err error) { t.Error(err) })
+	}, func(err error) { t.Error(err) }, &FileReaders{})
 	p.disk.space = func(*os.Root) (int64, int64, error) { return 50 << 30, 100 << 30, nil }
 	t.Cleanup(func() { cancel(); p.Close() })
 	return p

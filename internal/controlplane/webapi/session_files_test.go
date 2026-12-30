@@ -115,8 +115,18 @@ func TestSessionFilesAccess(t *testing.T) {
 		t.Helper()
 		check(c, id, "never", code, status, reason)
 		checkPreview(c, id, "/never", status, reason)
+		res, err := c.http.Get(h.server.URL + "/v1/sessions/" + id + "/files/download?path=/never")
+		if err != nil {
+			t.Fatal(err)
+		}
+		res.Body.Close()
+		if res.StatusCode != status || res.Header.Get("Circus-Error-Reason") != reason {
+			t.Fatal(res.Status, res.Header)
+		}
 		rpc := api.NewSessionFileServiceClient(c.http, h.server.URL)
-		_, err := rpc.SearchSessionFiles(t.Context(), connect.NewRequest(&pb.SearchSessionFilesRequest{SessionId: id, Query: "x"}))
+		_, err = rpc.SaveSessionFileAsAttachment(t.Context(), connect.NewRequest(&pb.SaveSessionFileAsAttachmentRequest{SessionId: id, Path: "/never"}))
+		checkSearchError(t, err, code, reason)
+		_, err = rpc.SearchSessionFiles(t.Context(), connect.NewRequest(&pb.SearchSessionFilesRequest{SessionId: id, Query: "x"}))
 		checkSearchError(t, err, code, reason)
 		_, err = rpc.SearchSessionFileContents(t.Context(), connect.NewRequest(&pb.SearchSessionFileContentsRequest{SessionId: id, Pattern: "x"}))
 		checkSearchError(t, err, code, reason)

@@ -5,8 +5,10 @@ package circus.v1;
 option go_package = "github.com/EricWvi/circus/gen/go/circus/v1;circusv1";
 
 // Browse and search the working directory tree of the caller's main session on its device.
-// GET /v1/sessions/{session}/files/preview?path=... also accepts clean absolute
-// paths. Previews follow links to readable regular files anywhere on the device.
+// GET /v1/sessions/{session}/files/preview?path=... and /files/download?path=...
+// follow links to readable regular files anywhere on the device, including
+// clean absolute paths. Downloads and saves take up to 2 GiB per file, or
+// 64 MiB for Linux procfs and sysfs snapshots.
 service SessionFileService {
   // Errors carry google.rpc.ErrorInfo:
   // NOT_FOUND: NOT_FOUND (session), FILES_PATH_NOT_FOUND.
@@ -26,6 +28,14 @@ service SessionFileService {
   // Errors as SearchSessionFiles. FILES_INVALID_QUERY's message is ripgrep's
   // own words for a pattern it can't compile, meant for the user.
   rpc SearchSessionFileContents(SearchSessionFileContentsRequest) returns (SearchSessionFileContentsResponse);
+  // Saves a regular file of the session's device as a new user attachment
+  // on every call, even for the same name. Answers once it is stored.
+  // Errors as ListSessionFiles, and: INVALID_ARGUMENT FILES_NOT_REGULAR,
+  // RESOURCE_EXHAUSTED FILES_TOO_LARGE (over the file or snapshot limit),
+  // the attachment limits' own reasons as a browser
+  // upload gives them, ABORTED FILES_CHANGED (the file changed while it was
+  // read).
+  rpc SaveSessionFileAsAttachment(SaveSessionFileAsAttachmentRequest) returns (SaveSessionFileAsAttachmentResponse);
 }
 
 message ListSessionFilesRequest {
@@ -130,4 +140,19 @@ message SessionFileLineMatch {
 message SessionFileTextRange {
   uint32 start = 1;
   uint32 end = 2;
+}
+
+message SaveSessionFileAsAttachmentRequest {
+  string session_id = 1;
+  // As a preview's path: relative to the working directory, or a clean
+  // absolute path. Symbolic links are followed.
+  string path = 2;
+}
+
+message SaveSessionFileAsAttachmentResponse {
+  string attachment_id = 1;
+  // The attachment's name: the file's name.
+  string name = 2;
+  reserved 3;
+  int64 size_bytes = 4;
 }

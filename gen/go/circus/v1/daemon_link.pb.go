@@ -798,8 +798,9 @@ const (
 	AttachmentDeviceError_CODE_REFUSED AttachmentDeviceError_Code = 5
 	// The working directory or the path to upload does not exist.
 	AttachmentDeviceError_CODE_NOT_FOUND AttachmentDeviceError_Code = 6
-	// A symlink, device, FIFO or socket at or below the path to upload, or
-	// the path is not a file or directory.
+	// Model Scan or Upload found a symlink or special file at or below
+	// the selection. Browser TakeFile followed links and found a directory
+	// or special file.
 	AttachmentDeviceError_CODE_NOT_REGULAR AttachmentDeviceError_Code = 7
 	// Over a size or count limit.
 	AttachmentDeviceError_CODE_TOO_LARGE AttachmentDeviceError_Code = 8
@@ -817,6 +818,8 @@ const (
 	// Any other I/O error (permissions, a read-only file system, .circus
 	// not a directory); message says which.
 	AttachmentDeviceError_CODE_IO AttachmentDeviceError_Code = 14
+	// TakeFile could not open the selected file for reading.
+	AttachmentDeviceError_CODE_PERMISSION_DENIED AttachmentDeviceError_Code = 15
 )
 
 // Enum value maps for AttachmentDeviceError_Code.
@@ -837,23 +840,25 @@ var (
 		12: "CODE_NAME_CONFLICT",
 		13: "CODE_CORRUPT",
 		14: "CODE_IO",
+		15: "CODE_PERMISSION_DENIED",
 	}
 	AttachmentDeviceError_Code_value = map[string]int32{
-		"CODE_UNSPECIFIED":   0,
-		"CODE_INVALID":       1,
-		"CODE_BUSY":          2,
-		"CODE_SHUTTING_DOWN": 3,
-		"CODE_CANCELED":      4,
-		"CODE_REFUSED":       5,
-		"CODE_NOT_FOUND":     6,
-		"CODE_NOT_REGULAR":   7,
-		"CODE_TOO_LARGE":     8,
-		"CODE_INVALID_NAME":  9,
-		"CODE_CHANGED":       10,
-		"CODE_NO_SPACE":      11,
-		"CODE_NAME_CONFLICT": 12,
-		"CODE_CORRUPT":       13,
-		"CODE_IO":            14,
+		"CODE_UNSPECIFIED":       0,
+		"CODE_INVALID":           1,
+		"CODE_BUSY":              2,
+		"CODE_SHUTTING_DOWN":     3,
+		"CODE_CANCELED":          4,
+		"CODE_REFUSED":           5,
+		"CODE_NOT_FOUND":         6,
+		"CODE_NOT_REGULAR":       7,
+		"CODE_TOO_LARGE":         8,
+		"CODE_INVALID_NAME":      9,
+		"CODE_CHANGED":           10,
+		"CODE_NO_SPACE":          11,
+		"CODE_NAME_CONFLICT":     12,
+		"CODE_CORRUPT":           13,
+		"CODE_IO":                14,
+		"CODE_PERMISSION_DENIED": 15,
 	}
 )
 
@@ -4649,8 +4654,8 @@ func (x *GitRemoteResult) GetError() GitRemoteError {
 }
 
 // AttachmentTransfer asks the daemon to move attachment content between the
-// control plane and the device for one session's message or attachment tool call
-// (WorkerUplink AttachmentRequest's transfer operations, worker_link.proto).
+// control plane and the device for a message, an attachment tool call or a
+// browser request to download or save a session file.
 // Like DeviceQuery it is not persisted, deduplicated, fenced to a boot or
 // resent, has no ordering relative to calls, ListJobs or StopSessionJobs
 // and is never a barrier; if the link closes, both sides abandon every
@@ -4678,9 +4683,11 @@ func (x *GitRemoteResult) GetError() GitRemoteError {
 //     retries after a short delay). A request's slot is freed only once
 //     its reply has been written.
 //   - The control plane runs at most 2 downloads or uploads and at most 4
-//     checks (Scan, Prepare) per daemon at a time and queues the rest, one
-//     FIFO per class, so a queued download never holds up a check; a daemon
-//     that receives more answers BUSY.
+//     checks (Scan, Prepare) per link. Worker orders queue in one FIFO per
+//     class. At most one of the two transfer slots can serve TakeFile.
+//     Browser orders never queue. A second TakeFile or two active worker
+//     transfers give FILES_BUSY. The device allows two browser readers
+//     across connections. A blocked read counts until it returns.
 //   - Attachment messages have their own ordering key, attachment/<transfer_id>,
 //     in both directions: heartbeats, GoAway and acknowledgements keep their
 //     control priority, other business messages are never queued behind
@@ -4711,6 +4718,7 @@ type AttachmentTransfer struct {
 	//	*AttachmentTransfer_Scan_
 	//	*AttachmentTransfer_Upload_
 	//	*AttachmentTransfer_Prepare_
+	//	*AttachmentTransfer_TakeFile_
 	Op            isAttachmentTransfer_Op `protobuf_oneof:"op"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -4810,6 +4818,15 @@ func (x *AttachmentTransfer) GetPrepare() *AttachmentTransfer_Prepare {
 	return nil
 }
 
+func (x *AttachmentTransfer) GetTakeFile() *AttachmentTransfer_TakeFile {
+	if x != nil {
+		if x, ok := x.Op.(*AttachmentTransfer_TakeFile_); ok {
+			return x.TakeFile
+		}
+	}
+	return nil
+}
+
 type isAttachmentTransfer_Op interface {
 	isAttachmentTransfer_Op()
 }
@@ -4830,6 +4847,10 @@ type AttachmentTransfer_Prepare_ struct {
 	Prepare *AttachmentTransfer_Prepare `protobuf:"bytes,13,opt,name=prepare,proto3,oneof"`
 }
 
+type AttachmentTransfer_TakeFile_ struct {
+	TakeFile *AttachmentTransfer_TakeFile `protobuf:"bytes,14,opt,name=take_file,json=takeFile,proto3,oneof"`
+}
+
 func (*AttachmentTransfer_Download_) isAttachmentTransfer_Op() {}
 
 func (*AttachmentTransfer_Scan_) isAttachmentTransfer_Op() {}
@@ -4837,6 +4858,8 @@ func (*AttachmentTransfer_Scan_) isAttachmentTransfer_Op() {}
 func (*AttachmentTransfer_Upload_) isAttachmentTransfer_Op() {}
 
 func (*AttachmentTransfer_Prepare_) isAttachmentTransfer_Op() {}
+
+func (*AttachmentTransfer_TakeFile_) isAttachmentTransfer_Op() {}
 
 // CancelAttachmentTransfer stops a transfer of this link. The daemon stops
 // sending requests for it, removes its temporary files and answers its
@@ -4891,7 +4914,8 @@ func (x *CancelAttachmentTransfer) GetTransferId() string {
 // item, the user and the session come from the transfer; the control plane
 // checks each request against it: the transfer still runs on this
 // connection (Rejected ENDED otherwise; the daemon stops it) and every
-// path is inside the item or upload.
+// chunk path is inside the item or upload. TakeFile uses an empty chunk
+// path. Its device path comes only from the browser order.
 type AttachmentTransferRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Nonzero; unique among the link's outstanding requests.
@@ -5245,6 +5269,7 @@ type AttachmentTransferResult struct {
 	//	*AttachmentTransferResult_Scanned_
 	//	*AttachmentTransferResult_Uploaded_
 	//	*AttachmentTransferResult_Prepared_
+	//	*AttachmentTransferResult_Taken_
 	Outcome       isAttachmentTransferResult_Outcome `protobuf_oneof:"outcome"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -5339,6 +5364,15 @@ func (x *AttachmentTransferResult) GetPrepared() *AttachmentTransferResult_Prepa
 	return nil
 }
 
+func (x *AttachmentTransferResult) GetTaken() *AttachmentTransferResult_Taken {
+	if x != nil {
+		if x, ok := x.Outcome.(*AttachmentTransferResult_Taken_); ok {
+			return x.Taken
+		}
+	}
+	return nil
+}
+
 type isAttachmentTransferResult_Outcome interface {
 	isAttachmentTransferResult_Outcome()
 }
@@ -5365,6 +5399,11 @@ type AttachmentTransferResult_Prepared_ struct {
 	Prepared *AttachmentTransferResult_Prepared `protobuf:"bytes,13,opt,name=prepared,proto3,oneof"`
 }
 
+type AttachmentTransferResult_Taken_ struct {
+	// The control plane may now publish the user attachment or finish HTTP.
+	Taken *AttachmentTransferResult_Taken `protobuf:"bytes,14,opt,name=taken,proto3,oneof"`
+}
+
 func (*AttachmentTransferResult_Error) isAttachmentTransferResult_Outcome() {}
 
 func (*AttachmentTransferResult_Downloaded_) isAttachmentTransferResult_Outcome() {}
@@ -5374,6 +5413,8 @@ func (*AttachmentTransferResult_Scanned_) isAttachmentTransferResult_Outcome() {
 func (*AttachmentTransferResult_Uploaded_) isAttachmentTransferResult_Outcome() {}
 
 func (*AttachmentTransferResult_Prepared_) isAttachmentTransferResult_Outcome() {}
+
+func (*AttachmentTransferResult_Taken_) isAttachmentTransferResult_Outcome() {}
 
 // AttachmentDeviceError reports why the daemon did not complete a transfer.
 type AttachmentDeviceError struct {
@@ -6637,6 +6678,56 @@ func (x *ScanNativeMemoryResult_File) GetContent() []byte {
 	return nil
 }
 
+// Browser only. Open a readable regular file by a clean absolute path or
+// a path relative to cwd. Follow all links, including a final link and
+// links outside cwd. Send BeginUpload (FILE, count 1, up to 2 GiB) and
+// WriteChunk in order. Linux procfs and sysfs snapshots use at most
+// 64 MiB in the daemon state directory. Check size and mtime on the open
+// file before reporting Taken. No scan, worker lease or CommitUpload.
+type AttachmentTransfer_TakeFile struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Path          string                 `protobuf:"bytes,1,opt,name=path,proto3" json:"path,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AttachmentTransfer_TakeFile) Reset() {
+	*x = AttachmentTransfer_TakeFile{}
+	mi := &file_circus_v1_daemon_link_proto_msgTypes[62]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AttachmentTransfer_TakeFile) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AttachmentTransfer_TakeFile) ProtoMessage() {}
+
+func (x *AttachmentTransfer_TakeFile) ProtoReflect() protoreflect.Message {
+	mi := &file_circus_v1_daemon_link_proto_msgTypes[62]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AttachmentTransfer_TakeFile.ProtoReflect.Descriptor instead.
+func (*AttachmentTransfer_TakeFile) Descriptor() ([]byte, []int) {
+	return file_circus_v1_daemon_link_proto_rawDescGZIP(), []int{35, 0}
+}
+
+func (x *AttachmentTransfer_TakeFile) GetPath() string {
+	if x != nil {
+		return x.Path
+	}
+	return ""
+}
+
 // Prepare makes .circus/ ready in cwd. With setup_script present it
 // independently updates the wrapper at the Git root. Prepared reports
 // both outcomes even when one or both operations fail.
@@ -6650,7 +6741,7 @@ type AttachmentTransfer_Prepare struct {
 
 func (x *AttachmentTransfer_Prepare) Reset() {
 	*x = AttachmentTransfer_Prepare{}
-	mi := &file_circus_v1_daemon_link_proto_msgTypes[62]
+	mi := &file_circus_v1_daemon_link_proto_msgTypes[63]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6662,7 +6753,7 @@ func (x *AttachmentTransfer_Prepare) String() string {
 func (*AttachmentTransfer_Prepare) ProtoMessage() {}
 
 func (x *AttachmentTransfer_Prepare) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_daemon_link_proto_msgTypes[62]
+	mi := &file_circus_v1_daemon_link_proto_msgTypes[63]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6675,7 +6766,7 @@ func (x *AttachmentTransfer_Prepare) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AttachmentTransfer_Prepare.ProtoReflect.Descriptor instead.
 func (*AttachmentTransfer_Prepare) Descriptor() ([]byte, []int) {
-	return file_circus_v1_daemon_link_proto_rawDescGZIP(), []int{35, 0}
+	return file_circus_v1_daemon_link_proto_rawDescGZIP(), []int{35, 1}
 }
 
 func (x *AttachmentTransfer_Prepare) GetSetupScript() string {
@@ -6723,7 +6814,7 @@ type AttachmentTransfer_Download struct {
 
 func (x *AttachmentTransfer_Download) Reset() {
 	*x = AttachmentTransfer_Download{}
-	mi := &file_circus_v1_daemon_link_proto_msgTypes[63]
+	mi := &file_circus_v1_daemon_link_proto_msgTypes[64]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6735,7 +6826,7 @@ func (x *AttachmentTransfer_Download) String() string {
 func (*AttachmentTransfer_Download) ProtoMessage() {}
 
 func (x *AttachmentTransfer_Download) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_daemon_link_proto_msgTypes[63]
+	mi := &file_circus_v1_daemon_link_proto_msgTypes[64]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6748,7 +6839,7 @@ func (x *AttachmentTransfer_Download) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AttachmentTransfer_Download.ProtoReflect.Descriptor instead.
 func (*AttachmentTransfer_Download) Descriptor() ([]byte, []int) {
-	return file_circus_v1_daemon_link_proto_rawDescGZIP(), []int{35, 1}
+	return file_circus_v1_daemon_link_proto_rawDescGZIP(), []int{35, 2}
 }
 
 func (x *AttachmentTransfer_Download) GetVersion() uint32 {
@@ -6786,7 +6877,7 @@ func (x *AttachmentTransfer_Download) GetPath() string {
 	return ""
 }
 
-// Scan walks path (absolute, or relative to cwd) as an upload would and
+// Scan walks path (absolute or relative to cwd) for a model upload and
 // reports what it holds. The resolved selection must stay within cwd on scan,
 // reopen and commit. Ancestor symlinks are confined to cwd. A symlink,
 // device, FIFO or socket at or below the selection fails NOT_REGULAR. The Library's limits
@@ -6807,7 +6898,7 @@ type AttachmentTransfer_Scan struct {
 
 func (x *AttachmentTransfer_Scan) Reset() {
 	*x = AttachmentTransfer_Scan{}
-	mi := &file_circus_v1_daemon_link_proto_msgTypes[64]
+	mi := &file_circus_v1_daemon_link_proto_msgTypes[65]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6819,7 +6910,7 @@ func (x *AttachmentTransfer_Scan) String() string {
 func (*AttachmentTransfer_Scan) ProtoMessage() {}
 
 func (x *AttachmentTransfer_Scan) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_daemon_link_proto_msgTypes[64]
+	mi := &file_circus_v1_daemon_link_proto_msgTypes[65]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6832,7 +6923,7 @@ func (x *AttachmentTransfer_Scan) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AttachmentTransfer_Scan.ProtoReflect.Descriptor instead.
 func (*AttachmentTransfer_Scan) Descriptor() ([]byte, []int) {
-	return file_circus_v1_daemon_link_proto_rawDescGZIP(), []int{35, 2}
+	return file_circus_v1_daemon_link_proto_rawDescGZIP(), []int{35, 3}
 }
 
 func (x *AttachmentTransfer_Scan) GetPath() string {
@@ -6842,11 +6933,11 @@ func (x *AttachmentTransfer_Scan) GetPath() string {
 	return ""
 }
 
-// Upload walks path as Scan does and fails CHANGED unless the walk's
-// fingerprint equals fingerprint; it then sends BeginUpload, DeclareFiles
-// (folders), WriteChunk for every file in order, and CommitUpload. A file
-// whose size or modification time changes while it is read, and any
-// difference found by a second walk just before CommitUpload, fail
+// Upload is for the model. It walks path as Scan does and fails CHANGED
+// unless the walk's fingerprint matches. It then sends BeginUpload,
+// DeclareFiles (folders), WriteChunk for every file in order, and
+// CommitUpload. A change in size or modification time during the read or any
+// difference found by a second walk just before CommitUpload gives
 // CHANGED (no item is created). A CommitUpload answered LIMIT is resent
 // only after another walk matched. A file that cannot be opened or read
 // (permissions, I/O) fails IO naming it, not CHANGED.
@@ -6862,7 +6953,7 @@ type AttachmentTransfer_Upload struct {
 
 func (x *AttachmentTransfer_Upload) Reset() {
 	*x = AttachmentTransfer_Upload{}
-	mi := &file_circus_v1_daemon_link_proto_msgTypes[65]
+	mi := &file_circus_v1_daemon_link_proto_msgTypes[66]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6874,7 +6965,7 @@ func (x *AttachmentTransfer_Upload) String() string {
 func (*AttachmentTransfer_Upload) ProtoMessage() {}
 
 func (x *AttachmentTransfer_Upload) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_daemon_link_proto_msgTypes[65]
+	mi := &file_circus_v1_daemon_link_proto_msgTypes[66]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6887,7 +6978,7 @@ func (x *AttachmentTransfer_Upload) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AttachmentTransfer_Upload.ProtoReflect.Descriptor instead.
 func (*AttachmentTransfer_Upload) Descriptor() ([]byte, []int) {
-	return file_circus_v1_daemon_link_proto_rawDescGZIP(), []int{35, 3}
+	return file_circus_v1_daemon_link_proto_rawDescGZIP(), []int{35, 4}
 }
 
 func (x *AttachmentTransfer_Upload) GetPath() string {
@@ -6921,7 +7012,7 @@ type AttachmentTransferRequest_Progress struct {
 
 func (x *AttachmentTransferRequest_Progress) Reset() {
 	*x = AttachmentTransferRequest_Progress{}
-	mi := &file_circus_v1_daemon_link_proto_msgTypes[66]
+	mi := &file_circus_v1_daemon_link_proto_msgTypes[67]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6933,7 +7024,7 @@ func (x *AttachmentTransferRequest_Progress) String() string {
 func (*AttachmentTransferRequest_Progress) ProtoMessage() {}
 
 func (x *AttachmentTransferRequest_Progress) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_daemon_link_proto_msgTypes[66]
+	mi := &file_circus_v1_daemon_link_proto_msgTypes[67]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6961,7 +7052,7 @@ type AttachmentTransferRequest_ListFolder struct {
 
 func (x *AttachmentTransferRequest_ListFolder) Reset() {
 	*x = AttachmentTransferRequest_ListFolder{}
-	mi := &file_circus_v1_daemon_link_proto_msgTypes[67]
+	mi := &file_circus_v1_daemon_link_proto_msgTypes[68]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6973,7 +7064,7 @@ func (x *AttachmentTransferRequest_ListFolder) String() string {
 func (*AttachmentTransferRequest_ListFolder) ProtoMessage() {}
 
 func (x *AttachmentTransferRequest_ListFolder) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_daemon_link_proto_msgTypes[67]
+	mi := &file_circus_v1_daemon_link_proto_msgTypes[68]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7016,7 +7107,7 @@ type AttachmentTransferRequest_ReadChunk struct {
 
 func (x *AttachmentTransferRequest_ReadChunk) Reset() {
 	*x = AttachmentTransferRequest_ReadChunk{}
-	mi := &file_circus_v1_daemon_link_proto_msgTypes[68]
+	mi := &file_circus_v1_daemon_link_proto_msgTypes[69]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7028,7 +7119,7 @@ func (x *AttachmentTransferRequest_ReadChunk) String() string {
 func (*AttachmentTransferRequest_ReadChunk) ProtoMessage() {}
 
 func (x *AttachmentTransferRequest_ReadChunk) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_daemon_link_proto_msgTypes[68]
+	mi := &file_circus_v1_daemon_link_proto_msgTypes[69]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7067,7 +7158,8 @@ func (x *AttachmentTransferRequest_ReadChunk) GetLength() uint32 {
 
 // Starts the upload: kind FILE (file_count 1; its one file has path ""
 // and size total_bytes) or kind FOLDER (file_count 1 to 10000, declared
-// with DeclareFiles). It reserves total_bytes against the user's quota
+// with DeclareFiles). TakeFile only declares the size here. A worker
+// upload reserves total_bytes against the user's quota
 // (Rejected QUOTA past it, also when the user's item count is full) and
 // counts against the user's uncommitted uploads (Rejected USER_LIMIT
 // past them). Once per transfer.
@@ -7082,7 +7174,7 @@ type AttachmentTransferRequest_BeginUpload struct {
 
 func (x *AttachmentTransferRequest_BeginUpload) Reset() {
 	*x = AttachmentTransferRequest_BeginUpload{}
-	mi := &file_circus_v1_daemon_link_proto_msgTypes[69]
+	mi := &file_circus_v1_daemon_link_proto_msgTypes[70]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7094,7 +7186,7 @@ func (x *AttachmentTransferRequest_BeginUpload) String() string {
 func (*AttachmentTransferRequest_BeginUpload) ProtoMessage() {}
 
 func (x *AttachmentTransferRequest_BeginUpload) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_daemon_link_proto_msgTypes[69]
+	mi := &file_circus_v1_daemon_link_proto_msgTypes[70]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7145,7 +7237,7 @@ type AttachmentTransferRequest_DeclareFiles struct {
 
 func (x *AttachmentTransferRequest_DeclareFiles) Reset() {
 	*x = AttachmentTransferRequest_DeclareFiles{}
-	mi := &file_circus_v1_daemon_link_proto_msgTypes[70]
+	mi := &file_circus_v1_daemon_link_proto_msgTypes[71]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7157,7 +7249,7 @@ func (x *AttachmentTransferRequest_DeclareFiles) String() string {
 func (*AttachmentTransferRequest_DeclareFiles) ProtoMessage() {}
 
 func (x *AttachmentTransferRequest_DeclareFiles) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_daemon_link_proto_msgTypes[70]
+	mi := &file_circus_v1_daemon_link_proto_msgTypes[71]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7194,7 +7286,7 @@ type AttachmentTransferRequest_WriteChunk struct {
 
 func (x *AttachmentTransferRequest_WriteChunk) Reset() {
 	*x = AttachmentTransferRequest_WriteChunk{}
-	mi := &file_circus_v1_daemon_link_proto_msgTypes[71]
+	mi := &file_circus_v1_daemon_link_proto_msgTypes[72]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7206,7 +7298,7 @@ func (x *AttachmentTransferRequest_WriteChunk) String() string {
 func (*AttachmentTransferRequest_WriteChunk) ProtoMessage() {}
 
 func (x *AttachmentTransferRequest_WriteChunk) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_daemon_link_proto_msgTypes[71]
+	mi := &file_circus_v1_daemon_link_proto_msgTypes[72]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7255,7 +7347,7 @@ type AttachmentTransferRequest_CommitUpload struct {
 
 func (x *AttachmentTransferRequest_CommitUpload) Reset() {
 	*x = AttachmentTransferRequest_CommitUpload{}
-	mi := &file_circus_v1_daemon_link_proto_msgTypes[72]
+	mi := &file_circus_v1_daemon_link_proto_msgTypes[73]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7267,7 +7359,7 @@ func (x *AttachmentTransferRequest_CommitUpload) String() string {
 func (*AttachmentTransferRequest_CommitUpload) ProtoMessage() {}
 
 func (x *AttachmentTransferRequest_CommitUpload) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_daemon_link_proto_msgTypes[72]
+	mi := &file_circus_v1_daemon_link_proto_msgTypes[73]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7291,7 +7383,7 @@ type AttachmentTransferReply_Ok struct {
 
 func (x *AttachmentTransferReply_Ok) Reset() {
 	*x = AttachmentTransferReply_Ok{}
-	mi := &file_circus_v1_daemon_link_proto_msgTypes[73]
+	mi := &file_circus_v1_daemon_link_proto_msgTypes[74]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7303,7 +7395,7 @@ func (x *AttachmentTransferReply_Ok) String() string {
 func (*AttachmentTransferReply_Ok) ProtoMessage() {}
 
 func (x *AttachmentTransferReply_Ok) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_daemon_link_proto_msgTypes[73]
+	mi := &file_circus_v1_daemon_link_proto_msgTypes[74]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7327,7 +7419,7 @@ type AttachmentTransferReply_Ended struct {
 
 func (x *AttachmentTransferReply_Ended) Reset() {
 	*x = AttachmentTransferReply_Ended{}
-	mi := &file_circus_v1_daemon_link_proto_msgTypes[74]
+	mi := &file_circus_v1_daemon_link_proto_msgTypes[75]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7339,7 +7431,7 @@ func (x *AttachmentTransferReply_Ended) String() string {
 func (*AttachmentTransferReply_Ended) ProtoMessage() {}
 
 func (x *AttachmentTransferReply_Ended) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_daemon_link_proto_msgTypes[74]
+	mi := &file_circus_v1_daemon_link_proto_msgTypes[75]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7366,7 +7458,7 @@ type AttachmentTransferReply_Rejected struct {
 
 func (x *AttachmentTransferReply_Rejected) Reset() {
 	*x = AttachmentTransferReply_Rejected{}
-	mi := &file_circus_v1_daemon_link_proto_msgTypes[75]
+	mi := &file_circus_v1_daemon_link_proto_msgTypes[76]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7378,7 +7470,7 @@ func (x *AttachmentTransferReply_Rejected) String() string {
 func (*AttachmentTransferReply_Rejected) ProtoMessage() {}
 
 func (x *AttachmentTransferReply_Rejected) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_daemon_link_proto_msgTypes[75]
+	mi := &file_circus_v1_daemon_link_proto_msgTypes[76]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7421,7 +7513,7 @@ type AttachmentTransferReply_Chunk struct {
 
 func (x *AttachmentTransferReply_Chunk) Reset() {
 	*x = AttachmentTransferReply_Chunk{}
-	mi := &file_circus_v1_daemon_link_proto_msgTypes[76]
+	mi := &file_circus_v1_daemon_link_proto_msgTypes[77]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7433,7 +7525,7 @@ func (x *AttachmentTransferReply_Chunk) String() string {
 func (*AttachmentTransferReply_Chunk) ProtoMessage() {}
 
 func (x *AttachmentTransferReply_Chunk) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_daemon_link_proto_msgTypes[76]
+	mi := &file_circus_v1_daemon_link_proto_msgTypes[77]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7470,6 +7562,42 @@ func (x *AttachmentTransferReply_Chunk) GetSha256() string {
 	return ""
 }
 
+type AttachmentTransferResult_Taken struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AttachmentTransferResult_Taken) Reset() {
+	*x = AttachmentTransferResult_Taken{}
+	mi := &file_circus_v1_daemon_link_proto_msgTypes[78]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AttachmentTransferResult_Taken) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AttachmentTransferResult_Taken) ProtoMessage() {}
+
+func (x *AttachmentTransferResult_Taken) ProtoReflect() protoreflect.Message {
+	mi := &file_circus_v1_daemon_link_proto_msgTypes[78]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AttachmentTransferResult_Taken.ProtoReflect.Descriptor instead.
+func (*AttachmentTransferResult_Taken) Descriptor() ([]byte, []int) {
+	return file_circus_v1_daemon_link_proto_rawDescGZIP(), []int{39, 0}
+}
+
 type AttachmentTransferResult_Prepared struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Absolute device path of <cwd>/.circus.
@@ -7484,7 +7612,7 @@ type AttachmentTransferResult_Prepared struct {
 
 func (x *AttachmentTransferResult_Prepared) Reset() {
 	*x = AttachmentTransferResult_Prepared{}
-	mi := &file_circus_v1_daemon_link_proto_msgTypes[77]
+	mi := &file_circus_v1_daemon_link_proto_msgTypes[79]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7496,7 +7624,7 @@ func (x *AttachmentTransferResult_Prepared) String() string {
 func (*AttachmentTransferResult_Prepared) ProtoMessage() {}
 
 func (x *AttachmentTransferResult_Prepared) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_daemon_link_proto_msgTypes[77]
+	mi := &file_circus_v1_daemon_link_proto_msgTypes[79]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7509,7 +7637,7 @@ func (x *AttachmentTransferResult_Prepared) ProtoReflect() protoreflect.Message 
 
 // Deprecated: Use AttachmentTransferResult_Prepared.ProtoReflect.Descriptor instead.
 func (*AttachmentTransferResult_Prepared) Descriptor() ([]byte, []int) {
-	return file_circus_v1_daemon_link_proto_rawDescGZIP(), []int{39, 0}
+	return file_circus_v1_daemon_link_proto_rawDescGZIP(), []int{39, 1}
 }
 
 func (x *AttachmentTransferResult_Prepared) GetDevicePath() string {
@@ -7553,7 +7681,7 @@ type AttachmentTransferResult_Downloaded struct {
 
 func (x *AttachmentTransferResult_Downloaded) Reset() {
 	*x = AttachmentTransferResult_Downloaded{}
-	mi := &file_circus_v1_daemon_link_proto_msgTypes[78]
+	mi := &file_circus_v1_daemon_link_proto_msgTypes[80]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7565,7 +7693,7 @@ func (x *AttachmentTransferResult_Downloaded) String() string {
 func (*AttachmentTransferResult_Downloaded) ProtoMessage() {}
 
 func (x *AttachmentTransferResult_Downloaded) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_daemon_link_proto_msgTypes[78]
+	mi := &file_circus_v1_daemon_link_proto_msgTypes[80]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7578,7 +7706,7 @@ func (x *AttachmentTransferResult_Downloaded) ProtoReflect() protoreflect.Messag
 
 // Deprecated: Use AttachmentTransferResult_Downloaded.ProtoReflect.Descriptor instead.
 func (*AttachmentTransferResult_Downloaded) Descriptor() ([]byte, []int) {
-	return file_circus_v1_daemon_link_proto_rawDescGZIP(), []int{39, 1}
+	return file_circus_v1_daemon_link_proto_rawDescGZIP(), []int{39, 2}
 }
 
 func (x *AttachmentTransferResult_Downloaded) GetDevicePath() string {
@@ -7620,7 +7748,7 @@ type AttachmentTransferResult_Scanned struct {
 
 func (x *AttachmentTransferResult_Scanned) Reset() {
 	*x = AttachmentTransferResult_Scanned{}
-	mi := &file_circus_v1_daemon_link_proto_msgTypes[79]
+	mi := &file_circus_v1_daemon_link_proto_msgTypes[81]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7632,7 +7760,7 @@ func (x *AttachmentTransferResult_Scanned) String() string {
 func (*AttachmentTransferResult_Scanned) ProtoMessage() {}
 
 func (x *AttachmentTransferResult_Scanned) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_daemon_link_proto_msgTypes[79]
+	mi := &file_circus_v1_daemon_link_proto_msgTypes[81]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7645,7 +7773,7 @@ func (x *AttachmentTransferResult_Scanned) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AttachmentTransferResult_Scanned.ProtoReflect.Descriptor instead.
 func (*AttachmentTransferResult_Scanned) Descriptor() ([]byte, []int) {
-	return file_circus_v1_daemon_link_proto_rawDescGZIP(), []int{39, 2}
+	return file_circus_v1_daemon_link_proto_rawDescGZIP(), []int{39, 3}
 }
 
 func (x *AttachmentTransferResult_Scanned) GetDevicePath() string {
@@ -7691,7 +7819,7 @@ type AttachmentTransferResult_Uploaded struct {
 
 func (x *AttachmentTransferResult_Uploaded) Reset() {
 	*x = AttachmentTransferResult_Uploaded{}
-	mi := &file_circus_v1_daemon_link_proto_msgTypes[80]
+	mi := &file_circus_v1_daemon_link_proto_msgTypes[82]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7703,7 +7831,7 @@ func (x *AttachmentTransferResult_Uploaded) String() string {
 func (*AttachmentTransferResult_Uploaded) ProtoMessage() {}
 
 func (x *AttachmentTransferResult_Uploaded) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_daemon_link_proto_msgTypes[80]
+	mi := &file_circus_v1_daemon_link_proto_msgTypes[82]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7716,7 +7844,7 @@ func (x *AttachmentTransferResult_Uploaded) ProtoReflect() protoreflect.Message 
 
 // Deprecated: Use AttachmentTransferResult_Uploaded.ProtoReflect.Descriptor instead.
 func (*AttachmentTransferResult_Uploaded) Descriptor() ([]byte, []int) {
-	return file_circus_v1_daemon_link_proto_rawDescGZIP(), []int{39, 3}
+	return file_circus_v1_daemon_link_proto_rawDescGZIP(), []int{39, 4}
 }
 
 var File_circus_v1_daemon_link_proto protoreflect.FileDescriptor
@@ -8069,7 +8197,7 @@ const file_circus_v1_daemon_link_proto_rawDesc = "" +
 	"\x04path\x18\x01 \x01(\tR\x04path\"T\n" +
 	"\x0fGitRemoteResult\x12\x10\n" +
 	"\x03url\x18\x01 \x01(\tR\x03url\x12/\n" +
-	"\x05error\x18\x02 \x01(\x0e2\x19.circus.v1.GitRemoteErrorR\x05error\"\xbc\x05\n" +
+	"\x05error\x18\x02 \x01(\x0e2\x19.circus.v1.GitRemoteErrorR\x05error\"\xa3\x06\n" +
 	"\x12AttachmentTransfer\x12\x1f\n" +
 	"\vtransfer_id\x18\x01 \x01(\tR\n" +
 	"transferId\x12\x1d\n" +
@@ -8080,7 +8208,10 @@ const file_circus_v1_daemon_link_proto_rawDesc = "" +
 	" \x01(\v2&.circus.v1.AttachmentTransfer.DownloadH\x00R\bdownload\x128\n" +
 	"\x04scan\x18\v \x01(\v2\".circus.v1.AttachmentTransfer.ScanH\x00R\x04scan\x12>\n" +
 	"\x06upload\x18\f \x01(\v2$.circus.v1.AttachmentTransfer.UploadH\x00R\x06upload\x12A\n" +
-	"\aprepare\x18\r \x01(\v2%.circus.v1.AttachmentTransfer.PrepareH\x00R\aprepare\x1aB\n" +
+	"\aprepare\x18\r \x01(\v2%.circus.v1.AttachmentTransfer.PrepareH\x00R\aprepare\x12E\n" +
+	"\ttake_file\x18\x0e \x01(\v2&.circus.v1.AttachmentTransfer.TakeFileH\x00R\btakeFile\x1a\x1e\n" +
+	"\bTakeFile\x12\x12\n" +
+	"\x04path\x18\x01 \x01(\tR\x04path\x1aB\n" +
 	"\aPrepare\x12&\n" +
 	"\fsetup_script\x18\x01 \x01(\tH\x00R\vsetupScript\x88\x01\x01B\x0f\n" +
 	"\r_setup_script\x1a\x96\x01\n" +
@@ -8173,7 +8304,7 @@ const file_circus_v1_daemon_link_proto_rawDesc = "" +
 	"\n" +
 	"size_bytes\x18\x02 \x01(\x03R\tsizeBytes\x12\x16\n" +
 	"\x06sha256\x18\x03 \x01(\tR\x06sha256B\b\n" +
-	"\x06result\"\x81\a\n" +
+	"\x06result\"\xcd\a\n" +
 	"\x18AttachmentTransferResult\x12\x1f\n" +
 	"\vtransfer_id\x18\x01 \x01(\tR\n" +
 	"transferId\x128\n" +
@@ -8184,7 +8315,9 @@ const file_circus_v1_daemon_link_proto_rawDesc = "" +
 	"downloaded\x12G\n" +
 	"\ascanned\x18\v \x01(\v2+.circus.v1.AttachmentTransferResult.ScannedH\x00R\ascanned\x12J\n" +
 	"\buploaded\x18\f \x01(\v2,.circus.v1.AttachmentTransferResult.UploadedH\x00R\buploaded\x12J\n" +
-	"\bprepared\x18\r \x01(\v2,.circus.v1.AttachmentTransferResult.PreparedH\x00R\bprepared\x1a\x94\x01\n" +
+	"\bprepared\x18\r \x01(\v2,.circus.v1.AttachmentTransferResult.PreparedH\x00R\bprepared\x12A\n" +
+	"\x05taken\x18\x0e \x01(\v2).circus.v1.AttachmentTransferResult.TakenH\x00R\x05taken\x1a\a\n" +
+	"\x05Taken\x1a\x94\x01\n" +
 	"\bPrepared\x12\x1f\n" +
 	"\vdevice_path\x18\x01 \x01(\tR\n" +
 	"devicePath\x12\x1d\n" +
@@ -8212,10 +8345,10 @@ const file_circus_v1_daemon_link_proto_rawDesc = "" +
 	"\vfingerprint\x18\x05 \x01(\tR\vfingerprint\x1a\n" +
 	"\n" +
 	"\bUploadedB\t\n" +
-	"\aoutcome\"\x9a\x03\n" +
+	"\aoutcome\"\xb6\x03\n" +
 	"\x15AttachmentDeviceError\x129\n" +
 	"\x04code\x18\x01 \x01(\x0e2%.circus.v1.AttachmentDeviceError.CodeR\x04code\x12\x18\n" +
-	"\amessage\x18\x02 \x01(\tR\amessage\"\xab\x02\n" +
+	"\amessage\x18\x02 \x01(\tR\amessage\"\xc7\x02\n" +
 	"\x04Code\x12\x14\n" +
 	"\x10CODE_UNSPECIFIED\x10\x00\x12\x10\n" +
 	"\fCODE_INVALID\x10\x01\x12\r\n" +
@@ -8232,7 +8365,8 @@ const file_circus_v1_daemon_link_proto_rawDesc = "" +
 	"\rCODE_NO_SPACE\x10\v\x12\x16\n" +
 	"\x12CODE_NAME_CONFLICT\x10\f\x12\x10\n" +
 	"\fCODE_CORRUPT\x10\r\x12\v\n" +
-	"\aCODE_IO\x10\x0e\"\x91\x01\n" +
+	"\aCODE_IO\x10\x0e\x12\x1a\n" +
+	"\x16CODE_PERMISSION_DENIED\x10\x0f\"\x91\x01\n" +
 	"\x0eTerminalReport\x12\x1d\n" +
 	"\n" +
 	"process_id\x18\x01 \x01(\tR\tprocessId\x12-\n" +
@@ -8317,7 +8451,7 @@ func file_circus_v1_daemon_link_proto_rawDescGZIP() []byte {
 }
 
 var file_circus_v1_daemon_link_proto_enumTypes = make([]protoimpl.EnumInfo, 11)
-var file_circus_v1_daemon_link_proto_msgTypes = make([]protoimpl.MessageInfo, 81)
+var file_circus_v1_daemon_link_proto_msgTypes = make([]protoimpl.MessageInfo, 83)
 var file_circus_v1_daemon_link_proto_goTypes = []any{
 	(DirectoryError)(0),                            // 0: circus.v1.DirectoryError
 	(GitRemoteError)(0),                            // 1: circus.v1.GitRemoteError
@@ -8392,70 +8526,72 @@ var file_circus_v1_daemon_link_proto_goTypes = []any{
 	(*RawFileResult_Failure)(nil),                  // 70: circus.v1.RawFileResult.Failure
 	(*ScanNativeMemoryResult_Scan)(nil),            // 71: circus.v1.ScanNativeMemoryResult.Scan
 	(*ScanNativeMemoryResult_File)(nil),            // 72: circus.v1.ScanNativeMemoryResult.File
-	(*AttachmentTransfer_Prepare)(nil),             // 73: circus.v1.AttachmentTransfer.Prepare
-	(*AttachmentTransfer_Download)(nil),            // 74: circus.v1.AttachmentTransfer.Download
-	(*AttachmentTransfer_Scan)(nil),                // 75: circus.v1.AttachmentTransfer.Scan
-	(*AttachmentTransfer_Upload)(nil),              // 76: circus.v1.AttachmentTransfer.Upload
-	(*AttachmentTransferRequest_Progress)(nil),     // 77: circus.v1.AttachmentTransferRequest.Progress
-	(*AttachmentTransferRequest_ListFolder)(nil),   // 78: circus.v1.AttachmentTransferRequest.ListFolder
-	(*AttachmentTransferRequest_ReadChunk)(nil),    // 79: circus.v1.AttachmentTransferRequest.ReadChunk
-	(*AttachmentTransferRequest_BeginUpload)(nil),  // 80: circus.v1.AttachmentTransferRequest.BeginUpload
-	(*AttachmentTransferRequest_DeclareFiles)(nil), // 81: circus.v1.AttachmentTransferRequest.DeclareFiles
-	(*AttachmentTransferRequest_WriteChunk)(nil),   // 82: circus.v1.AttachmentTransferRequest.WriteChunk
-	(*AttachmentTransferRequest_CommitUpload)(nil), // 83: circus.v1.AttachmentTransferRequest.CommitUpload
-	(*AttachmentTransferReply_Ok)(nil),             // 84: circus.v1.AttachmentTransferReply.Ok
-	(*AttachmentTransferReply_Ended)(nil),          // 85: circus.v1.AttachmentTransferReply.Ended
-	(*AttachmentTransferReply_Rejected)(nil),       // 86: circus.v1.AttachmentTransferReply.Rejected
-	(*AttachmentTransferReply_Chunk)(nil),          // 87: circus.v1.AttachmentTransferReply.Chunk
-	(*AttachmentTransferResult_Prepared)(nil),      // 88: circus.v1.AttachmentTransferResult.Prepared
-	(*AttachmentTransferResult_Downloaded)(nil),    // 89: circus.v1.AttachmentTransferResult.Downloaded
-	(*AttachmentTransferResult_Scanned)(nil),       // 90: circus.v1.AttachmentTransferResult.Scanned
-	(*AttachmentTransferResult_Uploaded)(nil),      // 91: circus.v1.AttachmentTransferResult.Uploaded
-	(*Hello)(nil),                                  // 92: circus.v1.Hello
-	(*Heartbeat)(nil),                              // 93: circus.v1.Heartbeat
-	(*Fragment)(nil),                               // 94: circus.v1.Fragment
-	(*DeviceResult)(nil),                           // 95: circus.v1.DeviceResult
-	(*CallStatus)(nil),                             // 96: circus.v1.CallStatus
-	(*JobEvent)(nil),                               // 97: circus.v1.JobEvent
-	(*UpdateFailed)(nil),                           // 98: circus.v1.UpdateFailed
-	(*Terminal)(nil),                               // 99: circus.v1.Terminal
-	(*TerminalClosed)(nil),                         // 100: circus.v1.TerminalClosed
-	(*Welcome)(nil),                                // 101: circus.v1.Welcome
-	(*Reject)(nil),                                 // 102: circus.v1.Reject
-	(*GoAway)(nil),                                 // 103: circus.v1.GoAway
-	(*CancelCall)(nil),                             // 104: circus.v1.CancelCall
-	(*CallQuery)(nil),                              // 105: circus.v1.CallQuery
-	(*UpdateMachine)(nil),                          // 106: circus.v1.UpdateMachine
-	(*TerminalInput)(nil),                          // 107: circus.v1.TerminalInput
-	(*TerminalResize)(nil),                         // 108: circus.v1.TerminalResize
-	(*TerminalUnsubscribe)(nil),                    // 109: circus.v1.TerminalUnsubscribe
-	(*DeviceCall)(nil),                             // 110: circus.v1.DeviceCall
-	(*ListSessionFilesResponse)(nil),               // 111: circus.v1.ListSessionFilesResponse
-	(*SearchSessionFilesResponse)(nil),             // 112: circus.v1.SearchSessionFilesResponse
-	(*SearchSessionFileContentsResponse)(nil),      // 113: circus.v1.SearchSessionFileContentsResponse
-	(*SearchSessionFilesRequest)(nil),              // 114: circus.v1.SearchSessionFilesRequest
-	(*SearchSessionFileContentsRequest)(nil),       // 115: circus.v1.SearchSessionFileContentsRequest
-	(*ListFolderEntriesResponse)(nil),              // 116: circus.v1.ListFolderEntriesResponse
-	(*LibraryItem)(nil),                            // 117: circus.v1.LibraryItem
-	(*CheckTerminalBusyRequest)(nil),               // 118: circus.v1.CheckTerminalBusyRequest
-	(*CloseTerminalRequest)(nil),                   // 119: circus.v1.CloseTerminalRequest
-	(*TerminalSubscribe)(nil),                      // 120: circus.v1.TerminalSubscribe
-	(*TerminalAck)(nil),                            // 121: circus.v1.TerminalAck
-	(*TerminalOutput)(nil),                         // 122: circus.v1.TerminalOutput
-	(LibraryItem_Kind)(0),                          // 123: circus.v1.LibraryItem.Kind
-	(*CreateFolderUploadRequest_File)(nil),         // 124: circus.v1.CreateFolderUploadRequest.File
+	(*AttachmentTransfer_TakeFile)(nil),            // 73: circus.v1.AttachmentTransfer.TakeFile
+	(*AttachmentTransfer_Prepare)(nil),             // 74: circus.v1.AttachmentTransfer.Prepare
+	(*AttachmentTransfer_Download)(nil),            // 75: circus.v1.AttachmentTransfer.Download
+	(*AttachmentTransfer_Scan)(nil),                // 76: circus.v1.AttachmentTransfer.Scan
+	(*AttachmentTransfer_Upload)(nil),              // 77: circus.v1.AttachmentTransfer.Upload
+	(*AttachmentTransferRequest_Progress)(nil),     // 78: circus.v1.AttachmentTransferRequest.Progress
+	(*AttachmentTransferRequest_ListFolder)(nil),   // 79: circus.v1.AttachmentTransferRequest.ListFolder
+	(*AttachmentTransferRequest_ReadChunk)(nil),    // 80: circus.v1.AttachmentTransferRequest.ReadChunk
+	(*AttachmentTransferRequest_BeginUpload)(nil),  // 81: circus.v1.AttachmentTransferRequest.BeginUpload
+	(*AttachmentTransferRequest_DeclareFiles)(nil), // 82: circus.v1.AttachmentTransferRequest.DeclareFiles
+	(*AttachmentTransferRequest_WriteChunk)(nil),   // 83: circus.v1.AttachmentTransferRequest.WriteChunk
+	(*AttachmentTransferRequest_CommitUpload)(nil), // 84: circus.v1.AttachmentTransferRequest.CommitUpload
+	(*AttachmentTransferReply_Ok)(nil),             // 85: circus.v1.AttachmentTransferReply.Ok
+	(*AttachmentTransferReply_Ended)(nil),          // 86: circus.v1.AttachmentTransferReply.Ended
+	(*AttachmentTransferReply_Rejected)(nil),       // 87: circus.v1.AttachmentTransferReply.Rejected
+	(*AttachmentTransferReply_Chunk)(nil),          // 88: circus.v1.AttachmentTransferReply.Chunk
+	(*AttachmentTransferResult_Taken)(nil),         // 89: circus.v1.AttachmentTransferResult.Taken
+	(*AttachmentTransferResult_Prepared)(nil),      // 90: circus.v1.AttachmentTransferResult.Prepared
+	(*AttachmentTransferResult_Downloaded)(nil),    // 91: circus.v1.AttachmentTransferResult.Downloaded
+	(*AttachmentTransferResult_Scanned)(nil),       // 92: circus.v1.AttachmentTransferResult.Scanned
+	(*AttachmentTransferResult_Uploaded)(nil),      // 93: circus.v1.AttachmentTransferResult.Uploaded
+	(*Hello)(nil),                                  // 94: circus.v1.Hello
+	(*Heartbeat)(nil),                              // 95: circus.v1.Heartbeat
+	(*Fragment)(nil),                               // 96: circus.v1.Fragment
+	(*DeviceResult)(nil),                           // 97: circus.v1.DeviceResult
+	(*CallStatus)(nil),                             // 98: circus.v1.CallStatus
+	(*JobEvent)(nil),                               // 99: circus.v1.JobEvent
+	(*UpdateFailed)(nil),                           // 100: circus.v1.UpdateFailed
+	(*Terminal)(nil),                               // 101: circus.v1.Terminal
+	(*TerminalClosed)(nil),                         // 102: circus.v1.TerminalClosed
+	(*Welcome)(nil),                                // 103: circus.v1.Welcome
+	(*Reject)(nil),                                 // 104: circus.v1.Reject
+	(*GoAway)(nil),                                 // 105: circus.v1.GoAway
+	(*CancelCall)(nil),                             // 106: circus.v1.CancelCall
+	(*CallQuery)(nil),                              // 107: circus.v1.CallQuery
+	(*UpdateMachine)(nil),                          // 108: circus.v1.UpdateMachine
+	(*TerminalInput)(nil),                          // 109: circus.v1.TerminalInput
+	(*TerminalResize)(nil),                         // 110: circus.v1.TerminalResize
+	(*TerminalUnsubscribe)(nil),                    // 111: circus.v1.TerminalUnsubscribe
+	(*DeviceCall)(nil),                             // 112: circus.v1.DeviceCall
+	(*ListSessionFilesResponse)(nil),               // 113: circus.v1.ListSessionFilesResponse
+	(*SearchSessionFilesResponse)(nil),             // 114: circus.v1.SearchSessionFilesResponse
+	(*SearchSessionFileContentsResponse)(nil),      // 115: circus.v1.SearchSessionFileContentsResponse
+	(*SearchSessionFilesRequest)(nil),              // 116: circus.v1.SearchSessionFilesRequest
+	(*SearchSessionFileContentsRequest)(nil),       // 117: circus.v1.SearchSessionFileContentsRequest
+	(*ListFolderEntriesResponse)(nil),              // 118: circus.v1.ListFolderEntriesResponse
+	(*LibraryItem)(nil),                            // 119: circus.v1.LibraryItem
+	(*CheckTerminalBusyRequest)(nil),               // 120: circus.v1.CheckTerminalBusyRequest
+	(*CloseTerminalRequest)(nil),                   // 121: circus.v1.CloseTerminalRequest
+	(*TerminalSubscribe)(nil),                      // 122: circus.v1.TerminalSubscribe
+	(*TerminalAck)(nil),                            // 123: circus.v1.TerminalAck
+	(*TerminalOutput)(nil),                         // 124: circus.v1.TerminalOutput
+	(LibraryItem_Kind)(0),                          // 125: circus.v1.LibraryItem.Kind
+	(*CreateFolderUploadRequest_File)(nil),         // 126: circus.v1.CreateFolderUploadRequest.File
 }
 var file_circus_v1_daemon_link_proto_depIdxs = []int32{
-	92,  // 0: circus.v1.DaemonUplink.hello:type_name -> circus.v1.Hello
-	93,  // 1: circus.v1.DaemonUplink.heartbeat:type_name -> circus.v1.Heartbeat
-	94,  // 2: circus.v1.DaemonUplink.fragment:type_name -> circus.v1.Fragment
+	94,  // 0: circus.v1.DaemonUplink.hello:type_name -> circus.v1.Hello
+	95,  // 1: circus.v1.DaemonUplink.heartbeat:type_name -> circus.v1.Heartbeat
+	96,  // 2: circus.v1.DaemonUplink.fragment:type_name -> circus.v1.Fragment
 	22,  // 3: circus.v1.DaemonUplink.call_ack:type_name -> circus.v1.CallAck
-	95,  // 4: circus.v1.DaemonUplink.result:type_name -> circus.v1.DeviceResult
-	96,  // 5: circus.v1.DaemonUplink.call_status:type_name -> circus.v1.CallStatus
-	97,  // 6: circus.v1.DaemonUplink.job_event:type_name -> circus.v1.JobEvent
+	97,  // 4: circus.v1.DaemonUplink.result:type_name -> circus.v1.DeviceResult
+	98,  // 5: circus.v1.DaemonUplink.call_status:type_name -> circus.v1.CallStatus
+	99,  // 6: circus.v1.DaemonUplink.job_event:type_name -> circus.v1.JobEvent
 	25,  // 7: circus.v1.DaemonUplink.job_snapshot:type_name -> circus.v1.JobSnapshot
 	28,  // 8: circus.v1.DaemonUplink.device_query_result:type_name -> circus.v1.DeviceQueryResult
-	98,  // 9: circus.v1.DaemonUplink.update_failed:type_name -> circus.v1.UpdateFailed
+	100, // 9: circus.v1.DaemonUplink.update_failed:type_name -> circus.v1.UpdateFailed
 	48,  // 10: circus.v1.DaemonUplink.attachment_transfer_request:type_name -> circus.v1.AttachmentTransferRequest
 	50,  // 11: circus.v1.DaemonUplink.attachment_transfer_result:type_name -> circus.v1.AttachmentTransferResult
 	36,  // 12: circus.v1.DaemonUplink.raw_file_result:type_name -> circus.v1.RawFileResult
@@ -8466,22 +8602,22 @@ var file_circus_v1_daemon_link_proto_depIdxs = []int32{
 	20,  // 17: circus.v1.DaemonUplink.codex_tunnel_close:type_name -> circus.v1.CodexTunnelClose
 	52,  // 18: circus.v1.DaemonUplink.terminal_report:type_name -> circus.v1.TerminalReport
 	57,  // 19: circus.v1.DaemonUplink.terminal_result:type_name -> circus.v1.TerminalResult
-	99,  // 20: circus.v1.DaemonUplink.terminal_state:type_name -> circus.v1.Terminal
+	101, // 20: circus.v1.DaemonUplink.terminal_state:type_name -> circus.v1.Terminal
 	61,  // 21: circus.v1.DaemonUplink.terminal_frame:type_name -> circus.v1.TerminalFrame
-	100, // 22: circus.v1.DaemonUplink.terminal_exit:type_name -> circus.v1.TerminalClosed
+	102, // 22: circus.v1.DaemonUplink.terminal_exit:type_name -> circus.v1.TerminalClosed
 	63,  // 23: circus.v1.DaemonUplink.call_output:type_name -> circus.v1.CallOutput
-	101, // 24: circus.v1.DaemonDownlink.welcome:type_name -> circus.v1.Welcome
-	102, // 25: circus.v1.DaemonDownlink.reject:type_name -> circus.v1.Reject
-	93,  // 26: circus.v1.DaemonDownlink.heartbeat:type_name -> circus.v1.Heartbeat
-	94,  // 27: circus.v1.DaemonDownlink.fragment:type_name -> circus.v1.Fragment
-	103, // 28: circus.v1.DaemonDownlink.go_away:type_name -> circus.v1.GoAway
+	103, // 24: circus.v1.DaemonDownlink.welcome:type_name -> circus.v1.Welcome
+	104, // 25: circus.v1.DaemonDownlink.reject:type_name -> circus.v1.Reject
+	95,  // 26: circus.v1.DaemonDownlink.heartbeat:type_name -> circus.v1.Heartbeat
+	96,  // 27: circus.v1.DaemonDownlink.fragment:type_name -> circus.v1.Fragment
+	105, // 28: circus.v1.DaemonDownlink.go_away:type_name -> circus.v1.GoAway
 	21,  // 29: circus.v1.DaemonDownlink.dispatch_call:type_name -> circus.v1.DispatchCall
-	104, // 30: circus.v1.DaemonDownlink.cancel_call:type_name -> circus.v1.CancelCall
-	105, // 31: circus.v1.DaemonDownlink.call_query:type_name -> circus.v1.CallQuery
+	106, // 30: circus.v1.DaemonDownlink.cancel_call:type_name -> circus.v1.CancelCall
+	107, // 31: circus.v1.DaemonDownlink.call_query:type_name -> circus.v1.CallQuery
 	24,  // 32: circus.v1.DaemonDownlink.list_jobs:type_name -> circus.v1.ListJobs
 	26,  // 33: circus.v1.DaemonDownlink.stop_session_jobs:type_name -> circus.v1.StopSessionJobs
 	27,  // 34: circus.v1.DaemonDownlink.device_query:type_name -> circus.v1.DeviceQuery
-	106, // 35: circus.v1.DaemonDownlink.update_machine:type_name -> circus.v1.UpdateMachine
+	108, // 35: circus.v1.DaemonDownlink.update_machine:type_name -> circus.v1.UpdateMachine
 	46,  // 36: circus.v1.DaemonDownlink.attachment_transfer:type_name -> circus.v1.AttachmentTransfer
 	47,  // 37: circus.v1.DaemonDownlink.cancel_attachment_transfer:type_name -> circus.v1.CancelAttachmentTransfer
 	49,  // 38: circus.v1.DaemonDownlink.attachment_transfer_reply:type_name -> circus.v1.AttachmentTransferReply
@@ -8495,12 +8631,12 @@ var file_circus_v1_daemon_link_proto_depIdxs = []int32{
 	18,  // 46: circus.v1.DaemonDownlink.codex_tunnel_credit:type_name -> circus.v1.CodexTunnelCredit
 	54,  // 47: circus.v1.DaemonDownlink.terminal_open:type_name -> circus.v1.TerminalOpen
 	56,  // 48: circus.v1.DaemonDownlink.terminal_stop:type_name -> circus.v1.TerminalStop
-	107, // 49: circus.v1.DaemonDownlink.terminal_input:type_name -> circus.v1.TerminalInput
-	108, // 50: circus.v1.DaemonDownlink.terminal_resize:type_name -> circus.v1.TerminalResize
+	109, // 49: circus.v1.DaemonDownlink.terminal_input:type_name -> circus.v1.TerminalInput
+	110, // 50: circus.v1.DaemonDownlink.terminal_resize:type_name -> circus.v1.TerminalResize
 	58,  // 51: circus.v1.DaemonDownlink.terminal_watch:type_name -> circus.v1.TerminalWatch
 	59,  // 52: circus.v1.DaemonDownlink.terminal_unwatch:type_name -> circus.v1.TerminalUnwatch
 	60,  // 53: circus.v1.DaemonDownlink.terminal_consumed:type_name -> circus.v1.TerminalConsumed
-	109, // 54: circus.v1.DaemonDownlink.terminal_forget_exit:type_name -> circus.v1.TerminalUnsubscribe
+	111, // 54: circus.v1.DaemonDownlink.terminal_forget_exit:type_name -> circus.v1.TerminalUnsubscribe
 	62,  // 55: circus.v1.DaemonDownlink.call_output_wanted:type_name -> circus.v1.CallOutputWanted
 	55,  // 56: circus.v1.DaemonDownlink.terminal_check:type_name -> circus.v1.TerminalCheck
 	29,  // 57: circus.v1.DaemonDownlink.cancel_device_query:type_name -> circus.v1.CancelDeviceQuery
@@ -8509,11 +8645,11 @@ var file_circus_v1_daemon_link_proto_depIdxs = []int32{
 	65,  // 60: circus.v1.CodexTunnelOpenResult.opened:type_name -> circus.v1.CodexTunnelOpenResult.Opened
 	66,  // 61: circus.v1.CodexTunnelOpenResult.rejected:type_name -> circus.v1.CodexTunnelOpenResult.Rejected
 	3,   // 62: circus.v1.CodexTunnelClose.reason:type_name -> circus.v1.CodexTunnelClose.Reason
-	110, // 63: circus.v1.DispatchCall.call:type_name -> circus.v1.DeviceCall
-	96,  // 64: circus.v1.CallAck.status:type_name -> circus.v1.CallStatus
+	112, // 63: circus.v1.DispatchCall.call:type_name -> circus.v1.DeviceCall
+	98,  // 64: circus.v1.CallAck.status:type_name -> circus.v1.CallStatus
 	23,  // 65: circus.v1.CallAck.rejection:type_name -> circus.v1.Rejection
 	4,   // 66: circus.v1.Rejection.code:type_name -> circus.v1.Rejection.Code
-	97,  // 67: circus.v1.JobSnapshot.jobs:type_name -> circus.v1.JobEvent
+	99,  // 67: circus.v1.JobSnapshot.jobs:type_name -> circus.v1.JobEvent
 	41,  // 68: circus.v1.DeviceQuery.list_directory:type_name -> circus.v1.ListDirectoryQuery
 	44,  // 69: circus.v1.DeviceQuery.git_remote:type_name -> circus.v1.GitRemoteQuery
 	32,  // 70: circus.v1.DeviceQuery.list_session_files:type_name -> circus.v1.SessionFileQuery
@@ -8523,12 +8659,12 @@ var file_circus_v1_daemon_link_proto_depIdxs = []int32{
 	34,  // 74: circus.v1.DeviceQueryResult.error:type_name -> circus.v1.DeviceQueryError
 	42,  // 75: circus.v1.DeviceQueryResult.list_directory:type_name -> circus.v1.ListDirectoryResult
 	45,  // 76: circus.v1.DeviceQueryResult.git_remote:type_name -> circus.v1.GitRemoteResult
-	111, // 77: circus.v1.DeviceQueryResult.list_session_files:type_name -> circus.v1.ListSessionFilesResponse
+	113, // 77: circus.v1.DeviceQueryResult.list_session_files:type_name -> circus.v1.ListSessionFilesResponse
 	33,  // 78: circus.v1.DeviceQueryResult.preview_session_file:type_name -> circus.v1.SessionFilePreview
-	112, // 79: circus.v1.DeviceQueryResult.search_session_files:type_name -> circus.v1.SearchSessionFilesResponse
-	113, // 80: circus.v1.DeviceQueryResult.search_session_file_contents:type_name -> circus.v1.SearchSessionFileContentsResponse
-	114, // 81: circus.v1.SearchSessionFilesQuery.request:type_name -> circus.v1.SearchSessionFilesRequest
-	115, // 82: circus.v1.SearchSessionFileContentsQuery.request:type_name -> circus.v1.SearchSessionFileContentsRequest
+	114, // 79: circus.v1.DeviceQueryResult.search_session_files:type_name -> circus.v1.SearchSessionFilesResponse
+	115, // 80: circus.v1.DeviceQueryResult.search_session_file_contents:type_name -> circus.v1.SearchSessionFileContentsResponse
+	116, // 81: circus.v1.SearchSessionFilesQuery.request:type_name -> circus.v1.SearchSessionFilesRequest
+	117, // 82: circus.v1.SearchSessionFileContentsQuery.request:type_name -> circus.v1.SearchSessionFileContentsRequest
 	5,   // 83: circus.v1.DeviceQueryError.code:type_name -> circus.v1.DeviceQueryError.Code
 	67,  // 84: circus.v1.RawFileRequest.read:type_name -> circus.v1.RawFileRequest.Read
 	68,  // 85: circus.v1.RawFileRequest.write:type_name -> circus.v1.RawFileRequest.Write
@@ -8541,53 +8677,55 @@ var file_circus_v1_daemon_link_proto_depIdxs = []int32{
 	43,  // 92: circus.v1.ListDirectoryResult.entries:type_name -> circus.v1.DirectoryEntry
 	0,   // 93: circus.v1.ListDirectoryResult.error:type_name -> circus.v1.DirectoryError
 	1,   // 94: circus.v1.GitRemoteResult.error:type_name -> circus.v1.GitRemoteError
-	74,  // 95: circus.v1.AttachmentTransfer.download:type_name -> circus.v1.AttachmentTransfer.Download
-	75,  // 96: circus.v1.AttachmentTransfer.scan:type_name -> circus.v1.AttachmentTransfer.Scan
-	76,  // 97: circus.v1.AttachmentTransfer.upload:type_name -> circus.v1.AttachmentTransfer.Upload
-	73,  // 98: circus.v1.AttachmentTransfer.prepare:type_name -> circus.v1.AttachmentTransfer.Prepare
-	78,  // 99: circus.v1.AttachmentTransferRequest.list_folder:type_name -> circus.v1.AttachmentTransferRequest.ListFolder
-	79,  // 100: circus.v1.AttachmentTransferRequest.read_chunk:type_name -> circus.v1.AttachmentTransferRequest.ReadChunk
-	80,  // 101: circus.v1.AttachmentTransferRequest.begin_upload:type_name -> circus.v1.AttachmentTransferRequest.BeginUpload
-	81,  // 102: circus.v1.AttachmentTransferRequest.declare_files:type_name -> circus.v1.AttachmentTransferRequest.DeclareFiles
-	82,  // 103: circus.v1.AttachmentTransferRequest.write_chunk:type_name -> circus.v1.AttachmentTransferRequest.WriteChunk
-	83,  // 104: circus.v1.AttachmentTransferRequest.commit_upload:type_name -> circus.v1.AttachmentTransferRequest.CommitUpload
-	77,  // 105: circus.v1.AttachmentTransferRequest.progress:type_name -> circus.v1.AttachmentTransferRequest.Progress
-	86,  // 106: circus.v1.AttachmentTransferReply.rejected:type_name -> circus.v1.AttachmentTransferReply.Rejected
-	85,  // 107: circus.v1.AttachmentTransferReply.ended:type_name -> circus.v1.AttachmentTransferReply.Ended
-	84,  // 108: circus.v1.AttachmentTransferReply.ok:type_name -> circus.v1.AttachmentTransferReply.Ok
-	116, // 109: circus.v1.AttachmentTransferReply.entries:type_name -> circus.v1.ListFolderEntriesResponse
-	87,  // 110: circus.v1.AttachmentTransferReply.chunk:type_name -> circus.v1.AttachmentTransferReply.Chunk
-	117, // 111: circus.v1.AttachmentTransferReply.item:type_name -> circus.v1.LibraryItem
-	51,  // 112: circus.v1.AttachmentTransferResult.error:type_name -> circus.v1.AttachmentDeviceError
-	89,  // 113: circus.v1.AttachmentTransferResult.downloaded:type_name -> circus.v1.AttachmentTransferResult.Downloaded
-	90,  // 114: circus.v1.AttachmentTransferResult.scanned:type_name -> circus.v1.AttachmentTransferResult.Scanned
-	91,  // 115: circus.v1.AttachmentTransferResult.uploaded:type_name -> circus.v1.AttachmentTransferResult.Uploaded
-	88,  // 116: circus.v1.AttachmentTransferResult.prepared:type_name -> circus.v1.AttachmentTransferResult.Prepared
-	10,  // 117: circus.v1.AttachmentDeviceError.code:type_name -> circus.v1.AttachmentDeviceError.Code
-	53,  // 118: circus.v1.TerminalReport.live:type_name -> circus.v1.TerminalRecord
-	100, // 119: circus.v1.TerminalReport.exited:type_name -> circus.v1.TerminalClosed
-	99,  // 120: circus.v1.TerminalRecord.terminal:type_name -> circus.v1.Terminal
-	53,  // 121: circus.v1.TerminalOpen.record:type_name -> circus.v1.TerminalRecord
-	118, // 122: circus.v1.TerminalCheck.check:type_name -> circus.v1.CheckTerminalBusyRequest
-	119, // 123: circus.v1.TerminalStop.close:type_name -> circus.v1.CloseTerminalRequest
-	99,  // 124: circus.v1.TerminalResult.terminal:type_name -> circus.v1.Terminal
-	120, // 125: circus.v1.TerminalWatch.subscribe:type_name -> circus.v1.TerminalSubscribe
-	121, // 126: circus.v1.TerminalConsumed.ack:type_name -> circus.v1.TerminalAck
-	122, // 127: circus.v1.TerminalFrame.output:type_name -> circus.v1.TerminalOutput
-	2,   // 128: circus.v1.CodexTunnelOpenResult.Rejected.code:type_name -> circus.v1.CodexTunnelOpenResult.Rejected.Code
-	6,   // 129: circus.v1.RawFileResult.Failure.code:type_name -> circus.v1.RawFileResult.Failure.Code
-	72,  // 130: circus.v1.ScanNativeMemoryResult.Scan.files:type_name -> circus.v1.ScanNativeMemoryResult.File
-	39,  // 131: circus.v1.ScanNativeMemoryResult.Scan.skipped:type_name -> circus.v1.NativeMemorySkippedFile
-	123, // 132: circus.v1.AttachmentTransfer.Download.kind:type_name -> circus.v1.LibraryItem.Kind
-	123, // 133: circus.v1.AttachmentTransferRequest.BeginUpload.kind:type_name -> circus.v1.LibraryItem.Kind
-	124, // 134: circus.v1.AttachmentTransferRequest.DeclareFiles.files:type_name -> circus.v1.CreateFolderUploadRequest.File
-	9,   // 135: circus.v1.AttachmentTransferReply.Rejected.code:type_name -> circus.v1.AttachmentTransferReply.Rejected.Code
-	123, // 136: circus.v1.AttachmentTransferResult.Scanned.kind:type_name -> circus.v1.LibraryItem.Kind
-	137, // [137:137] is the sub-list for method output_type
-	137, // [137:137] is the sub-list for method input_type
-	137, // [137:137] is the sub-list for extension type_name
-	137, // [137:137] is the sub-list for extension extendee
-	0,   // [0:137] is the sub-list for field type_name
+	75,  // 95: circus.v1.AttachmentTransfer.download:type_name -> circus.v1.AttachmentTransfer.Download
+	76,  // 96: circus.v1.AttachmentTransfer.scan:type_name -> circus.v1.AttachmentTransfer.Scan
+	77,  // 97: circus.v1.AttachmentTransfer.upload:type_name -> circus.v1.AttachmentTransfer.Upload
+	74,  // 98: circus.v1.AttachmentTransfer.prepare:type_name -> circus.v1.AttachmentTransfer.Prepare
+	73,  // 99: circus.v1.AttachmentTransfer.take_file:type_name -> circus.v1.AttachmentTransfer.TakeFile
+	79,  // 100: circus.v1.AttachmentTransferRequest.list_folder:type_name -> circus.v1.AttachmentTransferRequest.ListFolder
+	80,  // 101: circus.v1.AttachmentTransferRequest.read_chunk:type_name -> circus.v1.AttachmentTransferRequest.ReadChunk
+	81,  // 102: circus.v1.AttachmentTransferRequest.begin_upload:type_name -> circus.v1.AttachmentTransferRequest.BeginUpload
+	82,  // 103: circus.v1.AttachmentTransferRequest.declare_files:type_name -> circus.v1.AttachmentTransferRequest.DeclareFiles
+	83,  // 104: circus.v1.AttachmentTransferRequest.write_chunk:type_name -> circus.v1.AttachmentTransferRequest.WriteChunk
+	84,  // 105: circus.v1.AttachmentTransferRequest.commit_upload:type_name -> circus.v1.AttachmentTransferRequest.CommitUpload
+	78,  // 106: circus.v1.AttachmentTransferRequest.progress:type_name -> circus.v1.AttachmentTransferRequest.Progress
+	87,  // 107: circus.v1.AttachmentTransferReply.rejected:type_name -> circus.v1.AttachmentTransferReply.Rejected
+	86,  // 108: circus.v1.AttachmentTransferReply.ended:type_name -> circus.v1.AttachmentTransferReply.Ended
+	85,  // 109: circus.v1.AttachmentTransferReply.ok:type_name -> circus.v1.AttachmentTransferReply.Ok
+	118, // 110: circus.v1.AttachmentTransferReply.entries:type_name -> circus.v1.ListFolderEntriesResponse
+	88,  // 111: circus.v1.AttachmentTransferReply.chunk:type_name -> circus.v1.AttachmentTransferReply.Chunk
+	119, // 112: circus.v1.AttachmentTransferReply.item:type_name -> circus.v1.LibraryItem
+	51,  // 113: circus.v1.AttachmentTransferResult.error:type_name -> circus.v1.AttachmentDeviceError
+	91,  // 114: circus.v1.AttachmentTransferResult.downloaded:type_name -> circus.v1.AttachmentTransferResult.Downloaded
+	92,  // 115: circus.v1.AttachmentTransferResult.scanned:type_name -> circus.v1.AttachmentTransferResult.Scanned
+	93,  // 116: circus.v1.AttachmentTransferResult.uploaded:type_name -> circus.v1.AttachmentTransferResult.Uploaded
+	90,  // 117: circus.v1.AttachmentTransferResult.prepared:type_name -> circus.v1.AttachmentTransferResult.Prepared
+	89,  // 118: circus.v1.AttachmentTransferResult.taken:type_name -> circus.v1.AttachmentTransferResult.Taken
+	10,  // 119: circus.v1.AttachmentDeviceError.code:type_name -> circus.v1.AttachmentDeviceError.Code
+	53,  // 120: circus.v1.TerminalReport.live:type_name -> circus.v1.TerminalRecord
+	102, // 121: circus.v1.TerminalReport.exited:type_name -> circus.v1.TerminalClosed
+	101, // 122: circus.v1.TerminalRecord.terminal:type_name -> circus.v1.Terminal
+	53,  // 123: circus.v1.TerminalOpen.record:type_name -> circus.v1.TerminalRecord
+	120, // 124: circus.v1.TerminalCheck.check:type_name -> circus.v1.CheckTerminalBusyRequest
+	121, // 125: circus.v1.TerminalStop.close:type_name -> circus.v1.CloseTerminalRequest
+	101, // 126: circus.v1.TerminalResult.terminal:type_name -> circus.v1.Terminal
+	122, // 127: circus.v1.TerminalWatch.subscribe:type_name -> circus.v1.TerminalSubscribe
+	123, // 128: circus.v1.TerminalConsumed.ack:type_name -> circus.v1.TerminalAck
+	124, // 129: circus.v1.TerminalFrame.output:type_name -> circus.v1.TerminalOutput
+	2,   // 130: circus.v1.CodexTunnelOpenResult.Rejected.code:type_name -> circus.v1.CodexTunnelOpenResult.Rejected.Code
+	6,   // 131: circus.v1.RawFileResult.Failure.code:type_name -> circus.v1.RawFileResult.Failure.Code
+	72,  // 132: circus.v1.ScanNativeMemoryResult.Scan.files:type_name -> circus.v1.ScanNativeMemoryResult.File
+	39,  // 133: circus.v1.ScanNativeMemoryResult.Scan.skipped:type_name -> circus.v1.NativeMemorySkippedFile
+	125, // 134: circus.v1.AttachmentTransfer.Download.kind:type_name -> circus.v1.LibraryItem.Kind
+	125, // 135: circus.v1.AttachmentTransferRequest.BeginUpload.kind:type_name -> circus.v1.LibraryItem.Kind
+	126, // 136: circus.v1.AttachmentTransferRequest.DeclareFiles.files:type_name -> circus.v1.CreateFolderUploadRequest.File
+	9,   // 137: circus.v1.AttachmentTransferReply.Rejected.code:type_name -> circus.v1.AttachmentTransferReply.Rejected.Code
+	125, // 138: circus.v1.AttachmentTransferResult.Scanned.kind:type_name -> circus.v1.LibraryItem.Kind
+	139, // [139:139] is the sub-list for method output_type
+	139, // [139:139] is the sub-list for method input_type
+	139, // [139:139] is the sub-list for extension type_name
+	139, // [139:139] is the sub-list for extension extendee
+	0,   // [0:139] is the sub-list for field type_name
 }
 
 func init() { file_circus_v1_daemon_link_proto_init() }
@@ -8710,6 +8848,7 @@ func file_circus_v1_daemon_link_proto_init() {
 		(*AttachmentTransfer_Scan_)(nil),
 		(*AttachmentTransfer_Upload_)(nil),
 		(*AttachmentTransfer_Prepare_)(nil),
+		(*AttachmentTransfer_TakeFile_)(nil),
 	}
 	file_circus_v1_daemon_link_proto_msgTypes[37].OneofWrappers = []any{
 		(*AttachmentTransferRequest_ListFolder_)(nil),
@@ -8734,16 +8873,17 @@ func file_circus_v1_daemon_link_proto_init() {
 		(*AttachmentTransferResult_Scanned_)(nil),
 		(*AttachmentTransferResult_Uploaded_)(nil),
 		(*AttachmentTransferResult_Prepared_)(nil),
+		(*AttachmentTransferResult_Taken_)(nil),
 	}
 	file_circus_v1_daemon_link_proto_msgTypes[47].OneofWrappers = []any{}
-	file_circus_v1_daemon_link_proto_msgTypes[62].OneofWrappers = []any{}
+	file_circus_v1_daemon_link_proto_msgTypes[63].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_circus_v1_daemon_link_proto_rawDesc), len(file_circus_v1_daemon_link_proto_rawDesc)),
 			NumEnums:      11,
-			NumMessages:   81,
+			NumMessages:   83,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

@@ -196,6 +196,13 @@ and the remaining tools hash canonical JSON of the whole input. The full table i
 
 ### Session attachments
 
+The signed-in owner of an unarchived main session can preview, download
+or save any regular file readable by the device daemon's OS user when
+the working directory is ready and the device is online. Absolute paths
+and symbolic links can reach outside the working directory. A download
+goes to the browser. Saving makes a user attachment available to the
+session's model. These requests do not use a worker lease.
+
 `attachment_upload`, the main session's tool that publishes a local file
 or folder as an attachment, needs no approval in any permission mode,
 `bypassPermissions` included. The daemon on the session's device confines

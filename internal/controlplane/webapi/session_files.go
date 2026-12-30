@@ -41,7 +41,7 @@ func (f fileFailure) refuse(w http.ResponseWriter) {
 		status = http.StatusBadRequest
 	case connect.CodeNotFound:
 		status = http.StatusNotFound
-	case connect.CodeFailedPrecondition:
+	case connect.CodeFailedPrecondition, connect.CodeAborted:
 		status = http.StatusConflict
 	case connect.CodePermissionDenied:
 		status = http.StatusForbidden
@@ -49,6 +49,12 @@ func (f fileFailure) refuse(w http.ResponseWriter) {
 		status = http.StatusTooManyRequests
 	case connect.CodeUnavailable:
 		status = http.StatusServiceUnavailable
+	}
+	switch f {
+	case filesTooLarge:
+		status = http.StatusRequestEntityTooLarge
+	case filesNotRegular:
+		status = http.StatusUnsupportedMediaType
 	}
 	libraryRefuse(w, status, f.reason, f.reason)
 }
@@ -59,6 +65,8 @@ var (
 	filesInvalid    = fileFailure{connect.CodeInvalidArgument, "FILES_INVALID_PATH"}
 	filesBusy       = fileFailure{connect.CodeResourceExhausted, "FILES_BUSY"}
 	filesNotRegular = fileFailure{connect.CodeInvalidArgument, "FILES_NOT_REGULAR"}
+	filesTooLarge   = fileFailure{connect.CodeResourceExhausted, "FILES_TOO_LARGE"}
+	filesChanged    = fileFailure{connect.CodeAborted, "FILES_CHANGED"}
 	filesInternal   = fileFailure{connect.CodeInternal, "INTERNAL"}
 )
 
@@ -163,12 +171,13 @@ func (s *Service) ListSessionFiles(ctx context.Context, req *connect.Request[pb.
 	return connect.NewResponse(result.GetListSessionFiles()), nil
 }
 
-// RegisterSessionFilePreview serves regular files on the session's device
-// with Library preview headers and browser authentication. Paths may be
-// absolute or relative to the working directory. Both follow symlinks.
+// RegisterSessionFilePreview registers browser-authenticated previews and
+// downloads. Both follow links in absolute paths and working-directory paths.
 func (s *Service) RegisterSessionFilePreview(mux *http.ServeMux, webAuth *auth.WebService) {
 	next := withStreamWriter(http.HandlerFunc(s.previewSessionFile), libraryDownloadStall)
 	mux.Handle("GET /v1/sessions/{session}/files/preview", previewHeadersWithCache(webAuth.RequireWeb(next), "no-store"))
+	download := withStreamWriter(http.HandlerFunc(s.downloadSessionFile), libraryDownloadStall)
+	mux.Handle("GET /v1/sessions/{session}/files/download", webAuth.RequireWeb(download))
 }
 
 func (s *Service) previewSessionFile(w http.ResponseWriter, r *http.Request) {

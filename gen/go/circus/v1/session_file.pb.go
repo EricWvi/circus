@@ -720,6 +720,121 @@ func (x *SessionFileTextRange) GetEnd() uint32 {
 	return 0
 }
 
+type SaveSessionFileAsAttachmentRequest struct {
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	SessionId string                 `protobuf:"bytes,1,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
+	// As a preview's path: relative to the working directory, or a clean
+	// absolute path. Symbolic links are followed.
+	Path          string `protobuf:"bytes,2,opt,name=path,proto3" json:"path,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SaveSessionFileAsAttachmentRequest) Reset() {
+	*x = SaveSessionFileAsAttachmentRequest{}
+	mi := &file_circus_v1_session_file_proto_msgTypes[10]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SaveSessionFileAsAttachmentRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SaveSessionFileAsAttachmentRequest) ProtoMessage() {}
+
+func (x *SaveSessionFileAsAttachmentRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_circus_v1_session_file_proto_msgTypes[10]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SaveSessionFileAsAttachmentRequest.ProtoReflect.Descriptor instead.
+func (*SaveSessionFileAsAttachmentRequest) Descriptor() ([]byte, []int) {
+	return file_circus_v1_session_file_proto_rawDescGZIP(), []int{10}
+}
+
+func (x *SaveSessionFileAsAttachmentRequest) GetSessionId() string {
+	if x != nil {
+		return x.SessionId
+	}
+	return ""
+}
+
+func (x *SaveSessionFileAsAttachmentRequest) GetPath() string {
+	if x != nil {
+		return x.Path
+	}
+	return ""
+}
+
+type SaveSessionFileAsAttachmentResponse struct {
+	state        protoimpl.MessageState `protogen:"open.v1"`
+	AttachmentId string                 `protobuf:"bytes,1,opt,name=attachment_id,json=attachmentId,proto3" json:"attachment_id,omitempty"`
+	// The attachment's name: the file's name.
+	Name          string `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	SizeBytes     int64  `protobuf:"varint,4,opt,name=size_bytes,json=sizeBytes,proto3" json:"size_bytes,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SaveSessionFileAsAttachmentResponse) Reset() {
+	*x = SaveSessionFileAsAttachmentResponse{}
+	mi := &file_circus_v1_session_file_proto_msgTypes[11]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SaveSessionFileAsAttachmentResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SaveSessionFileAsAttachmentResponse) ProtoMessage() {}
+
+func (x *SaveSessionFileAsAttachmentResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_circus_v1_session_file_proto_msgTypes[11]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SaveSessionFileAsAttachmentResponse.ProtoReflect.Descriptor instead.
+func (*SaveSessionFileAsAttachmentResponse) Descriptor() ([]byte, []int) {
+	return file_circus_v1_session_file_proto_rawDescGZIP(), []int{11}
+}
+
+func (x *SaveSessionFileAsAttachmentResponse) GetAttachmentId() string {
+	if x != nil {
+		return x.AttachmentId
+	}
+	return ""
+}
+
+func (x *SaveSessionFileAsAttachmentResponse) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *SaveSessionFileAsAttachmentResponse) GetSizeBytes() int64 {
+	if x != nil {
+		return x.SizeBytes
+	}
+	return 0
+}
+
 var File_circus_v1_session_file_proto protoreflect.FileDescriptor
 
 const file_circus_v1_session_file_proto_rawDesc = "" +
@@ -779,11 +894,21 @@ const file_circus_v1_session_file_proto_rawDesc = "" +
 	"\x03cut\x18\x04 \x01(\bR\x03cut\">\n" +
 	"\x14SessionFileTextRange\x12\x14\n" +
 	"\x05start\x18\x01 \x01(\rR\x05start\x12\x10\n" +
-	"\x03end\x18\x02 \x01(\rR\x03end2\xcc\x02\n" +
+	"\x03end\x18\x02 \x01(\rR\x03end\"W\n" +
+	"\"SaveSessionFileAsAttachmentRequest\x12\x1d\n" +
+	"\n" +
+	"session_id\x18\x01 \x01(\tR\tsessionId\x12\x12\n" +
+	"\x04path\x18\x02 \x01(\tR\x04path\"\x83\x01\n" +
+	"#SaveSessionFileAsAttachmentResponse\x12#\n" +
+	"\rattachment_id\x18\x01 \x01(\tR\fattachmentId\x12\x12\n" +
+	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1d\n" +
+	"\n" +
+	"size_bytes\x18\x04 \x01(\x03R\tsizeBytesJ\x04\b\x03\x10\x042\xca\x03\n" +
 	"\x12SessionFileService\x12[\n" +
 	"\x10ListSessionFiles\x12\".circus.v1.ListSessionFilesRequest\x1a#.circus.v1.ListSessionFilesResponse\x12a\n" +
 	"\x12SearchSessionFiles\x12$.circus.v1.SearchSessionFilesRequest\x1a%.circus.v1.SearchSessionFilesResponse\x12v\n" +
-	"\x19SearchSessionFileContents\x12+.circus.v1.SearchSessionFileContentsRequest\x1a,.circus.v1.SearchSessionFileContentsResponseB5Z3github.com/EricWvi/circus/gen/go/circus/v1;circusv1b\x06proto3"
+	"\x19SearchSessionFileContents\x12+.circus.v1.SearchSessionFileContentsRequest\x1a,.circus.v1.SearchSessionFileContentsResponse\x12|\n" +
+	"\x1bSaveSessionFileAsAttachment\x12-.circus.v1.SaveSessionFileAsAttachmentRequest\x1a..circus.v1.SaveSessionFileAsAttachmentResponseB5Z3github.com/EricWvi/circus/gen/go/circus/v1;circusv1b\x06proto3"
 
 var (
 	file_circus_v1_session_file_proto_rawDescOnce sync.Once
@@ -798,19 +923,21 @@ func file_circus_v1_session_file_proto_rawDescGZIP() []byte {
 }
 
 var file_circus_v1_session_file_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_circus_v1_session_file_proto_msgTypes = make([]protoimpl.MessageInfo, 10)
+var file_circus_v1_session_file_proto_msgTypes = make([]protoimpl.MessageInfo, 12)
 var file_circus_v1_session_file_proto_goTypes = []any{
-	(SessionFileEntry_Kind)(0),                // 0: circus.v1.SessionFileEntry.Kind
-	(*ListSessionFilesRequest)(nil),           // 1: circus.v1.ListSessionFilesRequest
-	(*ListSessionFilesResponse)(nil),          // 2: circus.v1.ListSessionFilesResponse
-	(*SessionFileEntry)(nil),                  // 3: circus.v1.SessionFileEntry
-	(*SearchSessionFilesRequest)(nil),         // 4: circus.v1.SearchSessionFilesRequest
-	(*SearchSessionFilesResponse)(nil),        // 5: circus.v1.SearchSessionFilesResponse
-	(*SearchSessionFileContentsRequest)(nil),  // 6: circus.v1.SearchSessionFileContentsRequest
-	(*SearchSessionFileContentsResponse)(nil), // 7: circus.v1.SearchSessionFileContentsResponse
-	(*SessionFileContentMatches)(nil),         // 8: circus.v1.SessionFileContentMatches
-	(*SessionFileLineMatch)(nil),              // 9: circus.v1.SessionFileLineMatch
-	(*SessionFileTextRange)(nil),              // 10: circus.v1.SessionFileTextRange
+	(SessionFileEntry_Kind)(0),                  // 0: circus.v1.SessionFileEntry.Kind
+	(*ListSessionFilesRequest)(nil),             // 1: circus.v1.ListSessionFilesRequest
+	(*ListSessionFilesResponse)(nil),            // 2: circus.v1.ListSessionFilesResponse
+	(*SessionFileEntry)(nil),                    // 3: circus.v1.SessionFileEntry
+	(*SearchSessionFilesRequest)(nil),           // 4: circus.v1.SearchSessionFilesRequest
+	(*SearchSessionFilesResponse)(nil),          // 5: circus.v1.SearchSessionFilesResponse
+	(*SearchSessionFileContentsRequest)(nil),    // 6: circus.v1.SearchSessionFileContentsRequest
+	(*SearchSessionFileContentsResponse)(nil),   // 7: circus.v1.SearchSessionFileContentsResponse
+	(*SessionFileContentMatches)(nil),           // 8: circus.v1.SessionFileContentMatches
+	(*SessionFileLineMatch)(nil),                // 9: circus.v1.SessionFileLineMatch
+	(*SessionFileTextRange)(nil),                // 10: circus.v1.SessionFileTextRange
+	(*SaveSessionFileAsAttachmentRequest)(nil),  // 11: circus.v1.SaveSessionFileAsAttachmentRequest
+	(*SaveSessionFileAsAttachmentResponse)(nil), // 12: circus.v1.SaveSessionFileAsAttachmentResponse
 }
 var file_circus_v1_session_file_proto_depIdxs = []int32{
 	3,  // 0: circus.v1.ListSessionFilesResponse.entries:type_name -> circus.v1.SessionFileEntry
@@ -821,11 +948,13 @@ var file_circus_v1_session_file_proto_depIdxs = []int32{
 	1,  // 5: circus.v1.SessionFileService.ListSessionFiles:input_type -> circus.v1.ListSessionFilesRequest
 	4,  // 6: circus.v1.SessionFileService.SearchSessionFiles:input_type -> circus.v1.SearchSessionFilesRequest
 	6,  // 7: circus.v1.SessionFileService.SearchSessionFileContents:input_type -> circus.v1.SearchSessionFileContentsRequest
-	2,  // 8: circus.v1.SessionFileService.ListSessionFiles:output_type -> circus.v1.ListSessionFilesResponse
-	5,  // 9: circus.v1.SessionFileService.SearchSessionFiles:output_type -> circus.v1.SearchSessionFilesResponse
-	7,  // 10: circus.v1.SessionFileService.SearchSessionFileContents:output_type -> circus.v1.SearchSessionFileContentsResponse
-	8,  // [8:11] is the sub-list for method output_type
-	5,  // [5:8] is the sub-list for method input_type
+	11, // 8: circus.v1.SessionFileService.SaveSessionFileAsAttachment:input_type -> circus.v1.SaveSessionFileAsAttachmentRequest
+	2,  // 9: circus.v1.SessionFileService.ListSessionFiles:output_type -> circus.v1.ListSessionFilesResponse
+	5,  // 10: circus.v1.SessionFileService.SearchSessionFiles:output_type -> circus.v1.SearchSessionFilesResponse
+	7,  // 11: circus.v1.SessionFileService.SearchSessionFileContents:output_type -> circus.v1.SearchSessionFileContentsResponse
+	12, // 12: circus.v1.SessionFileService.SaveSessionFileAsAttachment:output_type -> circus.v1.SaveSessionFileAsAttachmentResponse
+	9,  // [9:13] is the sub-list for method output_type
+	5,  // [5:9] is the sub-list for method input_type
 	5,  // [5:5] is the sub-list for extension type_name
 	5,  // [5:5] is the sub-list for extension extendee
 	0,  // [0:5] is the sub-list for field type_name
@@ -843,7 +972,7 @@ func file_circus_v1_session_file_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_circus_v1_session_file_proto_rawDesc), len(file_circus_v1_session_file_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   10,
+			NumMessages:   12,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

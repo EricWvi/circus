@@ -502,38 +502,47 @@ func (op *operation) sendFile(root string, file uploadFile) error {
 		return err
 	}
 	defer f.Close()
-	n := min(wire.LibraryChunkBytes, op.frame-len(file.Path)-len(op.order.GetTransferId())-64)
-	if n <= 0 {
-		return failure(pb.AttachmentDeviceError_CODE_TOO_LARGE, "Attachment chunk does not fit on this link")
-	}
-	buffer := make([]byte, min(int64(n), file.Stat.Size))
-	for offset := int64(0); offset < file.Stat.Size; {
-		if err := op.ctx.Err(); err != nil {
-			return err
-		}
-		data := buffer[:min(int64(len(buffer)), file.Stat.Size-offset)]
-		if _, err := io.ReadFull(f, data); err != nil {
-			if info, statErr := f.Stat(); statErr == nil && identity(info) != file.Stat {
-				return changed(filepath.Join(root, file.Path))
-			}
-			return uploadIO(filepath.Join(root, file.Path), err)
-		}
-		if err := op.expectOK(&pb.AttachmentTransferRequest{Op: &pb.AttachmentTransferRequest_WriteChunk_{WriteChunk: &pb.AttachmentTransferRequest_WriteChunk{
-			Path: file.Path, Offset: offset, Data: data}}}); err != nil {
-			return err
-		}
-		offset += int64(len(data))
-	}
-	info, err := f.Stat()
-	if err != nil {
-		return uploadIO(filepath.Join(root, file.Path), err)
-	}
-	if identity(info) != file.Stat {
-		return changed(filepath.Join(root, file.Path))
+	if err := op.sendChunks(f, file.Path, filepath.Join(root, file.Path), file.Stat); err != nil {
+		return err
 	}
 	again, err := scannedFile(op.order.GetCwd(), root, file)
 	if err != nil {
 		return err
 	}
 	return again.Close()
+}
+
+// sendChunks waits for each write acknowledgement before reading again.
+func (op *operation) sendChunks(f *os.File, path, name string, initial fileIdentity) error {
+	size := initial.Size
+	n := min(wire.LibraryChunkBytes, op.frame-len(path)-len(op.order.GetTransferId())-64)
+	if n <= 0 {
+		return failure(pb.AttachmentDeviceError_CODE_TOO_LARGE, "Attachment chunk does not fit on this link")
+	}
+	buffer := make([]byte, min(int64(n), size))
+	for offset := int64(0); offset < size; {
+		if err := op.ctx.Err(); err != nil {
+			return err
+		}
+		data := buffer[:min(int64(len(buffer)), size-offset)]
+		if _, err := io.ReadFull(f, data); err != nil {
+			if info, statErr := f.Stat(); statErr == nil && identity(info) != initial {
+				return changed(name)
+			}
+			return uploadIO(name, err)
+		}
+		if err := op.expectOK(&pb.AttachmentTransferRequest{Op: &pb.AttachmentTransferRequest_WriteChunk_{WriteChunk: &pb.AttachmentTransferRequest_WriteChunk{
+			Path: path, Offset: offset, Data: data}}}); err != nil {
+			return err
+		}
+		offset += int64(len(data))
+	}
+	info, err := f.Stat()
+	if err != nil {
+		return uploadIO(name, err)
+	}
+	if identity(info) != initial {
+		return changed(name)
+	}
+	return nil
 }

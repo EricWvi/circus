@@ -6,9 +6,9 @@ The Files tab lets you browse a session's working directory on its device
 and read its files, from the browser. It lives in the session's tab panel:
 the panel of tabs on the right of a session's page, beside the conversation
 (see [the tab panel](../../web/docs/design/tab-panel.md) and
-[the Files tab's design](../../web/docs/design/files.md)). It is read-only,
-and only you see it: the model and the worker that runs the agent get
-nothing from it.
+[the Files tab's design](../../web/docs/design/files.md)). Browsing, previewing
+and downloading leave the device files unchanged. The model can see
+files you save as session attachments.
 
 ## Opening it
 
@@ -39,7 +39,7 @@ wherever they lead, just as a shell would.
 
 This is the same for local and remote sessions. The control plane looks up
 the session's device and directory for each request, holds a preview in
-memory only while it answers, and stores no file content.
+memory only while it answers, and keeps no copy of the preview.
 
 Files can be read when:
 
@@ -62,6 +62,34 @@ responding won't keep you from seeing the rest of the directory.
   path to the root or its resolved path.
 - Broken or looping links inside the working directory show as another
   kind, as do sockets, devices and FIFOs. Only regular files have previews.
+
+## Downloading or saving a file
+
+You can download a whole file in the browser or save it as a
+[session attachment](library-attachment.md). Both follow the same paths
+and links as previews, including links outside the working directory.
+You can take readable regular files up to 2 GiB, including binary files
+and images too large to preview. Linux procfs and sysfs files have a
+64 MiB limit because the daemon first makes a temporary copy to measure
+their size. Directories and special files are refused.
+
+A download keeps no copy on the control plane. Every save creates a new
+user attachment, even if the session already has one with the same name.
+The name comes from the end of the selected path and can contain up to
+255 UTF-8 bytes and no control characters. Each save counts against your
+storage quota and the session's limit of 1,000 attachments.
+
+Each device connection has two attachment transfer slots. The browser
+can use one at a time for a download or save. The worker can use both.
+When a browser transfer is running or both slots are in use, another
+browser request returns `FILES_BUSY` immediately. Worker transfers wait
+in order when both slots are in use.
+
+Files travel in chunks of up to 192 KiB. A transfer stops after 60 seconds
+without progress. If the open file changes size or modification time
+during the read, the save fails with `FILES_CHANGED` and creates no
+attachment. A download already in progress breaks off. Retry once the
+file has stopped changing.
 
 ## Searching
 
@@ -99,8 +127,8 @@ in its state directory. Development builds look for `circus-rg` beside
 
 ## Limits
 
-- **Paths** are relative to the root. The empty path is the root. A
-  preview can also use an absolute path starting with `/`. Either form
+- **Paths** are relative to the root. The empty path is the root. Previews,
+  downloads and saves also accept absolute paths starting with `/`. Either form
   takes at most 4096 bytes of UTF-8. Names are separated by `/`, with no
   repeated or trailing slash, no NUL and no `.` or `..` component.
 - **Listings**: the daemon reads at most 20,000 entries of a directory and

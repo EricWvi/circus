@@ -61,6 +61,8 @@ const deviceErrors: Record<DeviceCode, DeviceRecovery> = {
   [DeviceCode.NAME_CONFLICT]: ["Two names in the attachment service map to the same name on the device.", "Choose a single file or another path."],
   [DeviceCode.CORRUPT]: ["The copy did not match the attachment service file.", "Try again later."],
   [DeviceCode.IO]: ["The device could not read or write the path.", "Check permissions or ask the user to check the device's file system."],
+  // Only a transfer the browser asked for gives this; a worker's request reports permissions as IO.
+  [DeviceCode.PERMISSION_DENIED]: ["The device's user is not allowed to read the path.", "Choose a readable path or ask the user to check its permissions."],
 };
 
 function deviceRecovery(op: LibraryOp, code: DeviceCode, agent: boolean): DeviceRecovery {

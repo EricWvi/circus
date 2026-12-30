@@ -2,6 +2,7 @@ package sqlite
 
 import (
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/EricWvi/circus/internal/store"
@@ -22,6 +23,13 @@ func TestAttachmentTransferBeginChecksItemLimit(t *testing.T) {
 	}, 100, 2)
 	if !errors.Is(err, store.ErrAttachmentLimit) {
 		t.Fatalf("upload at the item limit = %v", err)
+	}
+	if err := db.CheckAttachmentQuota(ctx, user, "s1", 0, 100, 2); !errors.Is(err, store.ErrAttachmentLimit) {
+		t.Fatalf("file preflight at the item limit = %v", err)
+	}
+	file := store.LibraryItem{ID: "att_new", UserID: user, Name: "name", Kind: store.LibraryFile, FileCount: 1, SHA256: strings.Repeat("a", 64), CreatedAt: 2}
+	if _, err := db.CreateAttachmentFile(ctx, "s1", file, 100); !errors.Is(err, store.ErrAttachmentLimit) {
+		t.Fatalf("file commit at the item limit = %v", err)
 	}
 }
 

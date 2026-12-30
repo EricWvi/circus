@@ -53,7 +53,9 @@ daemon 为远程 Codex 会话运行原生 Codex 执行器。它下载 worker 所
 | `CIRCUS_NPM_REGISTRY` | `https://registry.npmjs.org` | Codex 包的 HTTP(S) 基础 URL，可带镜像路径，不含 userinfo、query 或 fragment。重定向保持在同一 origin。 |
 | `HTTPS_PROXY`、`HTTP_PROXY`、`NO_PROXY`（或小写） | 未设置 | 下载代理设置。HTTP 代理可通过 CONNECT 隧道 HTTPS。主机、端口、IP 和 CIDR 排除规则生效，localhost 和回环地址直接连接。 |
 
-设备 daemon 把主会话的附件复制到会话起始目录，也从该目录上传文件。副本在大小和 SHA-256 校验通过后，以只读文件（权限 0400）放在 `.circus/attachments/<id>/v<version>/<name>`，匹配的缓存副本会直接复用。上传不需要审批，但路径解析后必须位于会话起始目录内：daemon 在扫描路径、重新打开每个文件和提交之前都会检查。一次扫描最多 10000 个文件、10000 个目录和 100000 个条目。daemon 在发送内容前比对扫描指纹，提交前再检查一遍文件。见 [features/library-attachment.zh.md](features/library-attachment.zh.md#在会话中)。
+设备 daemon 把主会话的附件复制到会话起始目录。副本在大小和 SHA-256 校验通过后，以只读文件（权限 0400）放在 `.circus/attachments/<id>/v<version>/<name>`，匹配的缓存副本会直接复用。模型上传附件无需审批。daemon 拒绝末段为符号链接的路径，在扫描路径、重新打开每个文件和提交之前都要求解析后的路径位于会话起始目录内。一次扫描最多 10000 个文件、10000 个目录和 100000 个条目。daemon 在发送内容前比对扫描指纹，提交前再检查一遍文件。见 [features/library-attachment.zh.md](features/library-attachment.zh.md#在会话中)。
+
+浏览器可以下载[会话文件](features/files.zh.md)或把它保存为新附件。daemon 接受规范的绝对路径和相对于工作目录的路径，跟随符号链接（包括路径末段的链接）访问设备上任何可读的普通文件。每条连接同时允许一次浏览器传输。整个设备最多同时执行两次浏览器文件读取。阻塞的读取在重连后仍占用名额，直到文件系统调用返回。
 
 主会话创建 agent 时，daemon 先检查 agent 的目录：相对的 `cwd` 从主会话的起始目录算起，跟随符号链接，确认结果是已有的目录。这个检查不需要 Git，也不创建任何文件。
 

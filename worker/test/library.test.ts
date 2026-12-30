@@ -288,6 +288,7 @@ const deviceMessages: Record<DeviceCode, RegExp> = {
   [DeviceCode.NAME_CONFLICT]: /same name on the device.*choose a single file/i,
   [DeviceCode.CORRUPT]: /copy did not match.*try again later/i,
   [DeviceCode.IO]: /could not read or write.*check permissions/i,
+  [DeviceCode.PERMISSION_DENIED]: /not allowed to read.*check its permissions/i,
 };
 const rejectionMessages: Record<Code, RegExp> = {
   [Code.UNSPECIFIED]: /rejected\.$/,

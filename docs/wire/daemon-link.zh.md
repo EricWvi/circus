@@ -70,6 +70,8 @@ daemon 会把运行中的进程及其流保留两分钟。在安装挂起期间�
 
 ### 会话文件
 
+浏览器下载和保存使用[附件传输](#daemon-链路上的附件传输)，不占设备查询槽位。
+
 `list_session_files` 和 `preview_session_file` 分别要求 Hello 声明
 `device_query.list_session_files` 和 `device_query.preview_session_file`。
 二者都携带 `SessionFileQuery`。`root` 是工作目录的绝对路径，`path` 是请求的路径，各最多 4096 个 UTF-8 字节且不含 NUL。空路径表示工作目录。路径中不能有空名称、`.` 或 `..`。
@@ -177,11 +179,11 @@ Go 发送方细节，仅供参考（`Link.next`）：每个调度轮次至多写
 控制面解析会话的设备及起始目录，不受当前 shell 目录变化的影响，然后在该用户当前设备连接上
 发送 `AttachmentTransfer{transfer_id, session_id, cwd, op}`。正是这条连接
 拥有其传输 ID。下载和上传共享两个活动槽位。设备检查（`Scan` 和
-`Prepare`）共享四个活动槽位。每一类都有自己的 FIFO。一次 scan 读取
+`Prepare`）共享四个活动槽位。worker 指令按类别各自排队，先到先处理。一次 scan 读取
 元数据并返回一个扫描指纹。`Prepare` 在第一次轮次之前使 `.circus/`
 就绪，包括其 Git ignore 和本地输出目录。
 
-下载使用 `ListFolder` 获取文件夹的布局、文件大小和 SHA-256 摘要。它用
+worker 下载使用 `ListFolder` 获取文件夹的布局、文件大小和 SHA-256 摘要。它用
 `ReadChunk` 请求缺失的内容。文件条目在第一个分块回复中提供其元数据。
 daemon 在目标树之外暂存写入，校验大小和 SHA-256，并以 0400 模式把
 文件安装到 `<cwd>/.circus/attachments/<id>/v<version>/<name>` 下。daemon 复用记录摘要、大小、
@@ -190,9 +192,15 @@ daemon 在目标树之外暂存写入，校验大小和 SHA-256，并以 0400 �
 保留 1 GiB 和 5% 的空闲空间。它在写入之前检查该卷上的名称，并修剪
 所请求文件夹或子树中未列出的条目。
 
-上传路径须位于会话起始目录内。daemon 在扫描、重新打开文件和提交前检查解析后的路径。模型如需上传目录外的文件，必须先把它复制到目录内。Bash 仍按自身权限规则执行。
+浏览器下载和保存使用 `TakeFile{path}`，`cwd` 为会话工作目录，无需 worker 租约。每条链路的两个传输槽位中，浏览器最多占一个。worker 可以使用两个，满时按先后顺序排队。已有浏览器传输或两个槽位都被占用时，新的浏览器传输请求立即返回 `FILES_BUSY`。取消的浏览器传输仍占用槽位，直到 daemon 确认取消或链路断开。跨连接计算，整个设备最多同时执行两次浏览器文件读取。阻塞的文件系统调用在重连后仍占用读取名额，直到调用返回。名额已满时 daemon 返回 `BUSY`，浏览器收到 `FILES_BUSY`。
 
-对于上传，daemon 校验扫描时的指纹，然后发送 `BeginUpload`、每文件夹
+daemon 接受规范的绝对路径或相对于工作目录的路径，跟随所有符号链接（包括路径末段和指向工作目录外的链接）打开可读的普通文件。它发送 `BeginUpload`，类型为 `FILE`，数量为 1，大小最多 2 GiB。为确定 Linux 的 procfs 和 sysfs 文件的长度，daemon 先在状态目录中创建快照。临时文件打开后立即从目录中移除，操作结束时无论成败都会关闭。超过 64 MiB 返回 `TOO_LARGE`，浏览器收到 `FILES_TOO_LARGE`。随后按顺序发送 `WriteChunk`，路径为空，偏移从零开始。接收方确认写入之后，daemon 才读取下一块。空文件无需分块。
+
+daemon 检查已打开文件的大小和修改时间，成功返回 `Taken`，有变化返回 `CHANGED`。只有收到 `Taken`，控制面才会新建用户附件或发送 HTTP 的最后一块数据。
+
+模型上传路径须位于会话起始目录内。daemon 拒绝末段为符号链接的路径，在扫描、重新打开文件和提交前检查解析后的路径。模型如需上传目录外的文件，必须先把它复制到目录内。Bash 仍按自身权限规则执行。
+
+模型上传时，daemon 校验扫描时的指纹，然后发送 `BeginUpload`、每文件夹
 至多 1000 个 `DeclareFiles` 条目的批次，以及顺序的 `WriteChunk` 请求。
 它在读取期间检查文件标识，并在每次 `CommitUpload` 尝试之前重复遍历。
 在 commit 返回 `LIMIT` 之后，daemon 在下一次遍历之前从 250 毫秒退避到
@@ -215,11 +223,9 @@ daemon 在目标树之外暂存写入，校验大小和 SHA-256，并以 0400 �
 
 daemon 在活动连接上为每个已接受的指令发送一个终态
 `AttachmentTransferResult`。`CancelAttachmentTransfer` 中断工作并释放临时
-文件，之后针对该传输的请求会收到 `Ended`。控制面在租约丢失、worker
-断开或显式取消时取消。daemon 断开或 60 秒没有进展会以
-`DEVICE_UNAVAILABLE` 结束传输。显式的 worker 取消返回 `CANCELED`。
-传输是连接本地的，断开之后会重新开始。在 commit 之前结束的上传会释放
-其预留。
+文件，之后针对该传输的请求会收到 `Ended`。浏览器请求结束时，控制面会取消对应的传输。租约丢失、worker 断开或显式取消时，控制面会取消对应的 worker 传输。断开后不续传。模型上传在提交前结束时会释放预留。
+
+连续 60 秒没有进展，worker 收到 `DEVICE_UNAVAILABLE`，浏览器收到 `FILES_TIMEOUT`。daemon 断开时，worker 收到 `DEVICE_UNAVAILABLE`，浏览器收到 `FILES_DEVICE_OFFLINE`。这两种情况下，保存 RPC 都返回 `UNAVAILABLE`。下载正文的第一个字节发出前，服务器返回 HTTP 503，并在 `Circus-Error-Reason` 中给出原因。第一个字节发出后，服务器中断下载流。worker 显式取消时返回 `CANCELED`。
 
 ## 机器更新
 

@@ -5,8 +5,9 @@ English | [中文](library-attachment.zh.md)
 circus keeps a user's files in two places. The **Library** belongs to the
 user: files and folder snapshots uploaded on the Library page, available to
 every project. **Attachments** belong to one main session: the files the user
-attaches to its messages and the files the model publishes. Nothing in
-either place is overwritten, and the two connect only by copying. Choosing a
+attaches to its messages or saves from the device and the files the model
+publishes. Nothing in either place is overwritten. The two connect only
+by copying. Choosing a
 Library item for a message copies it into the session. Saving an attachment
 version to the Library creates a new Library item that records the source
 session. The model sees only its session's attachments and has no Library
@@ -34,7 +35,9 @@ computer or items from the Library. A folder can only come from the Library.
 A session holds at most 1,000 attachments. Each is a file or an immutable
 folder snapshot, with a source (`user` or `model`) and numbered versions:
 
-- A user attachment has exactly one version, version 1, and never changes.
+- A user attachment has exactly one version, version 1. Each save of a
+  [session file](files.md) creates a new user attachment, even when an
+  existing attachment has the same name.
 - A model attachment starts at version 1. The model publishes another
   version by passing the attachment's ID to `attachment_upload`. The new
   version keeps the attachment's name and kind. An attachment holds up to

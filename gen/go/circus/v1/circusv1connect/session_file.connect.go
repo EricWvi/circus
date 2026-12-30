@@ -42,6 +42,9 @@ const (
 	// SessionFileServiceSearchSessionFileContentsProcedure is the fully-qualified name of the
 	// SessionFileService's SearchSessionFileContents RPC.
 	SessionFileServiceSearchSessionFileContentsProcedure = "/circus.v1.SessionFileService/SearchSessionFileContents"
+	// SessionFileServiceSaveSessionFileAsAttachmentProcedure is the fully-qualified name of the
+	// SessionFileService's SaveSessionFileAsAttachment RPC.
+	SessionFileServiceSaveSessionFileAsAttachmentProcedure = "/circus.v1.SessionFileService/SaveSessionFileAsAttachment"
 )
 
 // SessionFileServiceClient is a client for the circus.v1.SessionFileService service.
@@ -64,6 +67,14 @@ type SessionFileServiceClient interface {
 	// Errors as SearchSessionFiles. FILES_INVALID_QUERY's message is ripgrep's
 	// own words for a pattern it can't compile, meant for the user.
 	SearchSessionFileContents(context.Context, *connect.Request[v1.SearchSessionFileContentsRequest]) (*connect.Response[v1.SearchSessionFileContentsResponse], error)
+	// Saves a regular file of the session's device as a new user attachment
+	// on every call, even for the same name. Answers once it is stored.
+	// Errors as ListSessionFiles, and: INVALID_ARGUMENT FILES_NOT_REGULAR,
+	// RESOURCE_EXHAUSTED FILES_TOO_LARGE (over the file or snapshot limit),
+	// the attachment limits' own reasons as a browser
+	// upload gives them, ABORTED FILES_CHANGED (the file changed while it was
+	// read).
+	SaveSessionFileAsAttachment(context.Context, *connect.Request[v1.SaveSessionFileAsAttachmentRequest]) (*connect.Response[v1.SaveSessionFileAsAttachmentResponse], error)
 }
 
 // NewSessionFileServiceClient constructs a client for the circus.v1.SessionFileService service. By
@@ -95,14 +106,21 @@ func NewSessionFileServiceClient(httpClient connect.HTTPClient, baseURL string, 
 			connect.WithSchema(sessionFileServiceMethods.ByName("SearchSessionFileContents")),
 			connect.WithClientOptions(opts...),
 		),
+		saveSessionFileAsAttachment: connect.NewClient[v1.SaveSessionFileAsAttachmentRequest, v1.SaveSessionFileAsAttachmentResponse](
+			httpClient,
+			baseURL+SessionFileServiceSaveSessionFileAsAttachmentProcedure,
+			connect.WithSchema(sessionFileServiceMethods.ByName("SaveSessionFileAsAttachment")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
 // sessionFileServiceClient implements SessionFileServiceClient.
 type sessionFileServiceClient struct {
-	listSessionFiles          *connect.Client[v1.ListSessionFilesRequest, v1.ListSessionFilesResponse]
-	searchSessionFiles        *connect.Client[v1.SearchSessionFilesRequest, v1.SearchSessionFilesResponse]
-	searchSessionFileContents *connect.Client[v1.SearchSessionFileContentsRequest, v1.SearchSessionFileContentsResponse]
+	listSessionFiles            *connect.Client[v1.ListSessionFilesRequest, v1.ListSessionFilesResponse]
+	searchSessionFiles          *connect.Client[v1.SearchSessionFilesRequest, v1.SearchSessionFilesResponse]
+	searchSessionFileContents   *connect.Client[v1.SearchSessionFileContentsRequest, v1.SearchSessionFileContentsResponse]
+	saveSessionFileAsAttachment *connect.Client[v1.SaveSessionFileAsAttachmentRequest, v1.SaveSessionFileAsAttachmentResponse]
 }
 
 // ListSessionFiles calls circus.v1.SessionFileService.ListSessionFiles.
@@ -118,6 +136,11 @@ func (c *sessionFileServiceClient) SearchSessionFiles(ctx context.Context, req *
 // SearchSessionFileContents calls circus.v1.SessionFileService.SearchSessionFileContents.
 func (c *sessionFileServiceClient) SearchSessionFileContents(ctx context.Context, req *connect.Request[v1.SearchSessionFileContentsRequest]) (*connect.Response[v1.SearchSessionFileContentsResponse], error) {
 	return c.searchSessionFileContents.CallUnary(ctx, req)
+}
+
+// SaveSessionFileAsAttachment calls circus.v1.SessionFileService.SaveSessionFileAsAttachment.
+func (c *sessionFileServiceClient) SaveSessionFileAsAttachment(ctx context.Context, req *connect.Request[v1.SaveSessionFileAsAttachmentRequest]) (*connect.Response[v1.SaveSessionFileAsAttachmentResponse], error) {
+	return c.saveSessionFileAsAttachment.CallUnary(ctx, req)
 }
 
 // SessionFileServiceHandler is an implementation of the circus.v1.SessionFileService service.
@@ -140,6 +163,14 @@ type SessionFileServiceHandler interface {
 	// Errors as SearchSessionFiles. FILES_INVALID_QUERY's message is ripgrep's
 	// own words for a pattern it can't compile, meant for the user.
 	SearchSessionFileContents(context.Context, *connect.Request[v1.SearchSessionFileContentsRequest]) (*connect.Response[v1.SearchSessionFileContentsResponse], error)
+	// Saves a regular file of the session's device as a new user attachment
+	// on every call, even for the same name. Answers once it is stored.
+	// Errors as ListSessionFiles, and: INVALID_ARGUMENT FILES_NOT_REGULAR,
+	// RESOURCE_EXHAUSTED FILES_TOO_LARGE (over the file or snapshot limit),
+	// the attachment limits' own reasons as a browser
+	// upload gives them, ABORTED FILES_CHANGED (the file changed while it was
+	// read).
+	SaveSessionFileAsAttachment(context.Context, *connect.Request[v1.SaveSessionFileAsAttachmentRequest]) (*connect.Response[v1.SaveSessionFileAsAttachmentResponse], error)
 }
 
 // NewSessionFileServiceHandler builds an HTTP handler from the service implementation. It returns
@@ -167,6 +198,12 @@ func NewSessionFileServiceHandler(svc SessionFileServiceHandler, opts ...connect
 		connect.WithSchema(sessionFileServiceMethods.ByName("SearchSessionFileContents")),
 		connect.WithHandlerOptions(opts...),
 	)
+	sessionFileServiceSaveSessionFileAsAttachmentHandler := connect.NewUnaryHandler(
+		SessionFileServiceSaveSessionFileAsAttachmentProcedure,
+		svc.SaveSessionFileAsAttachment,
+		connect.WithSchema(sessionFileServiceMethods.ByName("SaveSessionFileAsAttachment")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/circus.v1.SessionFileService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case SessionFileServiceListSessionFilesProcedure:
@@ -175,6 +212,8 @@ func NewSessionFileServiceHandler(svc SessionFileServiceHandler, opts ...connect
 			sessionFileServiceSearchSessionFilesHandler.ServeHTTP(w, r)
 		case SessionFileServiceSearchSessionFileContentsProcedure:
 			sessionFileServiceSearchSessionFileContentsHandler.ServeHTTP(w, r)
+		case SessionFileServiceSaveSessionFileAsAttachmentProcedure:
+			sessionFileServiceSaveSessionFileAsAttachmentHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -194,4 +233,8 @@ func (UnimplementedSessionFileServiceHandler) SearchSessionFiles(context.Context
 
 func (UnimplementedSessionFileServiceHandler) SearchSessionFileContents(context.Context, *connect.Request[v1.SearchSessionFileContentsRequest]) (*connect.Response[v1.SearchSessionFileContentsResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("circus.v1.SessionFileService.SearchSessionFileContents is not implemented"))
+}
+
+func (UnimplementedSessionFileServiceHandler) SaveSessionFileAsAttachment(context.Context, *connect.Request[v1.SaveSessionFileAsAttachmentRequest]) (*connect.Response[v1.SaveSessionFileAsAttachmentResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("circus.v1.SessionFileService.SaveSessionFileAsAttachment is not implemented"))
 }

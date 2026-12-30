@@ -23,6 +23,7 @@ import (
 	"github.com/EricWvi/circus/internal/clock"
 	"github.com/EricWvi/circus/internal/testutil/fakeworker"
 	testwait "github.com/EricWvi/circus/internal/testutil/wait"
+	"github.com/EricWvi/circus/internal/wire"
 	"google.golang.org/genproto/googleapis/rpc/errdetails"
 )
 
@@ -195,4 +196,75 @@ func TestSessionSearchBrowserCancel(t *testing.T) {
 		t.Fatalf("search returned %v", err)
 	}
 	testwait.For(t, func() bool { return syscall.Kill(-pid, 0) == syscall.ESRCH })
+}
+
+func TestSessionFileTransferOnDaemon(t *testing.T) {
+	h := newHarness(t)
+	sessions, project := browserSessionAPI(t, h)
+	startScriptedWorker(t, h, fakeworker.RecordingClock{Fake: clock.New()})
+	session := openFakeSession(t, sessions, project)
+	browser := h.browser()
+	files := api.NewSessionFileServiceClient(browser, h.base)
+	library := api.NewLibraryServiceClient(browser, h.base)
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	must(t, err)
+	root, err := filepath.EvalSymlinks(h.dir)
+	must(t, err)
+	const name = "sample + file.bin"
+	outside := filepath.Join(dir, name)
+	must(t, os.Symlink(outside, filepath.Join(root, name)))
+	base := h.base + "/v1/sessions/" + session.id
+	get := func(route string, want []byte) {
+		t.Helper()
+		req, err := http.NewRequestWithContext(session.ctx, http.MethodGet, base+route, nil)
+		must(t, err)
+		res, err := browser.Do(req)
+		must(t, err)
+		defer res.Body.Close()
+		data, err := io.ReadAll(res.Body)
+		must(t, err)
+		if res.StatusCode != 200 || res.ContentLength != int64(len(want)) || !bytes.Equal(want, data) ||
+			res.Header.Get("Content-Type") != "application/octet-stream" || res.Header.Get("X-Content-Type-Options") != "nosniff" ||
+			res.Header.Get("Content-Disposition") != "attachment; filename*=UTF-8''sample%20%2B%20file.bin" || res.Header.Get("Cache-Control") != "no-store" {
+			t.Fatalf("GET %s: %v %v, %d bytes", route, res.Status, res.Header, len(data))
+		}
+	}
+	var ids [2]string
+	first := make([]byte, 5*wire.LibraryChunkBytes+37)
+	for i := range first {
+		first[i] = byte(i*31 + i/1021)
+	}
+	for i, selected := range []string{outside, name} {
+		data := first
+		if i == 1 {
+			data = nil
+		}
+		must(t, os.WriteFile(outside, data, 0600))
+		get("/files/download?path="+url.QueryEscape(selected), data)
+		saved, err := files.SaveSessionFileAsAttachment(session.ctx, connect.NewRequest(&pb.SaveSessionFileAsAttachmentRequest{SessionId: session.id, Path: selected}))
+		must(t, err)
+		ids[i] = saved.Msg.AttachmentId
+		if ids[i] == "" || saved.Msg.Name != name || saved.Msg.SizeBytes != int64(len(data)) {
+			t.Fatal(saved.Msg)
+		}
+		get("/attachments/"+ids[i], data)
+	}
+	if ids[0] == ids[1] {
+		t.Fatal("saving the same name reused an attachment")
+	}
+	get("/attachments/"+ids[0], first)
+	get("/attachments/"+ids[0]+"?v=1", first)
+	list, err := library.ListAttachments(session.ctx, connect.NewRequest(&pb.ListAttachmentsRequest{SessionId: session.id}))
+	must(t, err)
+	if len(list.Msg.Attachments) != len(ids) {
+		t.Fatal(list.Msg)
+	}
+	want := map[string]int64{ids[0]: int64(len(first)), ids[1]: 0}
+	for _, item := range list.Msg.Attachments {
+		size, ok := want[item.ItemId]
+		if !ok || item.Name != name || item.SizeBytes != size || item.Source != "user" || item.LatestVersion != 1 || len(item.Versions) != 1 || item.Versions[0].Version != 1 {
+			t.Fatal(item)
+		}
+		delete(want, item.ItemId)
+	}
 }

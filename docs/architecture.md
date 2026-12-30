@@ -101,9 +101,11 @@ See [wire/sessions.md, "Local mode"](wire/sessions.md#local-mode).
   caller's Web user.
 - A **device daemon** executes whatever device calls the control plane
   sends it for its user, with that user's local permissions. It does no
-  authorization of its own. For attachment uploads it only checks that the
-  path stays inside the session's start directory and that the content
-  still matches its scan.
+  authorization of its own. For model uploads it confines the resolved path
+  to the session's start directory, rejects a final symlink and checks the
+  content against its scan. Browser downloads and saves use preview rules.
+  They accept clean absolute paths or paths relative to the working
+  directory and follow links to readable regular files anywhere on the device.
 - A **worker** credential can drive the sessions of its user that the
   control plane offers it, and submit device calls to any device of the
   same user (that is what `circus call` does with it). It cannot reach

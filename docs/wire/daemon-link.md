@@ -137,6 +137,8 @@ later entries can use the remaining bytes. The daemon sends one
 `ListSessionFilesResponse` in a single query result within the 4 MiB
 envelope limit. The gateway waits up to ten seconds for that result.
 
+Browser downloads and saves use [attachment transfers](#attachment-transfers-on-the-daemon-link) and take no device query slot.
+
 For previews, a leading `/` in `path` selects an absolute device path.
 Otherwise the path is relative to `root`. The OS follows links in either
 form, including links outside the working directory. A missing component,
@@ -294,12 +296,12 @@ directory, regardless of the current shell directory,
 then sends `AttachmentTransfer{transfer_id, session_id, cwd, op}` on
 that user's current device connection. That exact connection owns its
 transfer IDs. Downloads and uploads share two active slots. Device checks
-(`Scan` and `Prepare`) share four active slots. Each class has its own FIFO.
+(`Scan` and `Prepare`) share four active slots. Worker orders queue in a FIFO per class.
 A scan reads metadata and returns a fingerprint. `Prepare`
 makes `.circus/` ready before the first turn, including its Git ignore
 and local output directory.
 
-A download uses `ListFolder` for a folder's layout, file sizes and SHA-256
+A worker download uses `ListFolder` for a folder's layout, file sizes and SHA-256
 digests. It requests missing content with `ReadChunk`. A file item supplies
 its metadata with the first chunk reply. The daemon stages writes outside
 the destination tree, verifies size and SHA-256 and installs files with
@@ -311,9 +313,38 @@ least 1 GiB and 5% of the destination volume free. It checks names on that
 volume before writing and prunes unlisted entries in the requested folder
 or subtree.
 
-Uploads must resolve inside the session's start directory. The daemon enforces this on scan, reopen and commit. The model must first copy outside files into that directory. Bash retains its own approval rules.
+Browser downloads and saves use `TakeFile{path}` with the session's working
+directory in `cwd`. They require no worker lease. The browser can occupy
+one of the two transfer slots per link. Workers can use both slots and
+queue in arrival order when both are busy. A browser request returns
+`FILES_BUSY` immediately if a browser transfer is active or both slots
+are in use. A canceled browser transfer keeps its slot until the daemon
+acknowledges it or the link closes. Across connections the daemon allows
+two browser readers. A blocked filesystem call counts until it returns,
+even after a reconnect. At that limit the daemon returns `BUSY`, which
+the browser sees as `FILES_BUSY`.
 
-For an upload, the daemon verifies the scan fingerprint, then sends
+The daemon accepts clean absolute or working-directory-relative paths
+and follows all links to readable regular files, including a final link
+and links outside the working directory. It sends `BeginUpload` with
+kind `FILE`, count 1 and size up to 2 GiB. To measure Linux procfs and
+sysfs files it first makes a snapshot in the daemon state directory.
+The daemon unlinks the temporary file immediately after opening it and
+closes it on every exit. Snapshots over 64 MiB fail with `TOO_LARGE`
+(`FILES_TOO_LARGE` in the browser). Sequential `WriteChunk` requests use
+an empty path and start at offset zero. The receiver acknowledges each
+write before the daemon reads the next chunk. An empty file needs no chunk.
+
+The daemon checks size and modification time on the open file and returns
+`Taken` on success or `CHANGED` on a mismatch. Only `Taken` lets the control
+plane create a new user attachment or send the last HTTP chunk.
+
+Model uploads must resolve inside the session's start directory. The
+daemon rejects a final symlink and checks confinement on scan, reopen and
+commit. The model must first copy outside files into that directory.
+Bash retains its own approval rules.
+
+For a model upload, the daemon verifies the scan fingerprint, then sends
 `BeginUpload`, batches of at most 1000 `DeclareFiles` entries for a folder,
 and sequential `WriteChunk` requests. It checks file identity during a
 read and repeats the walk before each `CommitUpload` attempt. After a
@@ -343,11 +374,18 @@ acknowledgements have first service.
 The daemon sends one terminal `AttachmentTransferResult` per accepted order
 on a live connection. `CancelAttachmentTransfer` interrupts the work and
 releases temporary files, and later requests for that transfer receive
-`Ended`. The control plane cancels on lease loss, worker disconnect or
-explicit cancellation. A daemon disconnect or 60 seconds without progress
-ends the transfer with `DEVICE_UNAVAILABLE`. Explicit worker cancellation
-returns `CANCELED`. Transfers are connection-local and start afresh after
-a disconnect. Uploads that end before commit release their reservation.
+`Ended`. The control plane cancels browser transfers when the request ends
+and worker transfers on lease loss, worker disconnect or explicit cancellation.
+Transfers do not resume after a disconnect. Model uploads that end before
+commit release their reservation.
+
+After 60 seconds without progress the worker gets `DEVICE_UNAVAILABLE`
+and the browser gets `FILES_TIMEOUT`. On daemon disconnect the worker gets
+`DEVICE_UNAVAILABLE` and the browser gets `FILES_DEVICE_OFFLINE`. The save
+RPC reports either browser error as `UNAVAILABLE`. Before the first byte
+of a download the server returns HTTP 503 with the reason in
+`Circus-Error-Reason`. After the first byte it aborts the stream.
+Explicit worker cancellation returns `CANCELED`.
 
 ## Machine updates
 

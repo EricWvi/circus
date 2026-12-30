@@ -372,3 +372,65 @@ func TestAttachmentRefusalsDoNotExtendStallDeadline(t *testing.T) {
 	}
 	t.Fatal("refused requests extended the transfer deadline")
 }
+
+func TestBrowserTransferStallKeepsOnlyItsSlot(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		p := testLibraryPeer(t)
+		p.stall = time.Second
+		take := func(id string) error {
+			order := &pb.AttachmentTransfer{TransferId: id, Op: &pb.AttachmentTransfer_TakeFile_{TakeFile: &pb.AttachmentTransfer_TakeFile{Path: "file"}}}
+			_, err := p.run(p.ctx, order, nil, func() {})
+			return err
+		}
+		done := make(chan error, 1)
+		go func() { done <- take("hung") }()
+		if got := p.receive(t).GetAttachmentTransfer().GetTransferId(); got != "hung" {
+			t.Fatal(got)
+		}
+		if err := take("second"); !errors.Is(err, ErrLibraryBusy) {
+			t.Fatalf("second browser transfer: %v", err)
+		}
+		worker := startTestTransfer(p, p.ctx, "worker", false, nil)
+		if got := p.receive(t).GetAttachmentTransfer().GetTransferId(); got != "worker" {
+			t.Fatal(got)
+		}
+		p.result(&pb.AttachmentTransferResult{TransferId: "worker"})
+		mustLibrary(t, wait.Recv(t, worker))
+		time.Sleep(2 * time.Second)
+		if got := p.receive(t).GetCancelAttachmentTransfer().GetTransferId(); got != "hung" {
+			t.Fatal(got)
+		}
+		if err := wait.Recv(t, done); !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatal(err)
+		}
+		time.Sleep(2 * time.Second)
+		if err := take("before-ack"); !errors.Is(err, ErrLibraryBusy) {
+			t.Fatalf("browser slot released before cancellation acknowledgement: %v", err)
+		}
+		other := startTestTransfer(p, p.ctx, "other", false, nil)
+		if got := p.receive(t).GetAttachmentTransfer().GetTransferId(); got != "other" {
+			t.Fatal(got)
+		}
+		if err := take("busy"); !errors.Is(err, ErrLibraryBusy) {
+			t.Fatal(err)
+		}
+		p.result(&pb.AttachmentTransferResult{TransferId: "hung"})
+		go func() { done <- take("after-ack") }()
+		if got := p.receive(t).GetAttachmentTransfer().GetTransferId(); got != "after-ack" {
+			t.Fatal(got)
+		}
+		p.result(&pb.AttachmentTransferResult{TransferId: "after-ack"})
+		mustLibrary(t, wait.Recv(t, done))
+		secondWorker := startTestTransfer(p, p.ctx, "second-worker", false, nil)
+		if got := p.receive(t).GetAttachmentTransfer().GetTransferId(); got != "second-worker" {
+			t.Fatal(got)
+		}
+		if err := take("workers-full"); !errors.Is(err, ErrLibraryBusy) {
+			t.Fatalf("both slots held by workers: %v", err)
+		}
+		p.result(&pb.AttachmentTransferResult{TransferId: "second-worker"})
+		mustLibrary(t, wait.Recv(t, secondWorker))
+		p.result(&pb.AttachmentTransferResult{TransferId: "other"})
+		mustLibrary(t, wait.Recv(t, other))
+	})
+}

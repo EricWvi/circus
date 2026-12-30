@@ -1,6 +1,6 @@
 //go:build !linux
 
-package fstools
+package sessionfile
 
 import (
 	"os"
@@ -9,12 +9,12 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-const sessionDirFlags = unix.O_SEARCH | unix.O_DIRECTORY | unix.O_NONBLOCK | unix.O_CLOEXEC
+const DirFlags = unix.O_SEARCH | unix.O_DIRECTORY | unix.O_NONBLOCK | unix.O_CLOEXEC
 
 // Fstatat already applied the OS link limit. Pin each final link's parent
 // so relative targets (including "..") resolve from that directory. Leave
 // intermediate links to the kernel and refuse substitutions at openat.
-func openSessionFile(dir int, name string, before *unix.Stat_t) (*os.File, error) {
+func OpenAt(dir int, name string, before *unix.Stat_t) (*os.File, error) {
 	parent := -1
 	defer func() {
 		if parent >= 0 {
@@ -24,7 +24,7 @@ func openSessionFile(dir int, name string, before *unix.Stat_t) (*os.File, error
 	for links := 0; ; links++ {
 		path, base := filepath.Split(name)
 		if path != "" {
-			fd, err := unix.Openat(dir, path, sessionDirFlags, 0)
+			fd, err := unix.Openat(dir, path, DirFlags, 0)
 			if err != nil {
 				return nil, err
 			}
@@ -41,7 +41,7 @@ func openSessionFile(dir int, name string, before *unix.Stat_t) (*os.File, error
 			if links >= 40 {
 				return nil, unix.ELOOP
 			}
-			var target [rawFileMaxPath + 1]byte
+			var target [4096 + 1]byte
 			n, err := unix.Readlinkat(dir, base, target[:])
 			if err != nil {
 				return nil, err
@@ -53,7 +53,7 @@ func openSessionFile(dir int, name string, before *unix.Stat_t) (*os.File, error
 			continue
 		}
 		if st.Mode&unix.S_IFMT != unix.S_IFREG || st.Dev != before.Dev || st.Ino != before.Ino {
-			return nil, errRawChanged
+			return nil, ErrChanged
 		}
 		fd, err := unix.Openat(dir, base, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_NOCTTY|unix.O_CLOEXEC, 0)
 		if err != nil {
@@ -63,8 +63,8 @@ func openSessionFile(dir int, name string, before *unix.Stat_t) (*os.File, error
 	}
 }
 
-func virtualSessionFile(int) bool { return false }
+func Virtual(int) bool { return false }
 
-func sessionDirectoryPath(dir *os.File, root string) (string, error) {
+func DirectoryPath(dir *os.File, root string) (string, error) {
 	return filepath.EvalSymlinks(root + "/" + dir.Name())
 }
