@@ -118,11 +118,12 @@
 }
 
 :root {
-    --background: oklch(1.0000 0 0);
+    /* Not pure white: #fcfcfc, softer on a bright screen. The cards and popovers on it are the same. */
+    --background: oklch(0.9913 0 0);
     --foreground: oklch(0.1448 0 0);
-    --card: oklch(1.0000 0 0);
+    --card: oklch(0.9913 0 0);
     --card-foreground: oklch(0.1448 0 0);
-    --popover: oklch(1.0000 0 0);
+    --popover: oklch(0.9913 0 0);
     --popover-foreground: oklch(0.1448 0 0);
     --primary: oklch(0.5555 0 0);
     --primary-foreground: oklch(0.9851 0 0);
@@ -142,13 +143,14 @@
     --chart-4: oklch(0.5555 0 0);
     --chart-5: oklch(0.5555 0 0);
     --radius: 0rem;
-    --sidebar: oklch(0.9851 0 0);
-    /* The icon rail beside the sidebar: a step darker than it. */
-    --rail: oklch(0.9551 0 0);
+    /* The sidebar: a step darker than the page (#f7f7f7). */
+    --sidebar: oklch(0.9763 0 0);
+    /* The icon rail beside the sidebar: a step darker than it (#ededed). */
+    --rail: oklch(0.9461 0 0);
     --sidebar-foreground: oklch(0.1448 0 0);
     --sidebar-primary: oklch(0.2046 0 0);
     --sidebar-primary-foreground: oklch(0.9851 0 0);
-    --sidebar-accent: oklch(0.9702 0 0);
+    --sidebar-accent: oklch(0.9551 0 0);
     --sidebar-accent-foreground: oklch(0.2046 0 0);
     --sidebar-border: oklch(0.9219 0 0);
     --sidebar-ring: oklch(0.7090 0 0);
