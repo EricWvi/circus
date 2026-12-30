@@ -479,6 +479,8 @@ KIND_WORKSPACE 为每个可写 workspace 会话记录状态变化。当状态保
 
 `TerminalCheck` 携带请求 ID 和同一会话中最多八个存活终端的 ID。daemon 和非强制关闭时一样检查前台进程组，通过 `TerminalResult.busy_terminal_ids` 返回忙碌的终端。检查不会结束 shell，也不会取消启动。链路断开时终端保持打开，控制面将其状态报告为未知。
 
-`TerminalOpen` 提供终端记录和工作目录。`TerminalStop` 提供强制关闭标志和请求 ID。两种指令都用 `TerminalResult` 应答，打开时用终端 ID 作为请求 ID。应答携带已启动的终端、启动错误或忙碌标志。大小或标题变化时，`terminal_state` 携带完整终端信息。`TerminalInput` 和 `TerminalResize` 直接下发给 daemon。下行队列和 daemon 分别为每个终端最多保留 1 MiB 待写输入。放不下的输入消息会被丢弃，链路和其他终端继续运行。daemon 允许同时启动 4 个终端，查找和启动 shell 共享 10 秒时限。自然退出时，daemon 读完伪终端，最多再给各订阅 500 毫秒在窗口内发送数据。退出事件排在该终端已排队的输出之后。
+`TerminalOpen` 携带终端记录、会话工作目录 `cwd` 和请求指定的 `directory`。后者为空时使用 `cwd`。daemon 从 `cwd` 解析相对路径，直接使用绝对路径。两种形式都会跟随符号链接，包括指向 `cwd` 以外的链接。如果 shell 无法在该目录启动，`TerminalResult.error` 会带回设备的错误信息。该目录只在启动时使用。
+
+`TerminalStop` 提供强制关闭标志和请求 ID。两种指令都用 `TerminalResult` 应答，打开时用终端 ID 作为请求 ID。应答携带已启动的终端、启动错误或忙碌标志。大小或标题变化时，`terminal_state` 携带完整终端信息。`TerminalInput` 和 `TerminalResize` 直接下发给 daemon。下行队列和 daemon 分别为每个终端最多保留 1 MiB 待写输入。放不下的输入消息会被丢弃，链路和其他终端继续运行。daemon 允许同时启动 4 个终端，查找和启动 shell 共享 10 秒时限。自然退出时，daemon 读完伪终端，最多再给各订阅 500 毫秒在窗口内发送数据。退出事件排在该终端已排队的输出之后。
 
 `TerminalWatch` 为一个页面建立订阅，包含独立的订阅 ID、续传偏移量和上次确认位置。`TerminalConsumed` 推进窗口，`TerminalUnwatch` 释放订阅。每个 `TerminalFrame` 携带订阅 ID、最多 32 KiB 的输出、字节偏移量和重置标志。小块输出从读到首字节开始合并 1 毫秒，满帧间隔 6 毫秒。每个订阅最多有一帧正在等待写入套接字。256 KiB 窗口满后暂停发送，daemon 继续把输出读入 1 MiB 的环形缓冲区。发生缺口时，从保留的最早字节开始重置。重连后从已为页面排队的最后一个字节之后续传，保留尚未确认的额度。`TerminalFrame` 和 `TerminalWatch` 的 `replay_pending` 标志让重连后的订阅在追上实时输出时仍能触发重绘。只有一行的终端会临时扩大到两行再恢复。链路不再额外缓存回放数据。

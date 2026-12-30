@@ -90,7 +90,11 @@ func (h *rig) read() *pb.DaemonUplink {
 }
 
 func (h *rig) start(id string) {
-	q := &pb.TerminalOpen{Cwd: h.dir, Record: &pb.TerminalRecord{Terminal: &pb.Terminal{TerminalId: id, SessionId: "s", Cols: 100, Rows: 24}}}
+	h.startIn(id, "")
+}
+
+func (h *rig) startIn(id, directory string) {
+	q := &pb.TerminalOpen{Cwd: h.dir, Directory: directory, Record: &pb.TerminalRecord{Terminal: &pb.Terminal{TerminalId: id, SessionId: "s", Cols: 100, Rows: 24}}}
 	h.m.Handle(h.link, &pb.DaemonDownlink{Payload: &pb.DaemonDownlink_TerminalOpen{TerminalOpen: q}})
 }
 
@@ -355,5 +359,62 @@ func TestRepaintOnResumedReplay(t *testing.T) {
 			t.Fatal("failed to catch up from a valid offset")
 		}
 		data.Write(f.Output.Data)
+	}
+}
+
+func TestTerminalStartDirectory(t *testing.T) {
+	h := newRig(t, clock.Real{})
+	root, err := filepath.EvalSymlinks(h.dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	outside, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(root, "sub dir"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(root, "link")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "file"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ id, directory, want string }{
+		{"file", "file", ""},
+		{"missing", "missing", ""},
+		{"relative", "sub dir", filepath.Join(root, "sub dir")},
+		{"absolute", outside, outside},
+		{"symlink", "link", outside},
+		{"default", "", root},
+	} {
+		h.startIn(tc.id, tc.directory)
+		r := h.read().GetTerminalResult()
+		if r.GetRequestId() != tc.id {
+			t.Fatalf("%s: %v", tc.id, r)
+		}
+		if tc.want == "" {
+			if r.Error == "" || r.Terminal != nil {
+				t.Fatalf("%s: expected start failure, got %v", tc.id, r)
+			}
+			continue
+		}
+		if r.Error != "" || r.GetTerminal().GetShell() != "bash" {
+			t.Fatalf("%s: %v", tc.id, r)
+		}
+		h.watch(tc.id, "view")
+		h.input(tc.id, "printf 'started=%s\\n' \"$(pwd -P)\"; exit\r")
+		var output bytes.Buffer
+		for {
+			msg := h.read()
+			if msg.GetTerminalExit() != nil {
+				break
+			}
+			output.Write(msg.GetTerminalFrame().GetOutput().GetData())
+		}
+		if !strings.Contains(output.String(), "started="+tc.want+"\r\n") {
+			t.Fatalf("%s: want %q, got %q", tc.id, tc.want, output.String())
+		}
 	}
 }

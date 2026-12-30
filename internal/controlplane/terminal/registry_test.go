@@ -3,6 +3,7 @@ package terminal
 import (
 	"context"
 	"os"
+	"strings"
 	"testing"
 
 	"connectrpc.com/connect"
@@ -395,5 +396,41 @@ func TestCheckTerminalBusy(t *testing.T) {
 	}
 	if len(r.live) != 4 || len(r.closing) != 0 || len(r.pending) != 0 {
 		t.Fatal("offline check scheduled a close or leaked a request")
+	}
+}
+
+func TestTerminalDirectory(t *testing.T) {
+	r, _, _ := fixture(t)
+	l, read := attach(t, r, &pb.TerminalReport{ProcessId: "one"})
+	q := &pb.CreateTerminalRequest{SessionId: "session", ClientRequestId: "key", Cols: 80, Rows: 24}
+	for _, dir := range []string{".", "..", "a/../b", "/a/./b", "a//b", "//a", "dir/", "a\x00b", "\xff", strings.Repeat("a", 4097)} {
+		q.Directory = dir
+		_, _, err := r.open(t.Context(), "owner", q)
+		if connect.CodeOf(err) != connect.CodeInvalidArgument || err.(*connect.Error).Message() != "FILES_INVALID_PATH" || len(r.pending) != 0 {
+			t.Fatalf("invalid directory %.32q: %v", dir, err)
+		}
+	}
+	q.Directory = "docs/sub dir"
+	first, _, err := r.open(t.Context(), "owner", q)
+	check(t, err)
+	order := read().GetTerminalOpen()
+	if order.GetCwd() != "/home" || order.GetDirectory() != q.Directory {
+		t.Fatal(order)
+	}
+	q.Directory = "/another"
+	pending, _, err := r.open(t.Context(), "owner", q)
+	check(t, err)
+	if pending != first {
+		t.Fatal("retry did not share the pending start")
+	}
+	info := order.Record.Terminal
+	result := &pb.TerminalResult{RequestId: info.TerminalId, Terminal: info}
+	if !r.Receive(t.Context(), "device", l, &pb.DaemonUplink{Payload: &pb.DaemonUplink_TerminalResult{TerminalResult: result}}) {
+		t.Fatal("start rejected")
+	}
+	_, live, err := r.open(t.Context(), "owner", q)
+	check(t, err)
+	if live.GetTerminalId() != info.TerminalId {
+		t.Fatal("retry created another terminal")
 	}
 }

@@ -5,19 +5,20 @@ package circus.v1;
 option go_package = "github.com/EricWvi/circus/gen/go/circus/v1;circusv1";
 
 // TerminalService opens, checks and closes the user's terminals: interactive
-// shells on a main session's device, started in the session's directory by
-// the device daemon. A terminal belongs to its session, not to a browser
-// page: it keeps running while no page shows it and ends when it is closed,
-// its shell exits, its session is archived or deleted, or the daemon
-// process exits. Its bytes travel on the terminal channel (see
-// TerminalClientMessage); the control plane relays them and stores neither
-// input nor output.
+// shells on a main session's device, started by the device daemon in the
+// requested directory or the session's directory by default. A terminal
+// belongs to its session and keeps running while no page shows it. It
+// ends when closed, when its shell exits, when its session is archived
+// or deleted, or when the daemon process exits. Its bytes travel on the
+// terminal channel (see TerminalClientMessage). The control plane relays
+// them and stores neither input nor output.
 service TerminalService {
   // Starts a terminal in a main session of the caller. Returns once the
   // device has started the shell. Errors carry a google.rpc.ErrorInfo
   // reason:
   //   NOT_FOUND            the session is not the caller's or is gone
   //   INVALID_ARGUMENT     the session is an agent's (TERMINAL_MAIN_SESSION_ONLY),
+  //                        the directory path is invalid (FILES_INVALID_PATH),
   //                        or cols or rows is out of range
   //   FAILED_PRECONDITION  TERMINAL_SESSION_ARCHIVED, TERMINAL_FOLDER_NOT_READY
   //                        (the session's directory isn't prepared yet),
@@ -26,7 +27,8 @@ service TerminalService {
   //                        when the device could not start the shell (the
   //                        message is the device's own words)
   // Repeating a request with the same nonempty client_request_id for the
-  // same session returns the terminal the first one created while it lives.
+  // same session returns the terminal the first one created while it lives,
+  // even if the retry specifies another directory.
   rpc CreateTerminal(CreateTerminalRequest) returns (CreateTerminalResponse);
   // Checks foreground programs in the caller's main session without
   // closing anything. Results are a snapshot. CloseTerminal without force
@@ -70,6 +72,13 @@ message CreateTerminalRequest {
   uint32 rows = 3;
   // Optional, at most 64 bytes of [A-Za-z0-9_-].
   string client_request_id = 4;
+  // Optional. The directory the shell starts in: a path as a session file
+  // listing takes it (relative to the session's directory, symbolic links
+  // followed) or a clean absolute path, up to 4096 bytes. Empty for the
+  // session's directory. When it isn't a directory the daemon user can
+  // enter, the terminal fails to start as when the shell can't start, with
+  // the device's words.
+  string directory = 5;
 }
 message CreateTerminalResponse {
   Terminal terminal = 1;

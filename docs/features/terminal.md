@@ -14,14 +14,20 @@ terminal. The model never sees one.
 Show the tab panel with the button at the right end of the session's title
 row, or with Ctrl+`. Press "+" to open a new tab, and choose the
 "Terminal" card. The tab shows "Starting" until the shell runs, then
-becomes the terminal.
+becomes the terminal. A terminal opened this way starts in the session's
+working directory.
+
+In the [Files tree](files.md), choose "Open in terminal" on a directory
+to start a new shell there. The device follows symbolic links, including
+links outside the working directory. If the directory has disappeared or
+the daemon user can't enter it, the tab shows the startup error.
 
 The shell is your login shell: the one your user account names in the
 system's user database (`/etc/passwd` or its equivalent on Linux, the
 directory service on macOS). When the account names none, it is `$SHELL`,
 and failing that `/bin/sh`. It starts as a login shell, so it reads your
-login profile. It starts in the session's directory, on the session's
-device, and runs as the operating system user that runs circus there.
+login profile. It runs on the session's device as the operating system
+user that runs circus there.
 
 The device daemon, the circus program that runs on each device, starts the
 shell. This is the same for local and remote sessions: a terminal never

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"sync"
 	"syscall"
 	"time"
@@ -284,7 +285,14 @@ func (m *Manager) open(l *wire.Link, o *pb.TerminalOpen) {
 	m.wg.Go(func() {
 		defer cancel()
 		t := &term{record: proto.CloneOf(o.Record), done: make(chan struct{}), inputReady: make(chan struct{}, 1), subs: map[string]*subscription{}}
-		err := t.start(ctx, o.Cwd, m.lookup(ctx))
+		// Let the child's chdir follow links and check directory access at startup.
+		cwd := o.Cwd
+		if filepath.IsAbs(o.Directory) {
+			cwd = o.Directory
+		} else if o.Directory != "" {
+			cwd = filepath.Join(cwd, o.Directory)
+		}
+		err := t.start(ctx, cwd, m.lookup(ctx))
 		m.mu.Lock()
 		active := m.starting[id] == op && m.link == l && !m.stopping && !op.replied
 		delete(m.starting, id)

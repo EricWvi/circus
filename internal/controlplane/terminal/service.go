@@ -11,6 +11,7 @@ import (
 	"github.com/EricWvi/circus/internal/auth"
 	"github.com/EricWvi/circus/internal/controlplane/sessions"
 	"github.com/EricWvi/circus/internal/store"
+	"github.com/EricWvi/circus/internal/wire"
 	"github.com/google/uuid"
 	"google.golang.org/genproto/googleapis/rpc/errdetails"
 )
@@ -81,6 +82,9 @@ func (r *Registry) mainSession(ctx context.Context, user, id string, now int64) 
 
 // Reserve a slot before sending the order. Concurrent retries share its result.
 func (r *Registry) open(ctx context.Context, user string, q *pb.CreateTerminalRequest) (*operation, *pb.Terminal, error) {
+	if !wire.ValidSessionFilePath(q.Directory, false) {
+		return nil, nil, problem(connect.CodeInvalidArgument, "FILES_INVALID_PATH")
+	}
 	now := r.clock.Now().UnixMilli()
 	sess, err := r.mainSession(ctx, user, q.SessionId, now)
 	if err != nil {
@@ -127,7 +131,7 @@ func (r *Registry) open(ctx context.Context, user string, q *pb.CreateTerminalRe
 		return nil, nil, offline
 	}
 	if err == nil {
-		o := &pb.TerminalOpen{Cwd: cwd, Record: &pb.TerminalRecord{Terminal: t, ClientRequestId: q.ClientRequestId}}
+		o := &pb.TerminalOpen{Cwd: cwd, Directory: q.Directory, Record: &pb.TerminalRecord{Terminal: t, ClientRequestId: q.ClientRequestId}}
 		if !d.send(&pb.DaemonDownlink{Payload: &pb.DaemonDownlink_TerminalOpen{TerminalOpen: o}}) {
 			err = offline
 		}

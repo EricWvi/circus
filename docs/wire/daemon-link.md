@@ -709,8 +709,14 @@ a non-forced stop and replies with `TerminalResult.busy_terminal_ids`.
 The check neither stops a shell nor cancels a start. Link loss leaves
 the terminals open and the control plane reports their status as unknown.
 
-`TerminalOpen` supplies the record and working directory. `TerminalStop`
-supplies the force flag and a request ID. `TerminalResult` answers either
+`TerminalOpen` carries the terminal record, the session's working directory
+in `cwd` and the requested `directory`. Empty selects `cwd`. The daemon
+resolves a relative path from `cwd` and uses an absolute path directly.
+Both forms follow symbolic links, including links outside `cwd`. If the
+shell cannot start in that directory, `TerminalResult.error` carries the
+device's diagnostic. The directory is used only at startup.
+
+`TerminalStop` supplies the force flag and a request ID. `TerminalResult` answers either
 order, using the terminal ID for an open. It carries the started terminal,
 a startup error or a busy indication. `terminal_state` carries the whole
 terminal on size and title changes. `TerminalInput` and `TerminalResize` go

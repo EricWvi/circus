@@ -202,8 +202,15 @@ type CreateTerminalRequest struct {
 	Rows uint32 `protobuf:"varint,3,opt,name=rows,proto3" json:"rows,omitempty"`
 	// Optional, at most 64 bytes of [A-Za-z0-9_-].
 	ClientRequestId string `protobuf:"bytes,4,opt,name=client_request_id,json=clientRequestId,proto3" json:"client_request_id,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// Optional. The directory the shell starts in: a path as a session file
+	// listing takes it (relative to the session's directory, symbolic links
+	// followed) or a clean absolute path, up to 4096 bytes. Empty for the
+	// session's directory. When it isn't a directory the daemon user can
+	// enter, the terminal fails to start as when the shell can't start, with
+	// the device's words.
+	Directory     string `protobuf:"bytes,5,opt,name=directory,proto3" json:"directory,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *CreateTerminalRequest) Reset() {
@@ -260,6 +267,13 @@ func (x *CreateTerminalRequest) GetRows() uint32 {
 func (x *CreateTerminalRequest) GetClientRequestId() string {
 	if x != nil {
 		return x.ClientRequestId
+	}
+	return ""
+}
+
+func (x *CreateTerminalRequest) GetDirectory() string {
+	if x != nil {
+		return x.Directory
 	}
 	return ""
 }
@@ -1350,13 +1364,14 @@ const file_circus_v1_terminal_proto_rawDesc = "" +
 	"\x12created_at_unix_ms\x18\x05 \x01(\x03R\x0fcreatedAtUnixMs\x12\x12\n" +
 	"\x04cols\x18\x06 \x01(\rR\x04cols\x12\x12\n" +
 	"\x04rows\x18\a \x01(\rR\x04rows\x12\x1c\n" +
-	"\treachable\x18\b \x01(\bR\treachable\"\x8a\x01\n" +
+	"\treachable\x18\b \x01(\bR\treachable\"\xa8\x01\n" +
 	"\x15CreateTerminalRequest\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x12\x12\n" +
 	"\x04cols\x18\x02 \x01(\rR\x04cols\x12\x12\n" +
 	"\x04rows\x18\x03 \x01(\rR\x04rows\x12*\n" +
-	"\x11client_request_id\x18\x04 \x01(\tR\x0fclientRequestId\"I\n" +
+	"\x11client_request_id\x18\x04 \x01(\tR\x0fclientRequestId\x12\x1c\n" +
+	"\tdirectory\x18\x05 \x01(\tR\tdirectory\"I\n" +
 	"\x16CreateTerminalResponse\x12/\n" +
 	"\bterminal\x18\x01 \x01(\v2\x13.circus.v1.TerminalR\bterminal\"\\\n" +
 	"\x18CheckTerminalBusyRequest\x12\x1d\n" +

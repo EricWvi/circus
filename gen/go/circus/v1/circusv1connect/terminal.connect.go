@@ -52,6 +52,7 @@ type TerminalServiceClient interface {
 	//
 	//	NOT_FOUND            the session is not the caller's or is gone
 	//	INVALID_ARGUMENT     the session is an agent's (TERMINAL_MAIN_SESSION_ONLY),
+	//	                     the directory path is invalid (FILES_INVALID_PATH),
 	//	                     or cols or rows is out of range
 	//	FAILED_PRECONDITION  TERMINAL_SESSION_ARCHIVED, TERMINAL_FOLDER_NOT_READY
 	//	                     (the session's directory isn't prepared yet),
@@ -61,7 +62,8 @@ type TerminalServiceClient interface {
 	//	                     message is the device's own words)
 	//
 	// Repeating a request with the same nonempty client_request_id for the
-	// same session returns the terminal the first one created while it lives.
+	// same session returns the terminal the first one created while it lives,
+	// even if the retry specifies another directory.
 	CreateTerminal(context.Context, *connect.Request[v1.CreateTerminalRequest]) (*connect.Response[v1.CreateTerminalResponse], error)
 	// Checks foreground programs in the caller's main session without
 	// closing anything. Results are a snapshot. CloseTerminal without force
@@ -141,6 +143,7 @@ type TerminalServiceHandler interface {
 	//
 	//	NOT_FOUND            the session is not the caller's or is gone
 	//	INVALID_ARGUMENT     the session is an agent's (TERMINAL_MAIN_SESSION_ONLY),
+	//	                     the directory path is invalid (FILES_INVALID_PATH),
 	//	                     or cols or rows is out of range
 	//	FAILED_PRECONDITION  TERMINAL_SESSION_ARCHIVED, TERMINAL_FOLDER_NOT_READY
 	//	                     (the session's directory isn't prepared yet),
@@ -150,7 +153,8 @@ type TerminalServiceHandler interface {
 	//	                     message is the device's own words)
 	//
 	// Repeating a request with the same nonempty client_request_id for the
-	// same session returns the terminal the first one created while it lives.
+	// same session returns the terminal the first one created while it lives,
+	// even if the retry specifies another directory.
 	CreateTerminal(context.Context, *connect.Request[v1.CreateTerminalRequest]) (*connect.Response[v1.CreateTerminalResponse], error)
 	// Checks foreground programs in the caller's main session without
 	// closing anything. Results are a snapshot. CloseTerminal without force

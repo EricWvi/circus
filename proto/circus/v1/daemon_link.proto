@@ -1343,7 +1343,11 @@ message TerminalRecord {
 }
 message TerminalOpen {
   TerminalRecord record = 1;
+  // The session's working directory.
   string cwd = 2;
+  // CreateTerminalRequest.directory, empty for cwd. The daemon resolves
+  // relative paths from cwd and follows links even outside it.
+  string directory = 3;
 }
 // One read-only check for up to eight live terminals in one session.
 message TerminalCheck {

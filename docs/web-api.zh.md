@@ -164,7 +164,9 @@ Cache-Control: no-store
 
 ## 交互式终端
 
-[TerminalService](../proto/circus/v1/terminal.proto) 使用浏览器会话 Cookie。`CreateTerminal` 接收主会话 ID 和列数、行数。可选的 `client_request_id` 最多包含 64 个 ASCII 字母、数字、下划线或连字符。在同一会话中用它重试会返回仍然存活的同一个终端。调用会等到 shell 启动后才返回终端 ID。
+[TerminalService](../proto/circus/v1/terminal.proto) 使用浏览器会话 Cookie。`CreateTerminal` 接收主会话 ID 和列数、行数。可选的 `client_request_id` 最多包含 64 个 ASCII 字母、数字、下划线或连字符。在同一会话中用它重试会等待首次启动完成或返回仍在运行的同一个终端，即使重试时指定了其他目录。调用会等到 shell 启动后才返回终端。
+
+可选的 `directory` 留空或省略时使用会话工作目录。它遵循[会话文件的路径规则](#会话文件)，可以是规范的相对路径或绝对路径，最多 4096 个 UTF-8 字节。设备从会话工作目录解析相对路径，并跟随符号链接。路径格式无效时返回 `INVALID_ARGUMENT`，原因为 `FILES_INVALID_PATH`。运行 daemon 的用户无法进入该目录时返回 `UNAVAILABLE`，原因为 `TERMINAL_START_FAILED`，并附上设备的错误信息。
 
 批量关闭标签页前，对调用者自己的主会话调用一次 `CheckTerminalBusy(session_id, terminal_ids)`。查询不会关闭任何终端。`busy_terminal_ids` 列出有前台程序在运行的终端，`unknown_terminal_ids` 列出因设备离线或查询期间断线而无法检查的终端。两组都按请求顺序去重。已结束或不属于该会话的 ID 会被忽略，空列表不检查任何终端。会话不存在、正在删除或属于他人时返回 `NOT_FOUND`。agent 会话返回 `INVALID_ARGUMENT`，原因为 `TERMINAL_MAIN_SESSION_ONLY`。
 

@@ -582,8 +582,18 @@ and 503 for an unavailable device or timeout. Query saturation returns
 [TerminalService](../proto/circus/v1/terminal.proto) uses the browser cookie.
 `CreateTerminal` takes a main session ID, columns and rows. An optional
 `client_request_id` of up to 64 ASCII letters, digits, underscores or hyphens
-makes retries return the same live terminal in that session. The call
+makes retries share the first start and return the same live terminal
+in that session, even if the retry names another directory. The call
 returns once the device has started the shell.
+
+The optional `directory` defaults to the session's working directory when
+empty or omitted. It accepts a clean relative or absolute path of up to
+4096 UTF-8 bytes under the [session file path rules](#session-files).
+The device resolves relative paths from the working directory and follows
+symbolic links. Invalid paths return `INVALID_ARGUMENT` with
+`FILES_INVALID_PATH`. If the daemon user cannot enter the directory,
+the call returns `UNAVAILABLE` with `TERMINAL_START_FAILED` and the
+device's error message.
 
 Before closing several tabs, call `CheckTerminalBusy(session_id, terminal_ids)`
 once for the caller's main session. It closes nothing. The response lists

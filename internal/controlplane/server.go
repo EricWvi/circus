@@ -408,7 +408,14 @@ func New(ctx context.Context, st store.Store, cfg Config) (*Server, error) {
 		return nil, errors.Join(err, s.Shutdown(cleanup))
 	}
 	s.webAuth.Register(s.mux)
-	path, h = circusv1connect.NewTerminalServiceHandler(s.terminals, connect.WithInterceptors(s.webAuth.Interceptor()), connect.WithReadMaxBytes(4096))
+	path, h = circusv1connect.NewTerminalServiceHandler(s.terminals, connect.WithInterceptors(s.webAuth.Interceptor()),
+		connect.WithConditionalHandlerOptions(func(spec connect.Spec) []connect.HandlerOption {
+			if spec.Procedure == circusv1connect.TerminalServiceCreateTerminalProcedure {
+				// A 4096-byte directory can take six times that in JSON, plus the other fields.
+				return []connect.HandlerOption{connect.WithReadMaxBytes(32 << 10)}
+			}
+			return []connect.HandlerOption{connect.WithReadMaxBytes(4096)}
+		}))
 	s.mux.Handle(path, h)
 	s.mux.Handle("GET /v1/web/terminal", s.webAuth.RequireWeb(s.terminals.Channel(cfg.PublicURL)))
 	s.hooks = append(s.hooks, shutdownHook{"terminal pages", s.terminals.Shutdown})

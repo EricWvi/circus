@@ -10,7 +10,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file circus/v1/terminal.proto.
  */
 export const file_circus_v1_terminal: GenFile = /*@__PURE__*/
-  fileDesc("ChhjaXJjdXMvdjEvdGVybWluYWwucHJvdG8SCWNpcmN1cy52MSKcAQoIVGVybWluYWwSEwoLdGVybWluYWxfaWQYASABKAkSEgoKc2Vzc2lvbl9pZBgCIAEoCRINCgV0aXRsZRgDIAEoCRINCgVzaGVsbBgEIAEoCRIaChJjcmVhdGVkX2F0X3VuaXhfbXMYBSABKAMSDAoEY29scxgGIAEoDRIMCgRyb3dzGAcgASgNEhEKCXJlYWNoYWJsZRgIIAEoCCJiChVDcmVhdGVUZXJtaW5hbFJlcXVlc3QSEgoKc2Vzc2lvbl9pZBgBIAEoCRIMCgRjb2xzGAIgASgNEgwKBHJvd3MYAyABKA0SGQoRY2xpZW50X3JlcXVlc3RfaWQYBCABKAkiPwoWQ3JlYXRlVGVybWluYWxSZXNwb25zZRIlCgh0ZXJtaW5hbBgBIAEoCzITLmNpcmN1cy52MS5UZXJtaW5hbCJEChhDaGVja1Rlcm1pbmFsQnVzeVJlcXVlc3QSEgoKc2Vzc2lvbl9pZBgBIAEoCRIUCgx0ZXJtaW5hbF9pZHMYAiADKAkiVAoZQ2hlY2tUZXJtaW5hbEJ1c3lSZXNwb25zZRIZChFidXN5X3Rlcm1pbmFsX2lkcxgBIAMoCRIcChR1bmtub3duX3Rlcm1pbmFsX2lkcxgCIAMoCSI6ChRDbG9zZVRlcm1pbmFsUmVxdWVzdBITCgt0ZXJtaW5hbF9pZBgBIAEoCRINCgVmb3JjZRgCIAEoCCIXChVDbG9zZVRlcm1pbmFsUmVzcG9uc2UiiwIKFVRlcm1pbmFsQ2xpZW50TWVzc2FnZRIxCglzdWJzY3JpYmUYASABKAsyHC5jaXJjdXMudjEuVGVybWluYWxTdWJzY3JpYmVIABI1Cgt1bnN1YnNjcmliZRgCIAEoCzIeLmNpcmN1cy52MS5UZXJtaW5hbFVuc3Vic2NyaWJlSAASJQoDYWNrGAMgASgLMhYuY2lyY3VzLnYxLlRlcm1pbmFsQWNrSAASKQoFaW5wdXQYBCABKAsyGC5jaXJjdXMudjEuVGVybWluYWxJbnB1dEgAEisKBnJlc2l6ZRgFIAEoCzIZLmNpcmN1cy52MS5UZXJtaW5hbFJlc2l6ZUgAQgkKB21lc3NhZ2UiVgoRVGVybWluYWxTdWJzY3JpYmUSEwoLdGVybWluYWxfaWQYASABKAkSGgoNcmVzdW1lX29mZnNldBgCIAEoBEgAiAEBQhAKDl9yZXN1bWVfb2Zmc2V0IioKE1Rlcm1pbmFsVW5zdWJzY3JpYmUSEwoLdGVybWluYWxfaWQYASABKAkiMgoLVGVybWluYWxBY2sSEwoLdGVybWluYWxfaWQYASABKAkSDgoGb2Zmc2V0GAIgASgEIjIKDVRlcm1pbmFsSW5wdXQSEwoLdGVybWluYWxfaWQYASABKAkSDAoEZGF0YRgCIAEoDCJBCg5UZXJtaW5hbFJlc2l6ZRITCgt0ZXJtaW5hbF9pZBgBIAEoCRIMCgRjb2xzGAIgASgNEgwKBHJvd3MYAyABKA0igQIKFVRlcm1pbmFsU2VydmVyTWVzc2FnZRInCgRsaXN0GAEgASgLMhcuY2lyY3VzLnYxLlRlcm1pbmFsTGlzdEgAEisKBm9wZW5lZBgCIAEoCzIZLmNpcmN1cy52MS5UZXJtaW5hbE9wZW5lZEgAEi0KB3VwZGF0ZWQYAyABKAsyGi5jaXJjdXMudjEuVGVybWluYWxVcGRhdGVkSAASKwoGY2xvc2VkGAQgASgLMhkuY2lyY3VzLnYxLlRlcm1pbmFsQ2xvc2VkSAASKwoGb3V0cHV0GAUgASgLMhkuY2lyY3VzLnYxLlRlcm1pbmFsT3V0cHV0SABCCQoHbWVzc2FnZSI2CgxUZXJtaW5hbExpc3QSJgoJdGVybWluYWxzGAEgAygLMhMuY2lyY3VzLnYxLlRlcm1pbmFsIjcKDlRlcm1pbmFsT3BlbmVkEiUKCHRlcm1pbmFsGAEgASgLMhMuY2lyY3VzLnYxLlRlcm1pbmFsIjgKD1Rlcm1pbmFsVXBkYXRlZBIlCgh0ZXJtaW5hbBgBIAEoCzITLmNpcmN1cy52MS5UZXJtaW5hbCKaAgoOVGVybWluYWxDbG9zZWQSEwoLdGVybWluYWxfaWQYASABKAkSMAoGcmVhc29uGAIgASgOMiAuY2lyY3VzLnYxLlRlcm1pbmFsQ2xvc2VkLlJlYXNvbhIRCglleGl0X2NvZGUYAyABKAUirQEKBlJlYXNvbhIWChJSRUFTT05fVU5TUEVDSUZJRUQQABIRCg1SRUFTT05fQ0xPU0VEEAESEQoNUkVBU09OX0VYSVRFRBACEhsKF1JFQVNPTl9TRVNTSU9OX0FSQ0hJVkVEEAMSGgoWUkVBU09OX1NFU1NJT05fREVMRVRFRBAEEhgKFFJFQVNPTl9EQUVNT05fRVhJVEVEEAUSEgoOUkVBU09OX1VOS05PV04QBiJSCg5UZXJtaW5hbE91dHB1dBITCgt0ZXJtaW5hbF9pZBgBIAEoCRIOCgZvZmZzZXQYAiABKAQSDAoEZGF0YRgDIAEoDBINCgVyZXNldBgEIAEoCDKcAgoPVGVybWluYWxTZXJ2aWNlElUKDkNyZWF0ZVRlcm1pbmFsEiAuY2lyY3VzLnYxLkNyZWF0ZVRlcm1pbmFsUmVxdWVzdBohLmNpcmN1cy52MS5DcmVhdGVUZXJtaW5hbFJlc3BvbnNlEl4KEUNoZWNrVGVybWluYWxCdXN5EiMuY2lyY3VzLnYxLkNoZWNrVGVybWluYWxCdXN5UmVxdWVzdBokLmNpcmN1cy52MS5DaGVja1Rlcm1pbmFsQnVzeVJlc3BvbnNlElIKDUNsb3NlVGVybWluYWwSHy5jaXJjdXMudjEuQ2xvc2VUZXJtaW5hbFJlcXVlc3QaIC5jaXJjdXMudjEuQ2xvc2VUZXJtaW5hbFJlc3BvbnNlQjVaM2dpdGh1Yi5jb20vRXJpY1d2aS9jaXJjdXMvZ2VuL2dvL2NpcmN1cy92MTtjaXJjdXN2MWIGcHJvdG8z");
+  fileDesc("ChhjaXJjdXMvdjEvdGVybWluYWwucHJvdG8SCWNpcmN1cy52MSKcAQoIVGVybWluYWwSEwoLdGVybWluYWxfaWQYASABKAkSEgoKc2Vzc2lvbl9pZBgCIAEoCRINCgV0aXRsZRgDIAEoCRINCgVzaGVsbBgEIAEoCRIaChJjcmVhdGVkX2F0X3VuaXhfbXMYBSABKAMSDAoEY29scxgGIAEoDRIMCgRyb3dzGAcgASgNEhEKCXJlYWNoYWJsZRgIIAEoCCJ1ChVDcmVhdGVUZXJtaW5hbFJlcXVlc3QSEgoKc2Vzc2lvbl9pZBgBIAEoCRIMCgRjb2xzGAIgASgNEgwKBHJvd3MYAyABKA0SGQoRY2xpZW50X3JlcXVlc3RfaWQYBCABKAkSEQoJZGlyZWN0b3J5GAUgASgJIj8KFkNyZWF0ZVRlcm1pbmFsUmVzcG9uc2USJQoIdGVybWluYWwYASABKAsyEy5jaXJjdXMudjEuVGVybWluYWwiRAoYQ2hlY2tUZXJtaW5hbEJ1c3lSZXF1ZXN0EhIKCnNlc3Npb25faWQYASABKAkSFAoMdGVybWluYWxfaWRzGAIgAygJIlQKGUNoZWNrVGVybWluYWxCdXN5UmVzcG9uc2USGQoRYnVzeV90ZXJtaW5hbF9pZHMYASADKAkSHAoUdW5rbm93bl90ZXJtaW5hbF9pZHMYAiADKAkiOgoUQ2xvc2VUZXJtaW5hbFJlcXVlc3QSEwoLdGVybWluYWxfaWQYASABKAkSDQoFZm9yY2UYAiABKAgiFwoVQ2xvc2VUZXJtaW5hbFJlc3BvbnNlIosCChVUZXJtaW5hbENsaWVudE1lc3NhZ2USMQoJc3Vic2NyaWJlGAEgASgLMhwuY2lyY3VzLnYxLlRlcm1pbmFsU3Vic2NyaWJlSAASNQoLdW5zdWJzY3JpYmUYAiABKAsyHi5jaXJjdXMudjEuVGVybWluYWxVbnN1YnNjcmliZUgAEiUKA2FjaxgDIAEoCzIWLmNpcmN1cy52MS5UZXJtaW5hbEFja0gAEikKBWlucHV0GAQgASgLMhguY2lyY3VzLnYxLlRlcm1pbmFsSW5wdXRIABIrCgZyZXNpemUYBSABKAsyGS5jaXJjdXMudjEuVGVybWluYWxSZXNpemVIAEIJCgdtZXNzYWdlIlYKEVRlcm1pbmFsU3Vic2NyaWJlEhMKC3Rlcm1pbmFsX2lkGAEgASgJEhoKDXJlc3VtZV9vZmZzZXQYAiABKARIAIgBAUIQCg5fcmVzdW1lX29mZnNldCIqChNUZXJtaW5hbFVuc3Vic2NyaWJlEhMKC3Rlcm1pbmFsX2lkGAEgASgJIjIKC1Rlcm1pbmFsQWNrEhMKC3Rlcm1pbmFsX2lkGAEgASgJEg4KBm9mZnNldBgCIAEoBCIyCg1UZXJtaW5hbElucHV0EhMKC3Rlcm1pbmFsX2lkGAEgASgJEgwKBGRhdGEYAiABKAwiQQoOVGVybWluYWxSZXNpemUSEwoLdGVybWluYWxfaWQYASABKAkSDAoEY29scxgCIAEoDRIMCgRyb3dzGAMgASgNIoECChVUZXJtaW5hbFNlcnZlck1lc3NhZ2USJwoEbGlzdBgBIAEoCzIXLmNpcmN1cy52MS5UZXJtaW5hbExpc3RIABIrCgZvcGVuZWQYAiABKAsyGS5jaXJjdXMudjEuVGVybWluYWxPcGVuZWRIABItCgd1cGRhdGVkGAMgASgLMhouY2lyY3VzLnYxLlRlcm1pbmFsVXBkYXRlZEgAEisKBmNsb3NlZBgEIAEoCzIZLmNpcmN1cy52MS5UZXJtaW5hbENsb3NlZEgAEisKBm91dHB1dBgFIAEoCzIZLmNpcmN1cy52MS5UZXJtaW5hbE91dHB1dEgAQgkKB21lc3NhZ2UiNgoMVGVybWluYWxMaXN0EiYKCXRlcm1pbmFscxgBIAMoCzITLmNpcmN1cy52MS5UZXJtaW5hbCI3Cg5UZXJtaW5hbE9wZW5lZBIlCgh0ZXJtaW5hbBgBIAEoCzITLmNpcmN1cy52MS5UZXJtaW5hbCI4Cg9UZXJtaW5hbFVwZGF0ZWQSJQoIdGVybWluYWwYASABKAsyEy5jaXJjdXMudjEuVGVybWluYWwimgIKDlRlcm1pbmFsQ2xvc2VkEhMKC3Rlcm1pbmFsX2lkGAEgASgJEjAKBnJlYXNvbhgCIAEoDjIgLmNpcmN1cy52MS5UZXJtaW5hbENsb3NlZC5SZWFzb24SEQoJZXhpdF9jb2RlGAMgASgFIq0BCgZSZWFzb24SFgoSUkVBU09OX1VOU1BFQ0lGSUVEEAASEQoNUkVBU09OX0NMT1NFRBABEhEKDVJFQVNPTl9FWElURUQQAhIbChdSRUFTT05fU0VTU0lPTl9BUkNISVZFRBADEhoKFlJFQVNPTl9TRVNTSU9OX0RFTEVURUQQBBIYChRSRUFTT05fREFFTU9OX0VYSVRFRBAFEhIKDlJFQVNPTl9VTktOT1dOEAYiUgoOVGVybWluYWxPdXRwdXQSEwoLdGVybWluYWxfaWQYASABKAkSDgoGb2Zmc2V0GAIgASgEEgwKBGRhdGEYAyABKAwSDQoFcmVzZXQYBCABKAgynAIKD1Rlcm1pbmFsU2VydmljZRJVCg5DcmVhdGVUZXJtaW5hbBIgLmNpcmN1cy52MS5DcmVhdGVUZXJtaW5hbFJlcXVlc3QaIS5jaXJjdXMudjEuQ3JlYXRlVGVybWluYWxSZXNwb25zZRJeChFDaGVja1Rlcm1pbmFsQnVzeRIjLmNpcmN1cy52MS5DaGVja1Rlcm1pbmFsQnVzeVJlcXVlc3QaJC5jaXJjdXMudjEuQ2hlY2tUZXJtaW5hbEJ1c3lSZXNwb25zZRJSCg1DbG9zZVRlcm1pbmFsEh8uY2lyY3VzLnYxLkNsb3NlVGVybWluYWxSZXF1ZXN0GiAuY2lyY3VzLnYxLkNsb3NlVGVybWluYWxSZXNwb25zZUI1WjNnaXRodWIuY29tL0VyaWNXdmkvY2lyY3VzL2dlbi9nby9jaXJjdXMvdjE7Y2lyY3VzdjFiBnByb3RvMw");
 
 /**
  * @generated from message circus.v1.Terminal
@@ -104,6 +104,18 @@ export type CreateTerminalRequest = Message<"circus.v1.CreateTerminalRequest"> &
    * @generated from field: string client_request_id = 4;
    */
   clientRequestId: string;
+
+  /**
+   * Optional. The directory the shell starts in: a path as a session file
+   * listing takes it (relative to the session's directory, symbolic links
+   * followed) or a clean absolute path, up to 4096 bytes. Empty for the
+   * session's directory. When it isn't a directory the daemon user can
+   * enter, the terminal fails to start as when the shell can't start, with
+   * the device's words.
+   *
+   * @generated from field: string directory = 5;
+   */
+  directory: string;
 };
 
 /**
@@ -646,13 +658,13 @@ export const TerminalOutputSchema: GenMessage<TerminalOutput> = /*@__PURE__*/
 
 /**
  * TerminalService opens, checks and closes the user's terminals: interactive
- * shells on a main session's device, started in the session's directory by
- * the device daemon. A terminal belongs to its session, not to a browser
- * page: it keeps running while no page shows it and ends when it is closed,
- * its shell exits, its session is archived or deleted, or the daemon
- * process exits. Its bytes travel on the terminal channel (see
- * TerminalClientMessage); the control plane relays them and stores neither
- * input nor output.
+ * shells on a main session's device, started by the device daemon in the
+ * requested directory or the session's directory by default. A terminal
+ * belongs to its session and keeps running while no page shows it. It
+ * ends when closed, when its shell exits, when its session is archived
+ * or deleted, or when the daemon process exits. Its bytes travel on the
+ * terminal channel (see TerminalClientMessage). The control plane relays
+ * them and stores neither input nor output.
  *
  * @generated from service circus.v1.TerminalService
  */
@@ -663,6 +675,7 @@ export const TerminalService: GenService<{
    * reason:
    *   NOT_FOUND            the session is not the caller's or is gone
    *   INVALID_ARGUMENT     the session is an agent's (TERMINAL_MAIN_SESSION_ONLY),
+   *                        the directory path is invalid (FILES_INVALID_PATH),
    *                        or cols or rows is out of range
    *   FAILED_PRECONDITION  TERMINAL_SESSION_ARCHIVED, TERMINAL_FOLDER_NOT_READY
    *                        (the session's directory isn't prepared yet),
@@ -671,7 +684,8 @@ export const TerminalService: GenService<{
    *                        when the device could not start the shell (the
    *                        message is the device's own words)
    * Repeating a request with the same nonempty client_request_id for the
-   * same session returns the terminal the first one created while it lives.
+   * same session returns the terminal the first one created while it lives,
+   * even if the retry specifies another directory.
    *
    * @generated from rpc circus.v1.TerminalService.CreateTerminal
    */

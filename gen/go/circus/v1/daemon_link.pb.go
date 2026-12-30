@@ -5584,9 +5584,13 @@ func (x *TerminalRecord) GetClientRequestId() string {
 }
 
 type TerminalOpen struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Record        *TerminalRecord        `protobuf:"bytes,1,opt,name=record,proto3" json:"record,omitempty"`
-	Cwd           string                 `protobuf:"bytes,2,opt,name=cwd,proto3" json:"cwd,omitempty"`
+	state  protoimpl.MessageState `protogen:"open.v1"`
+	Record *TerminalRecord        `protobuf:"bytes,1,opt,name=record,proto3" json:"record,omitempty"`
+	// The session's working directory.
+	Cwd string `protobuf:"bytes,2,opt,name=cwd,proto3" json:"cwd,omitempty"`
+	// CreateTerminalRequest.directory, empty for cwd. The daemon resolves
+	// relative paths from cwd and follows links even outside it.
+	Directory     string `protobuf:"bytes,3,opt,name=directory,proto3" json:"directory,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -5631,6 +5635,13 @@ func (x *TerminalOpen) GetRecord() *TerminalRecord {
 func (x *TerminalOpen) GetCwd() string {
 	if x != nil {
 		return x.Cwd
+	}
+	return ""
+}
+
+func (x *TerminalOpen) GetDirectory() string {
+	if x != nil {
+		return x.Directory
 	}
 	return ""
 }
@@ -8374,10 +8385,11 @@ const file_circus_v1_daemon_link_proto_rawDesc = "" +
 	"\x06exited\x18\x03 \x03(\v2\x19.circus.v1.TerminalClosedR\x06exited\"m\n" +
 	"\x0eTerminalRecord\x12/\n" +
 	"\bterminal\x18\x01 \x01(\v2\x13.circus.v1.TerminalR\bterminal\x12*\n" +
-	"\x11client_request_id\x18\x02 \x01(\tR\x0fclientRequestId\"S\n" +
+	"\x11client_request_id\x18\x02 \x01(\tR\x0fclientRequestId\"q\n" +
 	"\fTerminalOpen\x121\n" +
 	"\x06record\x18\x01 \x01(\v2\x19.circus.v1.TerminalRecordR\x06record\x12\x10\n" +
-	"\x03cwd\x18\x02 \x01(\tR\x03cwd\"i\n" +
+	"\x03cwd\x18\x02 \x01(\tR\x03cwd\x12\x1c\n" +
+	"\tdirectory\x18\x03 \x01(\tR\tdirectory\"i\n" +
 	"\rTerminalCheck\x12\x1d\n" +
 	"\n" +
 	"request_id\x18\x01 \x01(\tR\trequestId\x129\n" +

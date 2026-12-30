@@ -28,6 +28,7 @@ import (
 	"github.com/EricWvi/circus/internal/wire"
 	"github.com/coder/websocket"
 	"github.com/google/uuid"
+	"google.golang.org/genproto/googleapis/rpc/errdetails"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -201,10 +202,50 @@ func TestTerminal(t *testing.T) {
 		flood := openFakeSession(t, sessions, project)
 		measureTerminals(t, h, p, id, flood.id, create, counter)
 	}
-	idle := create(session.id, "idle")
+	openIn := func(directory string) (*connect.Response[pb.CreateTerminalResponse], error) {
+		return service.CreateTerminal(ctx, connect.NewRequest(&pb.CreateTerminalRequest{
+			SessionId: session.id, ClientRequestId: "idle", Cols: 80, Rows: 24, Directory: directory,
+		}))
+	}
+	for _, tc := range []struct {
+		directory string
+		code      connect.Code
+		reason    string
+	}{
+		{"../invalid", connect.CodeInvalidArgument, "FILES_INVALID_PATH"},
+		{strings.Repeat("d", 4097), connect.CodeInvalidArgument, "FILES_INVALID_PATH"},
+		{"missing-directory", connect.CodeUnavailable, "TERMINAL_START_FAILED"},
+	} {
+		_, err := openIn(tc.directory)
+		var ce *connect.Error
+		if !errors.As(err, &ce) || ce.Code() != tc.code || len(ce.Details()) != 1 {
+			t.Fatalf("%.32q: %v", tc.directory, err)
+		}
+		detail, err := ce.Details()[0].Value()
+		must(t, err)
+		if info, ok := detail.(*errdetails.ErrorInfo); !ok || info.Reason != tc.reason {
+			t.Fatal(detail)
+		}
+		if tc.reason == "TERMINAL_START_FAILED" && !strings.Contains(ce.Message(), syscall.ENOENT.Error()) {
+			t.Fatalf("missing device diagnostic: %v", ce)
+		}
+	}
+	const subdir = "terminal dir"
+	must(t, os.Mkdir(filepath.Join(h.dir, subdir), 0700))
+	opened, openErr := openIn(subdir)
+	must(t, openErr)
+	idle := opened.Msg.Terminal.TerminalId
+	// A full-length path plus the other request fields must fit on the wire.
+	retry, retryErr := openIn(strings.Repeat("d", 4096))
+	must(t, retryErr)
+	if retry.Msg.Terminal.TerminalId != idle {
+		t.Fatal("retry changed the terminal")
+	}
 	p.subscribe(idle)
 	p.typeIn(idle, "printf 'idle-%s\\n' ready\r")
 	p.expect(idle, "idle-ready")
+	p.typeIn(idle, "printf 'start=%s\\n' \"$PWD\"\r")
+	p.expect(idle, "start="+filepath.Join(h.dir, subdir))
 	check := func(want ...string) {
 		t.Helper()
 		req := &pb.CheckTerminalBusyRequest{SessionId: session.id, TerminalIds: []string{idle, id, "gone", id}}
