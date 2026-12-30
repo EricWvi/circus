@@ -17,17 +17,9 @@ import { useTerminalManager, useTerminals } from "@/state/use-terminals"
 
 import { terminalTitle, type TerminalTab } from "./terminal-context"
 
-export function TerminalTabIcon({ tab }: { tab: TerminalTab }) {
-  const focused = useTerminals().focused === tab.terminal.terminalId
-  return (
-    <>
-      <SquareTerminalIcon className="size-4 shrink-0" aria-hidden />
-      {/* The terminal has focus: the tab shows it (the tab row's tabs are `relative`). */}
-      {focused && (
-        <span aria-hidden data-terminal-focus className="pointer-events-none absolute inset-0 rounded-md ring-2 ring-ring/50 ring-inset" />
-      )}
-    </>
-  )
+/** No mark on the tab while the terminal has focus: its cursor (a block, an outline without focus) says so. */
+export function TerminalTabIcon(_props: { tab: TerminalTab }) {
+  return <SquareTerminalIcon className="size-4 shrink-0" aria-hidden />
 }
 
 export function TerminalTabContent({ tab, visible }: { tab: TerminalTab; visible: boolean }) {

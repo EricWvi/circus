@@ -844,7 +844,6 @@ function TabRow({
                   data-tab={tab.id}
                   data-kind={tab.kind}
                   className={cn(
-                    // Relative: a kind's icon may mark the whole tab (a terminal with focus).
                     // A kind whose title changes by itself (a terminal's) has one width, so nothing after it moves.
                     "group/tab relative flex h-8 shrink-0 items-center rounded-md text-sm",
                     kind.fixedWidth?.(tab) ? "w-40" : "max-w-40",

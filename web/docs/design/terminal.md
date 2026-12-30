@@ -161,10 +161,10 @@ Every key goes to the program, Escape and Tab included, except these:
 
 The terminal takes focus when its tab is selected, as what any newly
 selected tab shows does (see [Focus](tab-panel.md#focus)), and when a new
-tab becomes it. While a terminal has focus, the focus shows on its tab in
-the row (a ring around the tab), not as a ring around the terminal; like
-a text field's, that ring shows whether or not the user navigates with the
-keyboard, since the terminal is where typing goes. When
+tab becomes it. A terminal with focus has no ring, around itself or on its
+tab: its cursor says so (a filled block with focus, an outline without),
+and a ring on the tab would make a terminal's tab look unlike every other
+kind's. When
 the terminal that has focus ends, focus goes to the tab selected next, or
 to the title row's toggle when the panel hid.
 
