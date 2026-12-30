@@ -503,6 +503,7 @@ Further size rules:
 | `JobSnapshot.jobs` elements | 4096 (`MaxSnapshotJobs`) |
 | `ListDirectoryResult.entries` elements | 1000 (`MaxDirectoryEntries`) |
 | `ListSessionFilesResponse.entries` elements | 5000 (`MaxSessionFileEntries`) |
+| `SessionFileEntry.link_target` | 4096 bytes per entry (`MaxSessionLinkTargetBytes`), 2 MiB per listing in sorted order (`MaxSessionListingLinkBytes`). Omit text that exceeds the remaining budget. |
 | `ScanNativeMemoryResult.Scan.files`, `ScanNativeMemoryResult.Scan.skipped` | 200 each, with 200 combined at the application layer |
 | `AttachmentTransferRequest.DeclareFiles.files` | 1000 |
 | `IssueRequest.Create.depends_on`, `IssueRequest.Update.add_depends_on`, `IssueRequest.Update.remove_depends_on`, `IssueRequest.Comments.comment_ids`, `IssueRequest.Search.queries` | 65534 each, subject to the envelope field budget. The issue handler enforces the smaller operation limits and returns a rejection. |

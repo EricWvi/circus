@@ -27,8 +27,15 @@ const (
 	SessionFileEntry_KIND_UNSPECIFIED SessionFileEntry_Kind = 0
 	SessionFileEntry_KIND_DIRECTORY   SessionFileEntry_Kind = 1
 	SessionFileEntry_KIND_FILE        SessionFileEntry_Kind = 2
-	// Includes special files and broken or escaping symbolic links.
+	// Includes special files and broken or looping links within the root.
 	SessionFileEntry_KIND_OTHER SessionFileEntry_Kind = 3
+	// An unresolved symbolic link, with symlink true and no size_bytes.
+	// Inside the working directory, stop at the first link whose text
+	// leaves it, without probing the target. Absolute links may use the
+	// supplied or resolved root. Outside, leave every link unresolved.
+	// List the entry's path to follow it. FILES_NOT_DIRECTORY means the
+	// client can try a preview.
+	SessionFileEntry_KIND_LINK SessionFileEntry_Kind = 4
 )
 
 // Enum value maps for SessionFileEntry_Kind.
@@ -38,12 +45,14 @@ var (
 		1: "KIND_DIRECTORY",
 		2: "KIND_FILE",
 		3: "KIND_OTHER",
+		4: "KIND_LINK",
 	}
 	SessionFileEntry_Kind_value = map[string]int32{
 		"KIND_UNSPECIFIED": 0,
 		"KIND_DIRECTORY":   1,
 		"KIND_FILE":        2,
 		"KIND_OTHER":       3,
+		"KIND_LINK":        4,
 	}
 )
 
@@ -79,6 +88,7 @@ type ListSessionFilesRequest struct {
 	SessionId string                 `protobuf:"bytes,1,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
 	// Empty for the working directory. Otherwise slash-separated relative
 	// components without empty, "." or ".." components or NUL. Up to 4096 bytes.
+	// The device follows symbolic links in this path wherever they lead.
 	Path          string `protobuf:"bytes,2,opt,name=path,proto3" json:"path,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -195,8 +205,14 @@ type SessionFileEntry struct {
 	Name  string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	Kind  SessionFileEntry_Kind  `protobuf:"varint,2,opt,name=kind,proto3,enum=circus.v1.SessionFileEntry_Kind" json:"kind,omitempty"`
 	// Present for regular files, including empty ones.
-	SizeBytes     *int64 `protobuf:"varint,3,opt,name=size_bytes,json=sizeBytes,proto3,oneof" json:"size_bytes,omitempty"`
-	Symlink       bool   `protobuf:"varint,4,opt,name=symlink,proto3" json:"symlink,omitempty"`
+	SizeBytes *int64 `protobuf:"varint,3,opt,name=size_bytes,json=sizeBytes,proto3,oneof" json:"size_bytes,omitempty"`
+	// Links that stay inside take the target's kind and still set symlink.
+	Symlink bool `protobuf:"varint,4,opt,name=symlink,proto3" json:"symlink,omitempty"`
+	// For a symlink of any kind, its own readlink text, up to 4096 bytes.
+	// For display only. In sorted entry order, include at most 2 MiB of
+	// link text per listing. Leave this empty for a non-link, invalid UTF-8
+	// or text that would exceed the remaining budget. Open links by path.
+	LinkTarget    string `protobuf:"bytes,5,opt,name=link_target,json=linkTarget,proto3" json:"link_target,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -259,6 +275,13 @@ func (x *SessionFileEntry) GetSymlink() bool {
 	return false
 }
 
+func (x *SessionFileEntry) GetLinkTarget() string {
+	if x != nil {
+		return x.LinkTarget
+	}
+	return ""
+}
+
 var File_circus_v1_session_file_proto protoreflect.FileDescriptor
 
 const file_circus_v1_session_file_proto_rawDesc = "" +
@@ -271,19 +294,22 @@ const file_circus_v1_session_file_proto_rawDesc = "" +
 	"\x18ListSessionFilesResponse\x12\x12\n" +
 	"\x04root\x18\x01 \x01(\tR\x04root\x125\n" +
 	"\aentries\x18\x02 \x03(\v2\x1b.circus.v1.SessionFileEntryR\aentries\x12\x1c\n" +
-	"\ttruncated\x18\x03 \x01(\bR\ttruncated\"\xfa\x01\n" +
+	"\ttruncated\x18\x03 \x01(\bR\ttruncated\"\xaa\x02\n" +
 	"\x10SessionFileEntry\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x124\n" +
 	"\x04kind\x18\x02 \x01(\x0e2 .circus.v1.SessionFileEntry.KindR\x04kind\x12\"\n" +
 	"\n" +
 	"size_bytes\x18\x03 \x01(\x03H\x00R\tsizeBytes\x88\x01\x01\x12\x18\n" +
-	"\asymlink\x18\x04 \x01(\bR\asymlink\"O\n" +
+	"\asymlink\x18\x04 \x01(\bR\asymlink\x12\x1f\n" +
+	"\vlink_target\x18\x05 \x01(\tR\n" +
+	"linkTarget\"^\n" +
 	"\x04Kind\x12\x14\n" +
 	"\x10KIND_UNSPECIFIED\x10\x00\x12\x12\n" +
 	"\x0eKIND_DIRECTORY\x10\x01\x12\r\n" +
 	"\tKIND_FILE\x10\x02\x12\x0e\n" +
 	"\n" +
-	"KIND_OTHER\x10\x03B\r\n" +
+	"KIND_OTHER\x10\x03\x12\r\n" +
+	"\tKIND_LINK\x10\x04B\r\n" +
 	"\v_size_bytes2q\n" +
 	"\x12SessionFileService\x12[\n" +
 	"\x10ListSessionFiles\x12\".circus.v1.ListSessionFilesRequest\x1a#.circus.v1.ListSessionFilesResponseB5Z3github.com/EricWvi/circus/gen/go/circus/v1;circusv1b\x06proto3"

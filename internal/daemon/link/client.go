@@ -135,7 +135,7 @@ type Options struct {
 	// UpdateTimeout bounds that command; zero means DefaultUpdateTimeout.
 	UpdateTimeout time.Duration
 
-	sessionFileHandler      func(context.Context, *circusv1.SessionFileQuery, bool) *circusv1.DeviceQueryResult
+	sessionFileHandler      func(context.Context, *circusv1.SessionFileQuery, bool, func() bool) *circusv1.DeviceQueryResult
 	rawFileHandler          func(context.Context, *circusv1.RawFileRequest) *circusv1.RawFileResult
 	scanNativeMemoryHandler func(context.Context, *circusv1.ScanNativeMemoryRequest) *circusv1.ScanNativeMemoryResult
 }
@@ -225,7 +225,7 @@ type Client struct {
 	// The last accepted Welcome also applies while calls survive a disconnect.
 	maxUplink         atomic.Int64
 	querySlots        chan struct{}
-	previewSlots      chan struct{}
+	outsideSlots      chan struct{}
 	nativeMemorySlots chan struct{}
 	queryCtx          context.Context
 	stopQueries       context.CancelFunc
@@ -332,7 +332,7 @@ func New(o Options) (*Client, error) {
 	}
 	c := &Client{opts: o, bootID: id.String(), endpoint: endpoint, http: httpClient, machineID: machine, hostname: hostname,
 		osUser: machineid.OSUser(), hostBootID: machineid.HostBootID(),
-		querySlots: make(chan struct{}, maxDeviceQueries), previewSlots: make(chan struct{}, maxDeviceQueries-1),
+		querySlots: make(chan struct{}, maxDeviceQueries), outsideSlots: make(chan struct{}, maxDeviceQueries-1),
 		nativeMemorySlots: make(chan struct{}, maxNativeMemoryScans), directories: dirlist.New(o.DirectoryFS, o.Logger),
 		gitQueries: make(map[chan struct{}]struct{})}
 	if o.Terminals {

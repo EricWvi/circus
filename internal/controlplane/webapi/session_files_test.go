@@ -52,7 +52,7 @@ func TestSessionFilesAccess(t *testing.T) {
 		"/gone":   pb.DeviceQueryError_CODE_FILES_NOT_FOUND,
 		"/denied": pb.DeviceQueryError_CODE_FILES_PERMISSION_DENIED,
 		"file":    pb.DeviceQueryError_CODE_FILES_NOT_DIRECTORY,
-		"outside": pb.DeviceQueryError_CODE_FILES_OUTSIDE_ROOT,
+		"outside": pb.DeviceQueryError_CODE_FILES_NOT_DIRECTORY,
 		"denied":  pb.DeviceQueryError_CODE_FILES_PERMISSION_DENIED,
 		"timeout": pb.DeviceQueryError_CODE_FILES_TIMEOUT,
 		"busy":    pb.DeviceQueryError_CODE_BUSY,
@@ -132,7 +132,7 @@ func TestSessionFilesAccess(t *testing.T) {
 			t.Fatal(query, res.Status)
 		}
 	}
-	checkList(owner, main.ID, "outside", connect.CodeInvalidArgument, "FILES_OUTSIDE_ROOT")
+	checkList(owner, main.ID, "outside", connect.CodeInvalidArgument, "FILES_NOT_DIRECTORY")
 	checkPreview(owner, main.ID, "/gone", 404, "FILES_PATH_NOT_FOUND")
 	checkPreview(owner, main.ID, "/denied", 403, "FILES_PERMISSION_DENIED")
 	check(owner, main.ID, "gone", connect.CodeNotFound, 404, "FILES_PATH_NOT_FOUND")

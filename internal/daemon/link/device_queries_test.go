@@ -18,6 +18,7 @@ import (
 	circusv1 "github.com/EricWvi/circus/gen/go/circus/v1"
 	"github.com/EricWvi/circus/internal/daemon"
 	"github.com/EricWvi/circus/internal/daemon/dirlist"
+	"github.com/EricWvi/circus/internal/daemon/fstools"
 	"github.com/EricWvi/circus/internal/daemon/jobs"
 	daemonlink "github.com/EricWvi/circus/internal/daemon/link"
 	"github.com/EricWvi/circus/internal/daemon/workspace"
@@ -394,7 +395,7 @@ func TestSessionFilesTimeoutHoldsSlots(t *testing.T) {
 	started := make(chan bool, 2)
 	release := make(chan struct{})
 	h := start(t, func(opts *daemonlink.Options) {
-		daemonlink.SetSessionFileHandlerForTest(opts, func(_ context.Context, _ *circusv1.SessionFileQuery, list bool) *circusv1.DeviceQueryResult {
+		daemonlink.SetSessionFileHandlerForTest(opts, func(_ context.Context, _ *circusv1.SessionFileQuery, list bool, _ func() bool) *circusv1.DeviceQueryResult {
 			started <- list
 			<-release
 			return &circusv1.DeviceQueryResult{}
@@ -434,7 +435,7 @@ func TestBlockedPreviewsLeaveQuerySlot(t *testing.T) {
 	started := make(chan bool, 4)
 	release := make(chan struct{})
 	h := start(t, func(opts *daemonlink.Options) {
-		daemonlink.SetSessionFileHandlerForTest(opts, func(_ context.Context, _ *circusv1.SessionFileQuery, list bool) *circusv1.DeviceQueryResult {
+		daemonlink.SetSessionFileHandlerForTest(opts, func(_ context.Context, _ *circusv1.SessionFileQuery, list bool, _ func() bool) *circusv1.DeviceQueryResult {
 			started <- list
 			<-release
 			return &circusv1.DeviceQueryResult{}
@@ -464,4 +465,93 @@ func TestBlockedPreviewsLeaveQuerySlot(t *testing.T) {
 	if !recv(t, started) || h.client.DeviceQuerySlotsInUseForTest() != 4 {
 		t.Fatal("listing did not get the reserved slot")
 	}
+}
+
+func TestBlockedOutsideListingsSharePreviewSlots(t *testing.T) {
+	root, shared := t.TempDir(), t.TempDir()
+	if err := os.Symlink(shared, root+"/shared"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("shared", root+"/chain"); err != nil {
+		t.Fatal(err)
+	}
+	started := make(chan string, 4)
+	release := make(chan struct{}, 3)
+	h := start(t, func(opts *daemonlink.Options) {
+		daemonlink.SetSessionFileHandlerForTest(opts, func(ctx context.Context, q *circusv1.SessionFileQuery, list bool, acquire func() bool) *circusv1.DeviceQueryResult {
+			if !list {
+				started <- "preview"
+				<-release
+				return &circusv1.DeviceQueryResult{}
+			}
+			return fstools.SessionFiles(ctx, q, true, func() bool {
+				if q.Path == "shared/missing" {
+					return acquire()
+				}
+				if !acquire() {
+					started <- "busy"
+					return false
+				}
+				started <- q.Path
+				<-release
+				return true
+			})
+		})
+	}, nil)
+	defer close(release)
+	l, _, _ := h.handshake(t)
+	send := func(id, path string) {
+		q := &circusv1.SessionFileQuery{Root: root, Path: path}
+		if path == "preview" {
+			sendDeviceQuery(t, l, &circusv1.DeviceQuery{RequestId: id, Query: &circusv1.DeviceQuery_PreviewSessionFile{PreviewSessionFile: q}})
+		} else {
+			sendDeviceQuery(t, l, &circusv1.DeviceQuery{RequestId: id, Query: &circusv1.DeviceQuery_ListSessionFiles{ListSessionFiles: q}})
+		}
+	}
+	for _, path := range []string{"shared", "preview", "chain"} {
+		send(path, path)
+		if got := recv(t, started); got != path {
+			t.Fatalf("started %q, want %q", got, path)
+		}
+	}
+	h.clk.Advance(5 * time.Second)
+	pending := map[string]bool{"shared": true, "preview": true, "chain": true}
+	for range 3 {
+		r := receive(t, l).GetDeviceQueryResult()
+		if !pending[r.GetRequestId()] || r.GetError().GetCode() != circusv1.DeviceQueryError_CODE_FILES_TIMEOUT {
+			t.Fatal(r)
+		}
+		delete(pending, r.RequestId)
+	}
+	send("fourth", "preview")
+	wantDeviceQueryError(t, l, "fourth", circusv1.DeviceQueryError_CODE_BUSY)
+	send("outside", "shared/missing")
+	wantDeviceQueryError(t, l, "outside", circusv1.DeviceQueryError_CODE_BUSY)
+	eventually(t, func() bool { return h.client.DeviceQuerySlotsInUseForTest() == 3 })
+	send("inside", "")
+	if r := receive(t, l).GetDeviceQueryResult(); len(r.GetListSessionFiles().GetEntries()) != 2 {
+		t.Fatalf("inside listing: %v", r)
+	}
+	eventually(t, func() bool { return h.client.DeviceQuerySlotsInUseForTest() == 3 })
+	sendDeviceQuery(t, l, directoryQuery("picker", shared))
+	if r := receive(t, l).GetDeviceQueryResult(); r.GetListDirectory().GetPath() != shared || r.GetListDirectory().GetError() != 0 {
+		t.Fatalf("picker: %v", r)
+	}
+	for range 3 {
+		release <- struct{}{}
+	}
+	eventually(t, func() bool { return h.client.DeviceQuerySlotsInUseForTest() == 0 })
+	send("retry", "shared/missing")
+	wantDeviceQueryError(t, l, "retry", circusv1.DeviceQueryError_CODE_FILES_NOT_FOUND)
+	eventually(t, func() bool { return h.client.DeviceQuerySlotsInUseForTest() == 0 })
+
+	// A single successful retry cannot detect a leaked outside slot.
+	for _, id := range []string{"new-a", "new-b", "new-c"} {
+		send(id, "shared")
+		if got := recv(t, started); got != "shared" {
+			t.Fatalf("%s: started %q, want shared", id, got)
+		}
+	}
+	send("new-fourth", "preview")
+	wantDeviceQueryError(t, l, "new-fourth", circusv1.DeviceQueryError_CODE_BUSY)
 }

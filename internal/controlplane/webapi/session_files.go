@@ -119,11 +119,6 @@ func (s *Service) sessionFiles(ctx context.Context, userID, id, path string, lis
 		return nil, &fileFailure{connect.CodeNotFound, "FILES_PATH_NOT_FOUND"}
 	case pb.DeviceQueryError_CODE_FILES_NOT_DIRECTORY:
 		return nil, &fileFailure{connect.CodeInvalidArgument, "FILES_NOT_DIRECTORY"}
-	case pb.DeviceQueryError_CODE_FILES_OUTSIDE_ROOT:
-		if !list {
-			return nil, &filesInternal
-		}
-		return nil, &fileFailure{connect.CodeInvalidArgument, "FILES_OUTSIDE_ROOT"}
 	case pb.DeviceQueryError_CODE_FILES_PERMISSION_DENIED:
 		return nil, &fileFailure{connect.CodePermissionDenied, "FILES_PERMISSION_DENIED"}
 	case pb.DeviceQueryError_CODE_FILES_NOT_REGULAR:

@@ -462,11 +462,26 @@ during the ten-minute cleanup of enrollment tokens and Web sessions.
 
 [SessionFileService](../proto/circus/v1/session_file.proto) lists one
 directory with `ListSessionFiles(session_id, path)`. It returns the
-absolute root, sorted entries and a truncation flag. Each entry has a
-name, kind and symlink flag. Only files have `size_bytes`. The path is
-relative to the working directory, with the empty path naming that
-directory. Links leaving the tree appear as `OTHER`. Trying to list
-through one returns `FILES_OUTSIDE_ROOT`.
+absolute root, sorted entries and a truncation flag. The path is relative
+to the working directory. The empty path names that directory. The device
+follows links in the requested path wherever they lead.
+
+Each entry has a name, kind and `symlink` flag. Only `FILE` has
+`size_bytes`. Links that stay inside the root take the target's kind,
+or `OTHER` for a missing target or loop. A link that leads outside
+appears as `LINK` without a target lookup. Outside the root, every
+symbolic link appears as `LINK`. Directories come first, then all other
+entries including `LINK`, each group sorted by name in byte order.
+
+For display, `link_target` holds the link's own `readlink` text, up to
+4096 bytes per link and 2 MiB per listing. The daemon counts bytes in
+sorted entry order. Invalid UTF-8 or text that would exceed the remaining
+budget leaves the field empty. This does not affect `kind` or `truncated`.
+
+To open a `LINK`, list its relative path. A directory returns its entries.
+On `FILES_NOT_DIRECTORY`, request a preview at the same path. Missing
+targets and loops return `FILES_PATH_NOT_FOUND`, denied access returns
+`FILES_PERMISSION_DENIED` and a timeout returns `FILES_TIMEOUT`.
 
 `GET /v1/sessions/{session}/files/preview?path=...` takes exactly one
 path parameter. It accepts the same relative paths and also absolute paths

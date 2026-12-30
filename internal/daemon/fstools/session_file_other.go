@@ -64,3 +64,7 @@ func openSessionFile(dir int, name string, before *unix.Stat_t) (*os.File, error
 }
 
 func virtualSessionFile(int) bool { return false }
+
+func sessionDirectoryPath(dir *os.File, root string) (string, error) {
+	return filepath.EvalSymlinks(root + "/" + dir.Name())
+}

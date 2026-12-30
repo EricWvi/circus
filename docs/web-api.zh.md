@@ -122,7 +122,13 @@ Library 资源拒绝会包含 `google.rpc.ErrorInfo`，域为 `circus`，原因�
 
 ## 会话文件
 
-[SessionFileService](../proto/circus/v1/session_file.proto) 的 `ListSessionFiles(session_id, path)` 列出一层目录，返回根目录绝对路径、排好序的条目和截断标记。每个条目都带名称、类型和符号链接标记，只有文件带 `size_bytes`。路径相对于工作目录，空路径表示工作目录。离开目录树的链接显示为 `OTHER`，通过它列目录会返回 `FILES_OUTSIDE_ROOT`。
+[SessionFileService](../proto/circus/v1/session_file.proto) 的 `ListSessionFiles(session_id, path)` 列出一层目录，返回根目录绝对路径、排好序的条目和截断标记。路径相对于工作目录，空路径表示工作目录。设备会跟随请求路径中的符号链接，无论它们指到哪里。
+
+每个条目都带名称、类型和 `symlink` 标记，只有 `FILE` 带 `size_bytes`。一直留在根目录内的链接按目标类型显示，目标不存在或链接成环时为 `OTHER`。离开根目录的链接显示为 `LINK`，列目录时不访问目标。在根目录以外的目录中，所有符号链接都显示为 `LINK`。目录排在前面，其余条目（含 `LINK`）排在后面，两组各自按名称的字节序排列。
+
+`link_target` 仅供显示，内容是 `readlink` 读出的链接原文，每条最多 4096 字节，每份列表合计最多 2 MiB。daemon 按排序后的条目顺序计算字节数。UTF-8 无效或文本超过剩余额度时，该字段留空，不影响 `kind` 或 `truncated`。
+
+打开 `LINK` 时，用它的相对路径列目录。目标是目录时会返回目录内容。收到 `FILES_NOT_DIRECTORY` 时，用同一路径请求预览。目标不存在或链接成环时返回 `FILES_PATH_NOT_FOUND`，权限不足时返回 `FILES_PERMISSION_DENIED`，超时返回 `FILES_TIMEOUT`。
 
 `GET /v1/sessions/{session}/files/preview?path=...` 要求恰好一个 path 参数。除了上述相对路径，还可以用会话设备上以 `/` 开头的绝对路径。两种路径都会跟随符号链接，可以预览运行 daemon 的用户能读的任何普通文件。路径中的某一项不存在、链接成环或链接过多时返回 404（`FILES_PATH_NOT_FOUND`）。
 

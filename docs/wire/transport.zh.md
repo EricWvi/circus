@@ -455,6 +455,7 @@ worker 链路的关闭和撤销会中止连接。
 | `JobSnapshot.jobs` 元素 | 4096（`MaxSnapshotJobs`） |
 | `ListDirectoryResult.entries` 元素 | 1000（`MaxDirectoryEntries`） |
 | `ListSessionFilesResponse.entries` 元素 | 5000（`MaxSessionFileEntries`） |
+| `SessionFileEntry.link_target` | 每条 4096 字节（`MaxSessionLinkTargetBytes`），按排序后的顺序每份列表合计 2 MiB（`MaxSessionListingLinkBytes`）。超过剩余额度的文本留空。 |
 | `ScanNativeMemoryResult.Scan.files`、`ScanNativeMemoryResult.Scan.skipped` | 各 200，应用层合计 200 |
 | `AttachmentTransferRequest.DeclareFiles.files` | 1000 |
 | `IssueRequest.Create.depends_on`、`IssueRequest.Update.add_depends_on`、`IssueRequest.Update.remove_depends_on`、`IssueRequest.Comments.comment_ids`、`IssueRequest.Search.queries` | 各 65534，受信封字段预算约束。issue 处理器执行更小的操作限制并返回拒绝。 |

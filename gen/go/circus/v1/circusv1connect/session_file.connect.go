@@ -43,9 +43,10 @@ type SessionFileServiceClient interface {
 	// Errors carry google.rpc.ErrorInfo:
 	// NOT_FOUND: NOT_FOUND (session), FILES_PATH_NOT_FOUND.
 	// INVALID_ARGUMENT: FILES_MAIN_SESSION_ONLY, FILES_INVALID_PATH,
-	// FILES_NOT_DIRECTORY, FILES_OUTSIDE_ROOT.
+	// FILES_NOT_DIRECTORY.
 	// FAILED_PRECONDITION: FILES_SESSION_ARCHIVED, FILES_FOLDER_NOT_READY.
 	// PERMISSION_DENIED: FILES_PERMISSION_DENIED.
+	// RESOURCE_EXHAUSTED: FILES_BUSY.
 	// UNAVAILABLE: FILES_DEVICE_OFFLINE, FILES_TIMEOUT.
 	ListSessionFiles(context.Context, *connect.Request[v1.ListSessionFilesRequest]) (*connect.Response[v1.ListSessionFilesResponse], error)
 }
@@ -85,9 +86,10 @@ type SessionFileServiceHandler interface {
 	// Errors carry google.rpc.ErrorInfo:
 	// NOT_FOUND: NOT_FOUND (session), FILES_PATH_NOT_FOUND.
 	// INVALID_ARGUMENT: FILES_MAIN_SESSION_ONLY, FILES_INVALID_PATH,
-	// FILES_NOT_DIRECTORY, FILES_OUTSIDE_ROOT.
+	// FILES_NOT_DIRECTORY.
 	// FAILED_PRECONDITION: FILES_SESSION_ARCHIVED, FILES_FOLDER_NOT_READY.
 	// PERMISSION_DENIED: FILES_PERMISSION_DENIED.
+	// RESOURCE_EXHAUSTED: FILES_BUSY.
 	// UNAVAILABLE: FILES_DEVICE_OFFLINE, FILES_TIMEOUT.
 	ListSessionFiles(context.Context, *connect.Request[v1.ListSessionFilesRequest]) (*connect.Response[v1.ListSessionFilesResponse], error)
 }

@@ -18,6 +18,15 @@ const (
 	markerBudget      = min(2*time.Second, deviceQueryBudget-time.Second)
 )
 
+func (c *Client) tryOutsideRead() bool {
+	select {
+	case c.outsideSlots <- struct{}{}:
+		return true
+	default:
+		return false
+	}
+}
+
 func (c *Client) deviceQuery(a *connection, q *circusv1.DeviceQuery) {
 	id := q.GetRequestId()
 	feature := wire.DeviceQueryFeature(q)
@@ -29,14 +38,11 @@ func (c *Client) deviceQuery(a *connection, q *circusv1.DeviceQuery) {
 	case feature == "":
 		c.replyDeviceQuery(a, id, circusv1.DeviceQueryError_CODE_UNSUPPORTED, nil)
 	default:
-		// Even permanently blocked previews must leave one slot for other queries.
-		if feature == wire.FeaturePreviewSessionFile {
-			select {
-			case c.previewSlots <- struct{}{}:
-			default:
-				c.replyDeviceQuery(a, id, circusv1.DeviceQueryError_CODE_BUSY, nil)
-				return
-			}
+		// Previews always need outside capacity. Listings only find out
+		// while walking the path on the worker goroutine.
+		if feature == wire.FeaturePreviewSessionFile && !c.tryOutsideRead() {
+			c.replyDeviceQuery(a, id, circusv1.DeviceQueryError_CODE_BUSY, nil)
+			return
 		}
 		select {
 		case c.querySlots <- struct{}{}:
@@ -45,7 +51,7 @@ func (c *Client) deviceQuery(a *connection, q *circusv1.DeviceQuery) {
 			go c.runDeviceQuery(a, q, feature, started, alarm)
 		default:
 			if feature == wire.FeaturePreviewSessionFile {
-				<-c.previewSlots
+				<-c.outsideSlots
 			}
 			c.replyDeviceQuery(a, id, circusv1.DeviceQueryError_CODE_BUSY, nil)
 		}
@@ -54,9 +60,13 @@ func (c *Client) deviceQuery(a *connection, q *circusv1.DeviceQuery) {
 
 func (c *Client) runDeviceQuery(a *connection, q *circusv1.DeviceQuery, feature string, started time.Time, alarm <-chan time.Time) {
 	defer func() { <-c.querySlots }()
-	if feature == wire.FeaturePreviewSessionFile {
-		defer func() { <-c.previewSlots }()
-	}
+	// Every exit after starting the worker waits for done, even on timeout.
+	outside := feature == wire.FeaturePreviewSessionFile
+	defer func() {
+		if outside {
+			<-c.outsideSlots
+		}
+	}()
 	id := q.GetRequestId()
 	if a.ctx.Err() != nil {
 		return
@@ -75,9 +85,12 @@ func (c *Client) runDeviceQuery(a *connection, q *circusv1.DeviceQuery, feature 
 			dir := q.GetListDirectory()
 			result.Outcome = &circusv1.DeviceQueryResult_ListDirectory{ListDirectory: c.directories.Read(ctx, dir.Path, dir.IncludeHidden)}
 		case wire.FeatureListSessionFiles:
-			result = c.opts.sessionFileHandler(ctx, q.GetListSessionFiles(), true)
+			result = c.opts.sessionFileHandler(ctx, q.GetListSessionFiles(), true, func() bool {
+				outside = c.tryOutsideRead()
+				return outside
+			})
 		case wire.FeaturePreviewSessionFile:
-			result = c.opts.sessionFileHandler(ctx, q.GetPreviewSessionFile(), false)
+			result = c.opts.sessionFileHandler(ctx, q.GetPreviewSessionFile(), false, nil)
 		}
 		result.RequestId = id
 		done <- result

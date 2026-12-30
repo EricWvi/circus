@@ -20,10 +20,15 @@ import (
 
 const maxSessionRawEntries = 20000
 
-// SessionFiles confines listings to the working directory. Previews follow
-// the device's normal path resolution, even outside that directory.
-// The link splits a successful preview into chunks after the read completes.
-func SessionFiles(ctx context.Context, q *pb.SessionFileQuery, list bool) *pb.DeviceQueryResult {
+var (
+	errSessionOutside = errors.New("link leaves the working directory")
+	errOutsideBusy    = errors.New("outside read slots are full")
+)
+
+// SessionFiles follows links in the requested path. The caller reserves a
+// slot for every preview up front. A listing calls tryOutside once, just
+// before it needs to follow a link outside the pinned root.
+func SessionFiles(ctx context.Context, q *pb.SessionFileQuery, list bool, tryOutside func() bool) *pb.DeviceQueryResult {
 	fail := func(code pb.DeviceQueryError_Code) *pb.DeviceQueryResult {
 		return &pb.DeviceQueryResult{Outcome: &pb.DeviceQueryResult_Error{Error: &pb.DeviceQueryError{Code: code}}}
 	}
@@ -32,39 +37,46 @@ func SessionFiles(ctx context.Context, q *pb.SessionFileQuery, list bool) *pb.De
 		len(root) > rawFileMaxPath || !wire.ValidSessionFilePath(q.GetPath(), list) {
 		return fail(pb.DeviceQueryError_CODE_FILES_INVALID_PATH)
 	}
-	result, err := readSessionPath(ctx, q, list)
+	result, err := readSessionPath(ctx, q, list, tryOutside)
 	if err == nil {
 		return result
 	}
 	if ctx.Err() != nil {
 		return fail(pb.DeviceQueryError_CODE_FILES_TIMEOUT)
 	}
+	return fail(sessionFileErrorCode(err, list))
+}
+
+func sessionFileErrorCode(err error, list bool) pb.DeviceQueryError_Code {
 	if errors.Is(err, syscall.ELOOP) || !list && (errors.Is(err, syscall.ENOTDIR) || errors.Is(err, syscall.ENAMETOOLONG)) {
-		return fail(pb.DeviceQueryError_CODE_FILES_NOT_FOUND)
+		return pb.DeviceQueryError_CODE_FILES_NOT_FOUND
 	}
 	if errors.Is(err, errRawType) {
-		return fail(pb.DeviceQueryError_CODE_FILES_NOT_REGULAR)
+		return pb.DeviceQueryError_CODE_FILES_NOT_REGULAR
+	}
+	if errors.Is(err, errOutsideBusy) {
+		return pb.DeviceQueryError_CODE_BUSY
 	}
 	switch rawFailureCode(err) {
-	case pb.RawFileResult_Failure_CODE_OUTSIDE_ROOT:
-		return fail(pb.DeviceQueryError_CODE_FILES_OUTSIDE_ROOT)
-	case pb.RawFileResult_Failure_CODE_NOT_FOUND:
-		return fail(pb.DeviceQueryError_CODE_FILES_NOT_FOUND)
+	case pb.RawFileResult_Failure_CODE_OUTSIDE_ROOT, pb.RawFileResult_Failure_CODE_NOT_FOUND:
+		// A directory can become an escaping link after classification.
+		// Treat the original path as gone and let a fresh request resolve it.
+		return pb.DeviceQueryError_CODE_FILES_NOT_FOUND
 	case pb.RawFileResult_Failure_CODE_NOT_REGULAR:
-		return fail(pb.DeviceQueryError_CODE_FILES_NOT_DIRECTORY)
+		return pb.DeviceQueryError_CODE_FILES_NOT_DIRECTORY
 	case pb.RawFileResult_Failure_CODE_PERMISSION_DENIED:
-		return fail(pb.DeviceQueryError_CODE_FILES_PERMISSION_DENIED)
+		return pb.DeviceQueryError_CODE_FILES_PERMISSION_DENIED
 	default:
-		return fail(pb.DeviceQueryError_CODE_FILES_IO)
+		return pb.DeviceQueryError_CODE_FILES_IO
 	}
 }
 
-func readSessionPath(ctx context.Context, q *pb.SessionFileQuery, list bool) (*pb.DeviceQueryResult, error) {
+func readSessionPath(ctx context.Context, q *pb.SessionFileQuery, list bool, tryOutside func() bool) (*pb.DeviceQueryResult, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	if list {
-		listing, err := listSessionFiles(ctx, q)
+		listing, err := listSessionFiles(ctx, q, tryOutside)
 		if err != nil {
 			return nil, err
 		}
@@ -148,7 +160,7 @@ type sessionRoot struct {
 	real     string
 }
 
-func listSessionFiles(ctx context.Context, q *pb.SessionFileQuery) (*pb.ListSessionFilesResponse, error) {
+func listSessionFiles(ctx context.Context, q *pb.SessionFileQuery, tryOutside func() bool) (*pb.ListSessionFilesResponse, error) {
 	// Require a directory even if the configured root has become a FIFO.
 	root, err := os.OpenRoot(q.Root + "/")
 	if err != nil {
@@ -160,19 +172,63 @@ func listSessionFiles(ctx context.Context, q *pb.SessionFileQuery) (*pb.ListSess
 		return nil, err
 	}
 	r := sessionRoot{root, q.Root, real}
-	name, info, err := r.resolve(ctx, q.Path)
-	if err != nil {
+	name, info, err := r.resolve(ctx, ".", q.Path, 0)
+	var dir *os.File
+	const flags = unix.O_DIRECTORY | unix.O_NONBLOCK
+	switch {
+	case errors.Is(err, errSessionOutside):
+		if !tryOutside() {
+			return nil, errOutsideBusy
+		}
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		// Let the kernel apply its link limit to the entire original path,
+		// including any links before the escape. Never reopen the named root.
+		pin, err := root.OpenFile(".", sessionDirFlags, 0)
+		if err != nil {
+			return nil, err
+		}
+		defer pin.Close()
+		fd, err := unix.Openat(int(pin.Fd()), q.Path, flags|unix.O_CLOEXEC, 0)
+		if err != nil {
+			return nil, err
+		}
+		dir = os.NewFile(uintptr(fd), q.Path)
+		name = r.returnedDirectory(dir)
+	case err != nil:
 		return nil, err
-	}
-	if !info.IsDir() {
+	case !info.IsDir():
 		return nil, syscall.ENOTDIR
-	}
-	dir, err := root.OpenFile(name, unix.O_DIRECTORY|unix.O_NONBLOCK, 0)
-	if err != nil {
-		return nil, err
+	default:
+		dir, err = root.OpenFile(name, flags, 0)
+		if err != nil {
+			return nil, err
+		}
 	}
 	defer dir.Close()
-	return r.list(ctx, dir.Readdirnames, name)
+	return r.list(ctx, dir.Readdirnames, int(dir.Fd()), name)
+}
+
+// An outside link may point back inside. Only resume resolving entries
+// through the root if it still names the same opened directory.
+func (r sessionRoot) returnedDirectory(dir *os.File) string {
+	path, err := sessionDirectoryPath(dir, r.real)
+	if err != nil {
+		return ""
+	}
+	name, ok := insideRoot(r.real, path)
+	if !ok {
+		return ""
+	}
+	info, err := r.Lstat(name)
+	if err != nil {
+		return ""
+	}
+	if opened, err := dir.Stat(); err == nil && os.SameFile(info, opened) {
+		return name
+	}
+	return ""
 }
 
 // Both spellings denote the pinned root. Strip only a complete prefix,
@@ -190,11 +246,10 @@ func (r sessionRoot) relativeTarget(target string) (string, bool) {
 	return "", false
 }
 
-// Walk link targets with the pinned root. Reject escapes before probing
-// the target, even when an outside link would eventually point back in.
-func (r sessionRoot) resolve(ctx context.Context, path string) (string, os.FileInfo, error) {
-	name := "."
-	for links := 0; path != ""; {
+// Stop before probing an outside target. Only an explicit request for
+// the path may continue beyond that point.
+func (r sessionRoot) resolve(ctx context.Context, name, path string, links int) (string, os.FileInfo, error) {
+	for path != "" {
 		if err := ctx.Err(); err != nil {
 			return "", nil, err
 		}
@@ -204,8 +259,8 @@ func (r sessionRoot) resolve(ctx context.Context, path string) (string, os.FileI
 		case "", ".":
 			continue
 		case "..":
-			if name == "." {
-				return "", nil, &outsideRootError{name, part, r.real}
+			if name == "." && r.real != "/" {
+				return "", nil, errSessionOutside
 			}
 			name = filepath.Dir(name)
 			continue
@@ -225,35 +280,106 @@ func (r sessionRoot) resolve(ctx context.Context, path string) (string, os.FileI
 			name = next
 			continue
 		}
-		links++
-		if links > 40 {
-			return "", nil, syscall.ELOOP
-		}
 		target, err := r.Readlink(next)
 		if err != nil {
 			return "", nil, err
 		}
-		if filepath.IsAbs(target) {
-			rel, ok := r.relativeTarget(target)
-			if !ok {
-				return "", nil, &outsideRootError{next, target, r.real}
-			}
-			target = rel
-			name = "."
-		}
-		if !filepath.IsLocal(filepath.Join(name, target)) {
-			return "", nil, &outsideRootError{next, target, r.real}
-		}
-		path = target
 		if more {
-			path += "/" + rest
+			rest = "/" + rest
 		}
+		return r.follow(ctx, name, target, rest, links+1)
 	}
 	info, err := r.Lstat(name)
 	return name, info, err
 }
 
-func (r sessionRoot) list(ctx context.Context, readNames func(int) ([]string, error), name string) (*pb.ListSessionFilesResponse, error) {
+func (r sessionRoot) follow(ctx context.Context, name, target, rest string, links int) (string, os.FileInfo, error) {
+	if links > 40 {
+		return "", nil, syscall.ELOOP
+	}
+	if filepath.IsAbs(target) {
+		rel, ok := r.relativeTarget(target)
+		if !ok {
+			return "", nil, errSessionOutside
+		}
+		name, target = ".", rel
+	}
+	// At the filesystem root, ".." stays at "/" even in a link target.
+	if r.real != "/" && !filepath.IsLocal(filepath.Join(name, target)) {
+		return "", nil, errSessionOutside
+	}
+	return r.resolve(ctx, name, target+rest, links)
+}
+
+func sessionLinkText(target string) string {
+	if !utf8.ValidString(target) {
+		return ""
+	}
+	if len(target) > wire.MaxSessionLinkTargetBytes {
+		end := wire.MaxSessionLinkTargetBytes
+		for end > 0 && !utf8.RuneStart(target[end]) {
+			end--
+		}
+		return target[:end]
+	}
+	return target
+}
+
+// Read each entry relative to the directory that supplied its name, even
+// if a link in the requested path has since been replaced. An empty name
+// means the directory is outside the root.
+func (r sessionRoot) entry(ctx context.Context, fd int, name, base string) (*pb.SessionFileEntry, error) {
+	var st unix.Stat_t
+	if err := unix.Fstatat(fd, base, &st, unix.AT_SYMLINK_NOFOLLOW); err != nil {
+		return nil, err
+	}
+	if st.Mode&unix.S_IFMT == unix.S_IFLNK {
+		return r.linkEntry(ctx, fd, name, base)
+	}
+	entry := &pb.SessionFileEntry{Name: base, Kind: pb.SessionFileEntry_KIND_OTHER}
+	switch st.Mode & unix.S_IFMT {
+	case unix.S_IFDIR:
+		entry.Kind = pb.SessionFileEntry_KIND_DIRECTORY
+	case unix.S_IFREG:
+		size := st.Size
+		entry.Kind, entry.SizeBytes = pb.SessionFileEntry_KIND_FILE, &size
+	}
+	return entry, nil
+}
+
+func (r sessionRoot) linkEntry(ctx context.Context, fd int, name, base string) (*pb.SessionFileEntry, error) {
+	var buf [wire.MaxSessionLinkTargetBytes + utf8.UTFMax]byte
+	n, err := unix.Readlinkat(fd, base, buf[:])
+	if errors.Is(err, unix.EINVAL) {
+		// The link was replaced between fstatat and readlinkat.
+		return nil, os.ErrNotExist
+	}
+	if err != nil {
+		return nil, err
+	}
+	target := string(buf[:n])
+	entry := &pb.SessionFileEntry{Name: base, Kind: pb.SessionFileEntry_KIND_OTHER, Symlink: true, LinkTarget: sessionLinkText(target)}
+	// Never resolve a truncated target as if it were the full path.
+	if name == "" || n == len(buf) {
+		entry.Kind = pb.SessionFileEntry_KIND_LINK
+		return entry, nil
+	}
+	_, info, err := r.follow(ctx, name, target, "", 1)
+	switch {
+	case errors.Is(err, errSessionOutside):
+		entry.Kind = pb.SessionFileEntry_KIND_LINK
+	case err != nil:
+		// Dangling and looping links remain OTHER.
+	case info.IsDir():
+		entry.Kind = pb.SessionFileEntry_KIND_DIRECTORY
+	case info.Mode().IsRegular():
+		size := info.Size()
+		entry.Kind, entry.SizeBytes = pb.SessionFileEntry_KIND_FILE, &size
+	}
+	return entry, nil
+}
+
+func (r sessionRoot) list(ctx context.Context, readNames func(int) ([]string, error), fd int, name string) (*pb.ListSessionFilesResponse, error) {
 	out := &pb.ListSessionFilesResponse{Root: r.supplied}
 	for raw := 0; raw < maxSessionRawEntries; {
 		if err := ctx.Err(); err != nil {
@@ -274,24 +400,12 @@ func (r sessionRoot) list(ctx context.Context, readNames func(int) ([]string, er
 			if !utf8.ValidString(base) {
 				continue
 			}
-			path := filepath.Join(name, base)
-			info, err := r.Lstat(path)
+			entry, err := r.entry(ctx, fd, name, base)
 			if errors.Is(err, os.ErrNotExist) {
 				continue
 			}
 			if err != nil {
 				return nil, err
-			}
-			entry := &pb.SessionFileEntry{Name: base, Kind: pb.SessionFileEntry_KIND_OTHER, Symlink: info.Mode()&os.ModeSymlink != 0}
-			if entry.Symlink {
-				_, info, _ = r.resolve(ctx, path)
-			}
-			switch {
-			case info != nil && info.IsDir():
-				entry.Kind = pb.SessionFileEntry_KIND_DIRECTORY
-			case info != nil && info.Mode().IsRegular():
-				size := info.Size()
-				entry.Kind, entry.SizeBytes = pb.SessionFileEntry_KIND_FILE, &size
 			}
 			out.Entries = append(out.Entries, entry)
 		}
@@ -310,8 +424,17 @@ func (r sessionRoot) list(ctx context.Context, readNames func(int) ([]string, er
 		return cmp.Compare(a.Name, b.Name)
 	})
 	if len(out.Entries) > wire.MaxSessionFileEntries {
-		out.Entries = out.Entries[:wire.MaxSessionFileEntries]
+		out.Entries = slices.Delete(out.Entries, wire.MaxSessionFileEntries, len(out.Entries))
 		out.Truncated = true
+	}
+	// Only displayed text consumes the budget. A shorter link later in
+	// the sorted listing may still fit after a longer one is omitted.
+	remaining := wire.MaxSessionListingLinkBytes
+	for _, entry := range out.Entries {
+		if len(entry.LinkTarget) > remaining {
+			entry.LinkTarget = ""
+		}
+		remaining -= len(entry.LinkTarget)
 	}
 	return out, nil
 }

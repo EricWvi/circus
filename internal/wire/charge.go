@@ -146,6 +146,7 @@ func Charge(m proto.Message, maxBytes int) (int64, error) {
 	}
 	nodes, fields := int64(0), int64(0)
 	payload := int64(0)
+	var linkBytes int
 	var walk func(protoreflect.Message, int) error
 	walk = func(msg protoreflect.Message, depth int) error {
 		nodes++
@@ -170,6 +171,12 @@ func Charge(m proto.Message, maxBytes int) (int64, error) {
 				case protoreflect.MessageKind:
 					return walk(v.Message(), depth+1)
 				case protoreflect.StringKind:
+					if f.FullName() == "circus.v1.SessionFileEntry.link_target" {
+						linkBytes += len(v.String())
+						if len(v.String()) > MaxSessionLinkTargetBytes || linkBytes > MaxSessionListingLinkBytes {
+							return ErrTooLarge
+						}
+					}
 					payload += int64(len(v.String()))
 				case protoreflect.BytesKind:
 					payload += int64(len(v.Bytes()))

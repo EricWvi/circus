@@ -10,7 +10,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file circus/v1/session_file.proto.
  */
 export const file_circus_v1_session_file: GenFile = /*@__PURE__*/
-  fileDesc("ChxjaXJjdXMvdjEvc2Vzc2lvbl9maWxlLnByb3RvEgljaXJjdXMudjEiOwoXTGlzdFNlc3Npb25GaWxlc1JlcXVlc3QSEgoKc2Vzc2lvbl9pZBgBIAEoCRIMCgRwYXRoGAIgASgJImkKGExpc3RTZXNzaW9uRmlsZXNSZXNwb25zZRIMCgRyb290GAEgASgJEiwKB2VudHJpZXMYAiADKAsyGy5jaXJjdXMudjEuU2Vzc2lvbkZpbGVFbnRyeRIRCgl0cnVuY2F0ZWQYAyABKAgi2gEKEFNlc3Npb25GaWxlRW50cnkSDAoEbmFtZRgBIAEoCRIuCgRraW5kGAIgASgOMiAuY2lyY3VzLnYxLlNlc3Npb25GaWxlRW50cnkuS2luZBIXCgpzaXplX2J5dGVzGAMgASgDSACIAQESDwoHc3ltbGluaxgEIAEoCCJPCgRLaW5kEhQKEEtJTkRfVU5TUEVDSUZJRUQQABISCg5LSU5EX0RJUkVDVE9SWRABEg0KCUtJTkRfRklMRRACEg4KCktJTkRfT1RIRVIQA0INCgtfc2l6ZV9ieXRlczJxChJTZXNzaW9uRmlsZVNlcnZpY2USWwoQTGlzdFNlc3Npb25GaWxlcxIiLmNpcmN1cy52MS5MaXN0U2Vzc2lvbkZpbGVzUmVxdWVzdBojLmNpcmN1cy52MS5MaXN0U2Vzc2lvbkZpbGVzUmVzcG9uc2VCNVozZ2l0aHViLmNvbS9FcmljV3ZpL2NpcmN1cy9nZW4vZ28vY2lyY3VzL3YxO2NpcmN1c3YxYgZwcm90bzM");
+  fileDesc("ChxjaXJjdXMvdjEvc2Vzc2lvbl9maWxlLnByb3RvEgljaXJjdXMudjEiOwoXTGlzdFNlc3Npb25GaWxlc1JlcXVlc3QSEgoKc2Vzc2lvbl9pZBgBIAEoCRIMCgRwYXRoGAIgASgJImkKGExpc3RTZXNzaW9uRmlsZXNSZXNwb25zZRIMCgRyb290GAEgASgJEiwKB2VudHJpZXMYAiADKAsyGy5jaXJjdXMudjEuU2Vzc2lvbkZpbGVFbnRyeRIRCgl0cnVuY2F0ZWQYAyABKAgi/gEKEFNlc3Npb25GaWxlRW50cnkSDAoEbmFtZRgBIAEoCRIuCgRraW5kGAIgASgOMiAuY2lyY3VzLnYxLlNlc3Npb25GaWxlRW50cnkuS2luZBIXCgpzaXplX2J5dGVzGAMgASgDSACIAQESDwoHc3ltbGluaxgEIAEoCBITCgtsaW5rX3RhcmdldBgFIAEoCSJeCgRLaW5kEhQKEEtJTkRfVU5TUEVDSUZJRUQQABISCg5LSU5EX0RJUkVDVE9SWRABEg0KCUtJTkRfRklMRRACEg4KCktJTkRfT1RIRVIQAxINCglLSU5EX0xJTksQBEINCgtfc2l6ZV9ieXRlczJxChJTZXNzaW9uRmlsZVNlcnZpY2USWwoQTGlzdFNlc3Npb25GaWxlcxIiLmNpcmN1cy52MS5MaXN0U2Vzc2lvbkZpbGVzUmVxdWVzdBojLmNpcmN1cy52MS5MaXN0U2Vzc2lvbkZpbGVzUmVzcG9uc2VCNVozZ2l0aHViLmNvbS9FcmljV3ZpL2NpcmN1cy9nZW4vZ28vY2lyY3VzL3YxO2NpcmN1c3YxYgZwcm90bzM");
 
 /**
  * @generated from message circus.v1.ListSessionFilesRequest
@@ -24,6 +24,7 @@ export type ListSessionFilesRequest = Message<"circus.v1.ListSessionFilesRequest
   /**
    * Empty for the working directory. Otherwise slash-separated relative
    * components without empty, "." or ".." components or NUL. Up to 4096 bytes.
+   * The device follows symbolic links in this path wherever they lead.
    *
    * @generated from field: string path = 2;
    */
@@ -90,9 +91,21 @@ export type SessionFileEntry = Message<"circus.v1.SessionFileEntry"> & {
   sizeBytes?: bigint | undefined;
 
   /**
+   * Links that stay inside take the target's kind and still set symlink.
+   *
    * @generated from field: bool symlink = 4;
    */
   symlink: boolean;
+
+  /**
+   * For a symlink of any kind, its own readlink text, up to 4096 bytes.
+   * For display only. In sorted entry order, include at most 2 MiB of
+   * link text per listing. Leave this empty for a non-link, invalid UTF-8
+   * or text that would exceed the remaining budget. Open links by path.
+   *
+   * @generated from field: string link_target = 5;
+   */
+  linkTarget: string;
 };
 
 /**
@@ -122,11 +135,23 @@ export enum SessionFileEntry_Kind {
   FILE = 2,
 
   /**
-   * Includes special files and broken or escaping symbolic links.
+   * Includes special files and broken or looping links within the root.
    *
    * @generated from enum value: KIND_OTHER = 3;
    */
   OTHER = 3,
+
+  /**
+   * An unresolved symbolic link, with symlink true and no size_bytes.
+   * Inside the working directory, stop at the first link whose text
+   * leaves it, without probing the target. Absolute links may use the
+   * supplied or resolved root. Outside, leave every link unresolved.
+   * List the entry's path to follow it. FILES_NOT_DIRECTORY means the
+   * client can try a preview.
+   *
+   * @generated from enum value: KIND_LINK = 4;
+   */
+  LINK = 4,
 }
 
 /**
@@ -147,9 +172,10 @@ export const SessionFileService: GenService<{
    * Errors carry google.rpc.ErrorInfo:
    * NOT_FOUND: NOT_FOUND (session), FILES_PATH_NOT_FOUND.
    * INVALID_ARGUMENT: FILES_MAIN_SESSION_ONLY, FILES_INVALID_PATH,
-   * FILES_NOT_DIRECTORY, FILES_OUTSIDE_ROOT.
+   * FILES_NOT_DIRECTORY.
    * FAILED_PRECONDITION: FILES_SESSION_ARCHIVED, FILES_FOLDER_NOT_READY.
    * PERMISSION_DENIED: FILES_PERMISSION_DENIED.
+   * RESOURCE_EXHAUSTED: FILES_BUSY.
    * UNAVAILABLE: FILES_DEVICE_OFFLINE, FILES_TIMEOUT.
    *
    * @generated from rpc circus.v1.SessionFileService.ListSessionFiles

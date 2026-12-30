@@ -29,7 +29,8 @@ A main session has one Files tab. Agent sessions have none.
 
 The tree starts at the session's working directory, the directory a new
 [terminal](terminal.md) starts in. Changing directory in a shell doesn't
-change it. The tree lists nothing outside that root.
+change it. You can follow a symbolic link in the tree to a directory or
+file outside that root.
 
 The device daemon, the circus program that runs on each device, does the
 reading. You can preview any regular file on the device that the operating
@@ -47,18 +48,20 @@ Files can be read when:
   still be being prepared on the device);
 - the device is online, and its daemon is recent enough to answer.
 
-The tree follows a symbolic link only while it stays inside the root.
+A link that leads outside the working directory shows up as a link.
+Press it to expand the directory or open the file it points to. The
+daemon can tell from the link's text when it leads outside. It waits
+until you press the link to look there, so a network drive that stops
+responding won't keep you from seeing the rest of the directory.
 
-- A link to a directory or a regular file inside the root shows as that
-  directory or file, marked as a link.
-- A link that leaves the root shows as an entry of another kind, even if
-  its target would lead back inside. When listing the directory, the
-  daemon decides this from the link itself, without touching the target.
-- If the working directory is itself reached through a symbolic link
-  (as `/tmp` is on macOS), an absolute link can use either the session's
+- In a directory outside the working directory, every symbolic link
+  waits for you to press it.
+- A link that stays inside shows as a directory or file, marked as a
+  link. If the working directory itself is reached through a link (as
+  `/tmp` is on macOS), an absolute link can use either the session's
   path to the root or its resolved path.
-- Broken links, links that loop, sockets, devices and FIFOs show as
-  another kind too. Only regular files have previews.
+- Broken or looping links inside the working directory show as another
+  kind, as do sockets, devices and FIFOs. Only regular files have previews.
 
 ## Limits
 
@@ -71,6 +74,9 @@ The tree follows a symbolic link only while it stays inside the root.
   the rest, each by name in byte order, and returns the first 5,000. When
   it stopped reading at 20,000 or left entries out, the listing says it is
   cut.
+- **Link text** takes up to 4096 bytes per link and 2 MiB per listing.
+  In the order shown, the daemon skips text that isn't valid UTF-8 or
+  won't fit in the space left. You can still open the link.
 - **Previews** follow the [Library](library-attachment.md)'s rules. PNG,
   JPEG, GIF and WebP images are shown up to 20 MiB and SVG up to 5 MiB; a
   larger image answers HTTP 413. Any other file is shown as text, its
@@ -85,9 +91,10 @@ The tree follows a symbolic link only while it stays inside the root.
   more from the start. For Linux virtual files in `/proc` and `/sys`, the
   daemon counts the bytes it reads, up to one byte past the preview limit
   so it can tell when the file is too large.
-- **Concurrent requests** share four slots on the device. Previews can use
-  at most three. If a file system stops responding, a timed-out request
-  keeps its slot until the operation returns.
+- **Concurrent requests** share four slots on the device. Previews and
+  listings that follow a link outside the working directory can use at
+  most three between them. If a file system stops responding, a timed-out
+  request keeps its slot until the operation returns.
 - **Time**: the device has five seconds for its file system work. A
   preview travels in chunks of up to 192 KiB, and the device has five
   seconds to write each one to its link. The control plane waits ten

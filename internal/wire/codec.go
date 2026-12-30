@@ -72,6 +72,7 @@ type decodeBudget struct {
 	nodes, fields int
 	repeated      [len(repeatedLimits)]int
 	resultBytes   int
+	linkBytes     int
 	agentOp       bool
 	sessionOp     protoreflect.Name
 	appendBytes   int
@@ -230,6 +231,12 @@ func scanMessage(d protoreflect.MessageDescriptor, data []byte, depth int, b *de
 					if len(raw) == 36 {
 						b.tunnelID = string(raw)
 					}
+				}
+			case "circus.v1.SessionFileEntry.link_target":
+				raw, _ := protowire.ConsumeBytes(data)
+				b.linkBytes += len(raw)
+				if typ != protowire.BytesType || len(raw) > MaxSessionLinkTargetBytes || b.linkBytes > MaxSessionListingLinkBytes {
+					return protocol("session link target size limit")
 				}
 			case "circus.v1.AttachmentTransferRequest.request_id":
 				if typ == protowire.VarintType {

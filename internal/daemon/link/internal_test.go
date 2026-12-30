@@ -87,6 +87,6 @@ func SetNativeMemoryHandlerForTest(o *Options, handler func(context.Context, *pb
 	o.scanNativeMemoryHandler = handler
 }
 
-func SetSessionFileHandlerForTest(o *Options, handler func(context.Context, *pb.SessionFileQuery, bool) *pb.DeviceQueryResult) {
+func SetSessionFileHandlerForTest(o *Options, handler func(context.Context, *pb.SessionFileQuery, bool, func() bool) *pb.DeviceQueryResult) {
 	o.sessionFileHandler = handler
 }

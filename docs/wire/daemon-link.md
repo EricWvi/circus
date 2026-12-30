@@ -111,19 +111,30 @@ the absolute working directory in `root` and the requested `path`, each
 at most 4096 UTF-8 bytes without NUL. An empty path names the working
 directory. Paths have no empty names, `.` or `..` components.
 
-Listings require a relative path. The daemon pins the resolved root and
-reads each symbolic link through that handle. An absolute link may name
-the root by its supplied or resolved path. The daemon strips the matching
-prefix at a component boundary and walks the rest from the pinned root.
-It rejects an escaping target before probing it, including at intermediate
-links. Listings mark such links as `OTHER`. Listing through one returns
-`CODE_FILES_OUTSIDE_ROOT`. A loop or a chain exceeding 40 links appears
-as `OTHER` and returns `CODE_FILES_NOT_FOUND` on access.
+Listings require a relative path. The daemon walks it from the pinned
+working directory. An absolute link may spell the root with the supplied
+or resolved path. The daemon strips a matching prefix at a component
+boundary. When a link would leave the root, the daemon reserves outside
+capacity before touching the target and lets the OS follow the path.
+A file returns `CODE_FILES_NOT_DIRECTORY`, a missing target or loop
+`CODE_FILES_NOT_FOUND`, and denied access `CODE_FILES_PERMISSION_DENIED`.
 
-A listing returns one `ListSessionFilesResponse` in a query result.
+For each entry the daemon checks the entry itself with `lstat` semantics.
+It sets `symlink` and copies the link's own text to `link_target` (up to
+4096 bytes, empty for invalid UTF-8). Inside the root it follows links
+until a target's spelling leaves the root. It reports `LINK` without
+probing that target, even if a later link might lead back inside. In an
+outside directory every symbolic link is `LINK`. A link that stays inside
+takes the target's kind, or `OTHER` if broken, looping or over 40 links.
+Only `FILE` has `size_bytes`.
+
 The daemon reads up to 20,000 names in batches of 256 and returns at most
-5,000 entries in [Files order](../features/files.md#limits). The 4 MiB
-query result envelope limit still applies.
+5,000 entries in [Files order](../features/files.md#limits). In that
+order, the daemon includes up to 2 MiB of `link_target` text in total.
+If a target would exceed the remaining budget, its field stays empty and
+later entries can use the remaining bytes. The daemon sends one
+`ListSessionFilesResponse` in a single query result within the 4 MiB
+envelope limit. The gateway waits up to ten seconds for that result.
 
 For previews, a leading `/` in `path` selects an absolute device path.
 Otherwise the path is relative to `root`. The OS follows links in either
@@ -146,10 +157,11 @@ chunk renews the gateway's ten-second wait. The entire preview query
 expires five minutes after it starts, even if data is still arriving.
 
 Both operations allow five seconds for filesystem work. A blocked syscall
-keeps its slot until it returns. Previews may occupy at most three of the
-four device query slots. The daemon allows five seconds for
-each preview chunk's socket write. Failures use `DeviceQueryError` with the
-`CODE_FILES_` codes in `daemon_link.proto` or a common query error.
+keeps its slot until it returns. All previews and listings that leave the
+working directory together occupy at most three of the four device query
+slots. The daemon allows five seconds for each preview chunk's socket
+write. Failures use `DeviceQueryError` with the `CODE_FILES_` codes in
+`daemon_link.proto` or a common query error.
 
 ### Directory picker and Git remote
 

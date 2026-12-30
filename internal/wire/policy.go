@@ -18,10 +18,12 @@ const FeatureListDirectory = "device_query.list_directory"
 const FeatureGitRemote = "device_query.git_remote"
 
 const (
-	FeatureListSessionFiles   = "device_query.list_session_files"
-	FeaturePreviewSessionFile = "device_query.preview_session_file"
-	MaxSessionFileEntries     = 5000
-	SessionFileChunkBytes     = 192 << 10
+	FeatureListSessionFiles    = "device_query.list_session_files"
+	FeaturePreviewSessionFile  = "device_query.preview_session_file"
+	MaxSessionFileEntries      = 5000
+	MaxSessionLinkTargetBytes  = 4096
+	MaxSessionListingLinkBytes = 2 << 20
+	SessionFileChunkBytes      = 192 << 10
 )
 
 // ValidSessionFilePath accepts the empty root and clean relative paths.

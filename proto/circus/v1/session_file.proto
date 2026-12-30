@@ -11,9 +11,10 @@ service SessionFileService {
   // Errors carry google.rpc.ErrorInfo:
   // NOT_FOUND: NOT_FOUND (session), FILES_PATH_NOT_FOUND.
   // INVALID_ARGUMENT: FILES_MAIN_SESSION_ONLY, FILES_INVALID_PATH,
-  // FILES_NOT_DIRECTORY, FILES_OUTSIDE_ROOT.
+  // FILES_NOT_DIRECTORY.
   // FAILED_PRECONDITION: FILES_SESSION_ARCHIVED, FILES_FOLDER_NOT_READY.
   // PERMISSION_DENIED: FILES_PERMISSION_DENIED.
+  // RESOURCE_EXHAUSTED: FILES_BUSY.
   // UNAVAILABLE: FILES_DEVICE_OFFLINE, FILES_TIMEOUT.
   rpc ListSessionFiles(ListSessionFilesRequest) returns (ListSessionFilesResponse);
 }
@@ -22,6 +23,7 @@ message ListSessionFilesRequest {
   string session_id = 1;
   // Empty for the working directory. Otherwise slash-separated relative
   // components without empty, "." or ".." components or NUL. Up to 4096 bytes.
+  // The device follows symbolic links in this path wherever they lead.
   string path = 2;
 }
 
@@ -38,12 +40,25 @@ message SessionFileEntry {
     KIND_UNSPECIFIED = 0;
     KIND_DIRECTORY = 1;
     KIND_FILE = 2;
-    // Includes special files and broken or escaping symbolic links.
+    // Includes special files and broken or looping links within the root.
     KIND_OTHER = 3;
+    // An unresolved symbolic link, with symlink true and no size_bytes.
+    // Inside the working directory, stop at the first link whose text
+    // leaves it, without probing the target. Absolute links may use the
+    // supplied or resolved root. Outside, leave every link unresolved.
+    // List the entry's path to follow it. FILES_NOT_DIRECTORY means the
+    // client can try a preview.
+    KIND_LINK = 4;
   }
   string name = 1;
   Kind kind = 2;
   // Present for regular files, including empty ones.
   optional int64 size_bytes = 3;
+  // Links that stay inside take the target's kind and still set symlink.
   bool symlink = 4;
+  // For a symlink of any kind, its own readlink text, up to 4096 bytes.
+  // For display only. In sorted entry order, include at most 2 MiB of
+  // link text per listing. Leave this empty for a non-link, invalid UTF-8
+  // or text that would exceed the remaining budget. Open links by path.
+  string link_target = 5;
 }

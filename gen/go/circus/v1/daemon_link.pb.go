@@ -415,7 +415,6 @@ const (
 	DeviceQueryError_CODE_FILES_INVALID_PATH      DeviceQueryError_Code = 5
 	DeviceQueryError_CODE_FILES_NOT_FOUND         DeviceQueryError_Code = 6
 	DeviceQueryError_CODE_FILES_NOT_DIRECTORY     DeviceQueryError_Code = 7
-	DeviceQueryError_CODE_FILES_OUTSIDE_ROOT      DeviceQueryError_Code = 8
 	DeviceQueryError_CODE_FILES_PERMISSION_DENIED DeviceQueryError_Code = 9
 	DeviceQueryError_CODE_FILES_TIMEOUT           DeviceQueryError_Code = 10
 	DeviceQueryError_CODE_FILES_NOT_REGULAR       DeviceQueryError_Code = 11
@@ -433,7 +432,6 @@ var (
 		5:  "CODE_FILES_INVALID_PATH",
 		6:  "CODE_FILES_NOT_FOUND",
 		7:  "CODE_FILES_NOT_DIRECTORY",
-		8:  "CODE_FILES_OUTSIDE_ROOT",
 		9:  "CODE_FILES_PERMISSION_DENIED",
 		10: "CODE_FILES_TIMEOUT",
 		11: "CODE_FILES_NOT_REGULAR",
@@ -448,7 +446,6 @@ var (
 		"CODE_FILES_INVALID_PATH":      5,
 		"CODE_FILES_NOT_FOUND":         6,
 		"CODE_FILES_NOT_DIRECTORY":     7,
-		"CODE_FILES_OUTSIDE_ROOT":      8,
 		"CODE_FILES_PERMISSION_DENIED": 9,
 		"CODE_FILES_TIMEOUT":           10,
 		"CODE_FILES_NOT_REGULAR":       11,
@@ -3057,10 +3054,10 @@ func (x *StopSessionJobs) GetSessionId() string {
 // if the link closes before the result arrives, the control plane fails the
 // request. It has no ordering relative to calls, ListJobs or
 // StopSessionJobs and is never a barrier. The daemon answers every
-// DeviceQuery it receives with one DeviceQueryResult (a sequence for a file preview) carrying the same
-// request_id, including queries it cannot parse or does not support. The
-// control plane sends a query type only to a daemon whose Hello.features
-// lists it.
+// DeviceQuery with one DeviceQueryResult or, for a file preview, a sequence
+// of chunks carrying the same request_id. Even malformed or unsupported
+// queries get a reply. The control plane sends a query type only to a
+// daemon whose Hello.features lists it.
 type DeviceQuery struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Required: 1-128 bytes, charset [A-Za-z0-9_-]; unique among the link's
@@ -3327,9 +3324,10 @@ func (*DeviceQueryResult_ListSessionFiles) isDeviceQueryResult_Outcome() {}
 func (*DeviceQueryResult_PreviewSessionFile) isDeviceQueryResult_Outcome() {}
 
 // List and preview use device_query.list_session_files and
-// device_query.preview_session_file respectively. Listings walk the pinned
-// root and reject escaping links before touching their targets. Previews
-// follow links anywhere on the device and read only regular files.
+// device_query.preview_session_file respectively. Both follow links in the
+// requested path anywhere on the device. Listings use the pinned root until
+// the path leaves it. Outside listings and all previews share three of the
+// four device query slots. Entry classification follows SessionFileEntry.
 type SessionFileQuery struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The absolute working directory supplied by the control plane.
@@ -7686,10 +7684,10 @@ const file_circus_v1_daemon_link_proto_rawDesc = "" +
 	"size_bytes\x18\x01 \x01(\x03R\tsizeBytes\x12\x16\n" +
 	"\x06offset\x18\x02 \x01(\rR\x06offset\x12\x12\n" +
 	"\x04data\x18\x03 \x01(\fR\x04data\x12\x12\n" +
-	"\x04more\x18\x04 \x01(\bR\x04more\"\xab\x03\n" +
+	"\x04more\x18\x04 \x01(\bR\x04more\"\x94\x03\n" +
 	"\x10DeviceQueryError\x124\n" +
 	"\x04code\x18\x01 \x01(\x0e2 .circus.v1.DeviceQueryError.CodeR\x04code\x12\x18\n" +
-	"\amessage\x18\x02 \x01(\tR\amessage\"\xc6\x02\n" +
+	"\amessage\x18\x02 \x01(\tR\amessage\"\xaf\x02\n" +
 	"\x04Code\x12\x14\n" +
 	"\x10CODE_UNSPECIFIED\x10\x00\x12\x10\n" +
 	"\fCODE_INVALID\x10\x01\x12\x14\n" +
@@ -7698,13 +7696,12 @@ const file_circus_v1_daemon_link_proto_rawDesc = "" +
 	"\x12CODE_SHUTTING_DOWN\x10\x04\x12\x1b\n" +
 	"\x17CODE_FILES_INVALID_PATH\x10\x05\x12\x18\n" +
 	"\x14CODE_FILES_NOT_FOUND\x10\x06\x12\x1c\n" +
-	"\x18CODE_FILES_NOT_DIRECTORY\x10\a\x12\x1b\n" +
-	"\x17CODE_FILES_OUTSIDE_ROOT\x10\b\x12 \n" +
+	"\x18CODE_FILES_NOT_DIRECTORY\x10\a\x12 \n" +
 	"\x1cCODE_FILES_PERMISSION_DENIED\x10\t\x12\x16\n" +
 	"\x12CODE_FILES_TIMEOUT\x10\n" +
 	"\x12\x1a\n" +
 	"\x16CODE_FILES_NOT_REGULAR\x10\v\x12\x11\n" +
-	"\rCODE_FILES_IO\x10\f\"\xa3\x02\n" +
+	"\rCODE_FILES_IO\x10\f\"\x04\b\b\x10\b\"\xa3\x02\n" +
 	"\x0eRawFileRequest\x12\x1d\n" +
 	"\n" +
 	"request_id\x18\x01 \x01(\tR\trequestId\x12\x12\n" +

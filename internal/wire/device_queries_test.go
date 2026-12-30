@@ -63,4 +63,19 @@ func TestSessionFileQueryBounds(t *testing.T) {
 	check(true)
 	listing.Entries = append(listing.Entries, listing.Entries[0])
 	check(false)
+
+	// Even with maximum-length names and file metadata, the full text
+	// budget fits in a single directory result.
+	listing.Entries = listing.Entries[:wire.MaxSessionFileEntries]
+	const full = wire.MaxSessionListingLinkBytes / wire.MaxSessionLinkTargetBytes
+	for _, entry := range listing.Entries[:full] {
+		entry.LinkTarget = strings.Repeat("x", wire.MaxSessionLinkTargetBytes)
+	}
+	check(true)
+	listing.Entries[full].LinkTarget = "x"
+	check(false)
+	listing.Entries[full].LinkTarget = ""
+	listing.Entries[1].LinkTarget = ""
+	listing.Entries[0].LinkTarget += "x"
+	check(false)
 }

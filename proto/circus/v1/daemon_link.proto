@@ -546,10 +546,10 @@ message StopSessionJobs {
 // if the link closes before the result arrives, the control plane fails the
 // request. It has no ordering relative to calls, ListJobs or
 // StopSessionJobs and is never a barrier. The daemon answers every
-// DeviceQuery it receives with one DeviceQueryResult (a sequence for a file preview) carrying the same
-// request_id, including queries it cannot parse or does not support. The
-// control plane sends a query type only to a daemon whose Hello.features
-// lists it.
+// DeviceQuery with one DeviceQueryResult or, for a file preview, a sequence
+// of chunks carrying the same request_id. Even malformed or unsupported
+// queries get a reply. The control plane sends a query type only to a
+// daemon whose Hello.features lists it.
 message DeviceQuery {
   // Required: 1-128 bytes, charset [A-Za-z0-9_-]; unique among the link's
   // outstanding queries.
@@ -576,9 +576,10 @@ message DeviceQueryResult {
 }
 
 // List and preview use device_query.list_session_files and
-// device_query.preview_session_file respectively. Listings walk the pinned
-// root and reject escaping links before touching their targets. Previews
-// follow links anywhere on the device and read only regular files.
+// device_query.preview_session_file respectively. Both follow links in the
+// requested path anywhere on the device. Listings use the pinned root until
+// the path leaves it. Outside listings and all previews share three of the
+// four device query slots. Entry classification follows SessionFileEntry.
 message SessionFileQuery {
   // The absolute working directory supplied by the control plane.
   string root = 1;
@@ -615,7 +616,7 @@ message DeviceQueryError {
     CODE_FILES_INVALID_PATH = 5;
     CODE_FILES_NOT_FOUND = 6;
     CODE_FILES_NOT_DIRECTORY = 7;
-    CODE_FILES_OUTSIDE_ROOT = 8;
+    reserved 8;
     CODE_FILES_PERMISSION_DENIED = 9;
     CODE_FILES_TIMEOUT = 10;
     CODE_FILES_NOT_REGULAR = 11;
