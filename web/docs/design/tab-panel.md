@@ -258,7 +258,11 @@ session: "don't collapse for the panel".
 - **No flash**: a session's page whose panel is shown has the sidebar
   collapsed from the first frame (what this browser keeps is read before
   the page renders), and switching sessions shows no sidebar in between.
-  Showing or hiding the panel runs the sidebar's own animation.
+  Showing or hiding the panel moves the sidebar at once as well, without
+  its animation: the panel takes its room in one frame, and a sidebar that
+  slid away meanwhile would squeeze the conversation first and widen it
+  after, wrapping its text twice. The user's own toggling keeps the
+  animation.
 - The floating sidebar shows over the page while the sidebar is collapsed,
   whatever collapsed it.
 - **Where**: the flag is kept with the session's panel

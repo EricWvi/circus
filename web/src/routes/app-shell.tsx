@@ -69,8 +69,9 @@ export function AppShell() {
  * session keeps it. Beside a shown panel the button and shortcut set and
  * clear the session's flag instead of the user's setting (see `change`):
  * the automatic collapse never writes the user's setting. `instant`: the page
- * changed to another session or page, so the sidebar takes its state at
- * once, without its animation.
+ * changed to another session or page, or the session's panel was shown or
+ * hidden, so the sidebar takes its state at once, without its animation
+ * (the user's own toggling keeps it).
  */
 function useSidebarOpen() {
   const sessionId = useMatch("/p/:projectId/s/:sessionId")?.params.sessionId
@@ -88,6 +89,15 @@ function useSidebarOpen() {
   const [instant, setInstant] = useState(false)
   if (page !== sessionId) {
     setPage(sessionId)
+    setInstant(true)
+  }
+  // The panel showing or hiding moves the sidebar at once too: the panel
+  // takes its room in one frame, and a sidebar that slid away meanwhile
+  // would squeeze the conversation first and widen it after, wrapping its
+  // text twice.
+  const [panelShown, setPanelShown] = useState(panel.shown)
+  if (panelShown !== panel.shown) {
+    setPanelShown(panel.shown)
     setInstant(true)
   }
   useEffect(() => {
