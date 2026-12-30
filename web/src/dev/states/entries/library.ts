@@ -107,9 +107,18 @@ async function open(p: Play, name: string) {
 /** The attachments demo session, with its attachments seeded. */
 const ATTACHMENTS_ROUTE = "/p/circus/s/attachments-demo"
 
-/** Opens the session's attachment list from its header. */
+/** A new tab's "Attachments" card: the panel's toggle shows a new tab when it has none, "+" opens one otherwise. */
+async function attachmentsCard(p: Play) {
+  if (!p.has("region", p.t("tabPanel.open"))) {
+    if (p.has("button", p.t("tabPanel.newTab"))) await p.click("button", p.t("tabPanel.newTab"))
+    else await p.click("button", p.t("tabPanel.show"))
+  }
+  await p.click("button", p.t("attachments.title"), { within: await p.find("region", p.t("tabPanel.open")) })
+}
+
+/** Opens the session's attachment list from a new tab. */
 async function openAttachments(p: Play) {
-  await p.click("button", p.t("attachments.title"))
+  await attachmentsCard(p)
   await p.find("list", p.t("attachments.title"))
 }
 
@@ -714,7 +723,7 @@ export const libraryEntries: Entry[] = [
         title: { en: "No attachments", zh: "没有附件" },
         route: "/p/circus/s/web-vite",
         play: async (p) => {
-          await p.click("button", p.t("attachments.title"))
+          await attachmentsCard(p)
           await p.findText(p.t("attachments.empty"))
         },
       },

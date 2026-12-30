@@ -9,8 +9,6 @@ import type { LibraryRef, LibraryTarget } from "@/lib/library-refs"
 export interface TabPanelControl {
   /** Shows `ref` (a Library item, or an attachment of the session): selects its tab, or opens one. */
   open(ref: LibraryRef): void
-  /** Opens or selects the session's attachments; null where the page has none (an agent's). */
-  openAttachments: (() => void) | null
   /**
    * Opens or selects a file's tab, by its path as a file's tab keeps it
    * (`fileTabPath`); null where the page has no file tabs (an agent's).
@@ -18,8 +16,6 @@ export interface TabPanelControl {
   openFile: ((path: string) => void) | null
   /** The reference whose tab is selected while the panel shows; null otherwise. */
   current: LibraryTarget | null
-  /** The attachments' tab is selected while the panel shows. */
-  listing: boolean
   /** The session whose attachments the page's references name; null where there are none. */
   sessionId: string | null
   /** The panel is shown. */

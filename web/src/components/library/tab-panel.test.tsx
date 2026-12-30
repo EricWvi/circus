@@ -10,7 +10,6 @@ import type { LibraryRef } from "@/lib/library-refs"
 import { PANEL_WIDTH_KEY, TAB_PANEL_STORAGE_KEY } from "@/lib/tab-panel"
 import { advance, renderWithBackend } from "@/test/render"
 
-import { AttachmentsButton } from "./attachments-pane"
 import { LibraryRefChip } from "./library-chip"
 import { TabPanelLayout, TabPanelToggle } from "./tab-panel"
 
@@ -33,7 +32,6 @@ function Page({ agent = false }: { agent?: boolean }) {
     <TabPanelLayout key={sessionId} sessionId={sessionId} agent={agent}>
       <div data-testid="conversation">
         <header data-testid="title-row">
-          <AttachmentsButton />
           <TabPanelToggle />
         </header>
         {REFS.map((ref) => (
@@ -325,7 +323,6 @@ describe("the session page's tab panel", () => {
     await advance(50)
     expect(tabTitles()).toEqual(["notes.md", "Attachments"])
     expect(within(content()!).getByRole("heading", { name: "Attachments" })).toBeTruthy()
-    expect(screen.getByRole("button", { name: "Attachments", pressed: true })).toBeTruthy()
     // Another new tab's card selects that tab; the new tab goes.
     fireEvent.click(within(panel()!).getByRole("button", { name: "New tab" }))
     await advance(50)
@@ -339,19 +336,23 @@ describe("the session page's tab panel", () => {
     expect(selectedTab()).toBe("Attachments")
   })
 
-  it("opens or selects the attachments' one tab from the header's button, shown again if hidden", async () => {
+  it("has no button for the attachments in the title row: they open from a new tab's card, and select their one tab", async () => {
     await renderPanel()
-    const button = () => screen.getByRole("button", { name: "Attachments" })
-    expect(button().getAttribute("aria-pressed")).toBe("false")
-    fireEvent.click(button())
+    expect(screen.queryByRole("button", { name: "Attachments" })).toBeNull()
+    // Showing the panel with no tabs shows a new tab; its card opens them.
+    fireEvent.click(toggle()!)
+    await advance(50)
+    fireEvent.click(within(content()!).getByRole("button", { name: "Attachments" }))
     await advance(50)
     expect(tabTitles()).toEqual(["Attachments"])
-    expect(button().getAttribute("aria-pressed")).toBe("true")
     await openRef("notes.md")
-    expect(button().getAttribute("aria-pressed")).toBe("false")
     fireEvent.click(hideButton())
     await advance(50)
-    fireEvent.click(button())
+    fireEvent.click(toggle()!)
+    await advance(50)
+    fireEvent.click(within(panel()!).getByRole("button", { name: "New tab" }))
+    await advance(50)
+    fireEvent.click(within(content()!).getByRole("button", { name: "Attachments" }))
     await advance(50)
     expect(tabTitles()).toEqual(["Attachments", "notes.md"])
     expect(selectedTab()).toBe("Attachments")

@@ -12,7 +12,6 @@ import { useClient } from "@/api/context"
 import { loadedAttachments, useSessionAttachments } from "@/api/library-hooks"
 import type { LibraryItem } from "@/api/types"
 import { Button } from "@/components/ui/button"
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Spinner } from "@/components/ui/spinner"
 import { useOverlayFocus } from "@/hooks/use-overlay-focus"
@@ -23,34 +22,8 @@ import { cn } from "@/lib/utils"
 
 import { SaveAttachmentDialog } from "./attachment-actions"
 import { LibraryIcon } from "./library-chip"
-import { useTabPanel } from "./tab-panel-context"
 
 const actionClass = "text-muted-foreground hover:text-foreground"
-
-/** The session header's button that opens or selects its attachments' tab; none where the page has none. */
-export function AttachmentsButton() {
-  const { t } = useTranslation()
-  const panel = useTabPanel()
-  const openAttachments = panel?.openAttachments
-  if (!openAttachments) return null
-  return (
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          aria-label={t("attachments.title")}
-          aria-pressed={panel.listing}
-          data-attachments-button
-          onClick={() => openAttachments()}
-        >
-          <PaperclipIcon />
-        </Button>
-      </TooltipTrigger>
-      <TooltipContent side="bottom">{t("attachments.title")}</TooltipContent>
-    </Tooltip>
-  )
-}
 
 export function AttachmentsPane({
   sessionId,

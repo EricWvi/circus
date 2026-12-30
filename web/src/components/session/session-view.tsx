@@ -38,7 +38,6 @@ import {
 import { IssueProjectContext } from "@/components/issues/issue-context"
 import { CodePreviewProvider } from "@/components/ai-elements/code-preview"
 import { CodeScrollContext } from "@/components/ai-elements/code-preview-context"
-import { AttachmentsButton } from "@/components/library/attachments-pane"
 import { TabPanelLayout, TabPanelToggle } from "@/components/library/tab-panel"
 import { SessionFiles } from "@/components/files/files-context"
 import { TerminalSession } from "@/components/terminal/terminal-session"
@@ -609,7 +608,6 @@ export function SessionView({
                 <AgentIndicator agents={agents} />
                 {/* The session's repository state will sit beside its Ledger. */}
                 <LedgerButton ref={ledgerButton} status={ledger} onOpen={() => openLedger(true)} />
-                <AttachmentsButton />
                 <DeviceMark device={session.device} offline={deviceOffline} className="hidden @4xl:inline-flex" />
                 {/* In a narrow header, the folder's badge and banner already say it. */}
                 {deviceOffline && !waitsForFolder && (

@@ -39,6 +39,25 @@ async function renderDemo(
 }
 
 const panel = () => document.querySelector<HTMLElement>("aside[data-tab-panel]")!
+
+/**
+ * Opens the session's attachments from a new tab's card (the title row has
+ * no button for them): the panel's toggle shows a new tab when it has no
+ * tabs, "+" opens one otherwise. Names by the language the page is in.
+ */
+async function openAttachmentsTab(names = { show: /^Show tabs/, newTab: "New tab", open: "Open", attachments: "Attachments" }) {
+  const toggle = screen.queryByRole("button", { name: names.show })
+  if (toggle) {
+    fireEvent.click(toggle)
+    await advance(50)
+  }
+  if (!within(panel()).queryByRole("region", { name: names.open })) {
+    fireEvent.click(within(panel()).getByRole("button", { name: names.newTab }))
+    await advance(50)
+  }
+  fireEvent.click(within(within(panel()).getByRole("region", { name: names.open })).getByRole("button", { name: names.attachments }))
+  await advance(50)
+}
 const userMessages = () => Array.from(document.querySelectorAll<HTMLElement>("[data-user-message]"))
 const chipNames = (root: Element) =>
   Array.from(root.querySelectorAll("[data-attachment-ref] [data-chip-name]"), (n) => n.textContent)
@@ -111,8 +130,7 @@ describe("a session's attachments in its messages", () => {
 
 describe("the attachment list", () => {
   async function openList() {
-    fireEvent.click(screen.getByRole("button", { name: "Attachments" }))
-    await advance(50)
+    await openAttachmentsTab()
     return within(panel()).getByRole("list", { name: "Attachments" })
   }
   const row = (id: string) => document.querySelector<HTMLElement>(`[data-attachment-row="${id}"]`)!
@@ -120,7 +138,6 @@ describe("the attachment list", () => {
   it("lists every attachment, newest first, with who added it, its versions and size", async () => {
     await renderDemo()
     const list = await openList()
-    expect(screen.getByRole("button", { name: "Attachments" }).getAttribute("aria-pressed")).toBe("true")
     expect(Array.from(list.querySelectorAll<HTMLElement>("[data-attachment-row]"), (r) => r.dataset.attachmentRow)).toEqual([
       "att_demo_report",
       "att_demo_fixtures",
@@ -209,7 +226,7 @@ describe("the attachment list", () => {
   it("says so in Chinese", async () => {
     await i18n.changeLanguage("zh-CN")
     await renderDemo()
-    fireEvent.click(screen.getByRole("button", { name: "附件" }))
+    await openAttachmentsTab({ show: /^显示标签页/, newTab: "新标签页", open: "打开", attachments: "附件" })
     await advance(50)
     expect(row("att_demo_report").querySelector("[data-attachment-meta]")!.textContent).toBe("来自模型 · 3 个版本 · 141 B")
     expect(row("att_demo_trace").querySelector("[data-cleared]")!.textContent).toBe("已清理")
@@ -281,7 +298,7 @@ describe("attachments the model changes", () => {
   it("show the new version at once in the panel open on the latest, once the model's upload ends", async () => {
     await renderDemo()
     await send("attachment upload")
-    fireEvent.click(screen.getByRole("button", { name: "Attachments" }))
+    await openAttachmentsTab()
     await advance(50)
     fireEvent.click(within(panel()).getByRole("button", { name: "Open report-2026-12.md" }))
     await advance(50)
@@ -298,7 +315,7 @@ describe("attachments the model changes", () => {
 
   it("list the new one in the attachment list as soon as the upload ends", async () => {
     await renderDemo()
-    fireEvent.click(screen.getByRole("button", { name: "Attachments" }))
+    await openAttachmentsTab()
     await advance(50)
     expect(within(panel()).queryByRole("button", { name: "Open report-2026-12.md" })).toBeNull()
     await send("attachment upload")

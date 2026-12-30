@@ -16,7 +16,6 @@ import {
   MAX_STORED_PANELS,
   MAX_TREE_PATH,
   navigate,
-  openAttachments,
   openFiles,
   openNewTab,
   openPreview,
@@ -74,8 +73,13 @@ describe("a session's tab panel", () => {
   })
 
   it("has one attachments tab, which a new tab's card selects when it is there", () => {
-    let state = openAttachments(EMPTY_PANEL)
-    state = openAttachments(openPreview(state, NOTES))
+    // The attachments open from a new tab's card only.
+    const viaCard = (from: typeof EMPTY_PANEL) => {
+      const withNew = openNewTab(from)
+      return chooseAttachments(withNew, withNew.selected!)
+    }
+    let state = viaCard(EMPTY_PANEL)
+    state = viaCard(openPreview(state, NOTES))
     expect(titles(state)).toEqual(["attachments", "notes.md"])
     expect(selectedOf(state, rowOf(state, []))).toBe(state.order[0])
     state = openNewTab(state)

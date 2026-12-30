@@ -133,8 +133,8 @@ with one tab, "Close tabs to the right" on the last tab).
   it, Back, another version) stays inside its tab, and the tab keeps the
   reference it was opened with, so pressing that reference still selects it.
 - **Attachments**: the session's attachments. There is at most one such
-  tab. The header's attachments button opens it, or selects it as it is;
-  the new tab's card does the same. A file opened from the list shows in
+  tab. The new tab's card opens it, or selects it as it is; the title row
+  has no button for it. A file opened from the list shows in
   that tab, with Back to the list.
 - **Terminal**: a shell on the session's device, one of the server's
   terminals of the session (see [Terminals](terminal.md)). Its tab comes
@@ -224,8 +224,8 @@ session's device) starts with one row
 - A folder's listing keeps its own line of counts under the row; an
   image keeps its own row with Fit and Actual size.
 
-Pressing a reference or the attachments button while the panel is hidden
-shows the panel with that tab selected. A new preview tab goes at the end
+Pressing a reference while the panel is hidden shows the panel with that
+tab selected. A new preview tab goes at the end
 of the row.
 
 ## The sidebar
@@ -303,7 +303,7 @@ panels when it rebuilds its data, and the tests clear them after each test.
 ## Focus
 
 - What a newly selected tab shows takes focus: a tab opened from a
-  reference, the attachments button, "+", a card, a tab pressed with the
+  reference, "+", a card, a tab pressed with the
   pointer, the panel shown by its toggle or the shortcut, a file opened in a
   tab or Back. The control that led there is often gone, and focus would
   otherwise fall out of the page. Inside the content, the element marked

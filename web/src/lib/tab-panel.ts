@@ -172,13 +172,6 @@ export function openPreview(state: TabPanelState, ref: LibraryRef): TabPanelStat
   return append(state, { id: newId("preview"), kind: "preview", origin: { ...targetOf(ref), name: ref.name }, view: { ref } })
 }
 
-/** Shows the attachments: selects their tab as it is, or opens one at the end. */
-export function openAttachments(state: TabPanelState): TabPanelState {
-  const existing = state.tabs.find((tab) => tab.kind === "attachments")
-  if (existing) return { ...state, shown: true, selected: existing.id }
-  return append(state, { id: newId("attachments"), kind: "attachments", place: "attachments" })
-}
-
 /** Shows the session's files: selects their tab as it is, or opens one at the end. */
 export function openFiles(state: TabPanelState): TabPanelState {
   const existing = state.tabs.find((tab) => tab.kind === "files")

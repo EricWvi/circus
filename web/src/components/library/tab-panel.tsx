@@ -45,7 +45,6 @@ import {
   MAX_PANEL_SHARE,
   MIN_PANEL_SHARE,
   navigate,
-  openAttachments,
   openNewTab,
   openPreview,
   openSessionFile,
@@ -345,10 +344,8 @@ export function TabPanelLayout({
   const control = useMemo<TabPanelControl>(
     () => ({
       open: (ref: LibraryRef) => update((s) => openPreview(s, ref)),
-      openAttachments: agent ? null : () => update(openAttachments),
       openFile: agent ? null : (path: string) => update((s) => openSessionFile(s, path)),
       current: shown && selected?.kind === "preview" ? selected.origin : null,
-      listing: shown && selected?.kind === "attachments",
       sessionId: agent ? null : sessionId,
       shown,
       toggle,

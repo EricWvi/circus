@@ -22,10 +22,8 @@ const MARKDOWN = [
 /** A panel's control that only records what is opened. */
 const control = (open: TabPanelControl["open"], sessionId: string | null): TabPanelControl => ({
   open,
-  openAttachments: null,
   openFile: null,
   current: null,
-  listing: false,
   sessionId,
   shown: false,
   toggle: null,
