@@ -17,7 +17,7 @@
 // the automatic reads), the row with focus and the scroll are kept with
 // the tab.
 
-import { ChevronRightIcon, ChevronsDownUpIcon, FolderIcon, FolderOpenIcon, FolderTreeIcon, Link2Icon, LinkIcon, RefreshCwIcon } from "lucide-react"
+import { ChevronRightIcon, CopyMinusIcon, FolderIcon, FolderOpenIcon, FolderTreeIcon, Link2Icon, LinkIcon, RefreshCwIcon } from "lucide-react"
 import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react"
 import { useTranslation } from "react-i18next"
 
@@ -465,7 +465,7 @@ function FilesTree({
             onClick={collapseAll}
             data-files-collapse
           >
-            <ChevronsDownUpIcon />
+            <CopyMinusIcon />
           </Button>
         </HeaderTip>
         <HeaderTip label={t("files.refresh")}>
