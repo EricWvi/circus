@@ -512,7 +512,7 @@ export function EventItem({
       return (
         <div className="flex items-center gap-3 text-xs text-muted-foreground">
           <span className="h-0 flex-1 border-t border-dashed" aria-hidden />
-          <span className="max-w-[80%] text-center text-pretty">{t("session.historyGap", { agent: agentName(agent) })}</span>
+          <span className="max-w-[80%] text-center">{t("session.historyGap", { agent: agentName(agent) })}</span>
           <span className="h-0 flex-1 border-t border-dashed" aria-hidden />
         </div>
       )

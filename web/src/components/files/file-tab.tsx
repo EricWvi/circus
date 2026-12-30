@@ -124,7 +124,7 @@ function SessionFile({ sessionId, tab, setTimedOut, refreshes }: FileTabProps & 
   } else if (error !== undefined) {
     body = (
       <LoadFailed onRetry={refresh} text={t("files.file.loadFailed")}>
-        <p className="text-pretty">
+        <p>
           {filesErrorText(error)}
           <DevOnly> ({serverMessage(error)})</DevOnly>
         </p>

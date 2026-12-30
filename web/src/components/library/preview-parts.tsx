@@ -269,7 +269,7 @@ export function Message({ icon, text, children }: { icon?: ReactNode; text: stri
   return (
     <div className="flex flex-col items-center gap-3 px-6 py-12 text-center text-sm text-muted-foreground" data-panel-message>
       {icon}
-      <p className="text-pretty">{text}</p>
+      <p>{text}</p>
       {children}
     </div>
   )

@@ -265,6 +265,14 @@
     @apply border-border outline-ring/50;
     }
   /*
+   * Centered text that wraps has lines of about the same length, not a full
+   * line over a short one (see "Centered text" in web/docs/design.md). In
+   * this layer, so a wrapping utility on an element inside still wins.
+   */
+  .text-center {
+    text-wrap: balance;
+  }
+  /*
    * Nor the browser's own outline, on an element that sets none of its own
    * (a sheet's content): only during keyboard navigation, or on a text
    * field, as the `focus-visible` variant above.

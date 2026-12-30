@@ -64,7 +64,7 @@ export function AttachmentsPane({
     body = (
       <div className="flex flex-col items-center gap-3 px-6 py-12 text-center text-sm text-muted-foreground" data-attachments-empty>
         <PaperclipIcon className="size-4" aria-hidden />
-        <p className="text-pretty">{t("attachments.empty")}</p>
+        <p>{t("attachments.empty")}</p>
       </div>
     )
   } else {

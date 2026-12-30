@@ -80,6 +80,26 @@ below may move then.
   browser (`boundingBox()`) before and after. A single screenshot can't
   show a jump.
 
+## Centered text
+
+Centered text that wraps has lines of about the same length: a full line
+over a short one looks lopsided. `text-center` gives it by itself
+(`text-wrap: balance`, set for that class in `src/index.css`), so text
+centered with it, and everything inside it, needs nothing more. Text
+centered another way (a button's own label that may wrap) takes
+`text-balance`.
+
+- This is for the interface's own text: empty states, messages in place of
+  content, notes, a dialog's centered lines. Content is left alone: a
+  conversation's messages, Markdown, code, a document's body are never
+  balanced.
+- Don't put `text-pretty` on text inside a centered block: it takes the
+  balancing away.
+- Where the lines must break at a chosen place, write the break in the
+  text (`<br/>` in the catalog, as the model panel's empty state does);
+  balancing leaves such lines as they are.
+- The browser balances up to six lines; longer text wraps as usual.
+
 ## A box that stands out
 
 A box that must stand out from its neighbours (a card that waits for the

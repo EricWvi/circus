@@ -313,7 +313,8 @@ function Chip({ active, onClick, children }: { active: boolean; onClick: () => v
       aria-pressed={active}
       onClick={onClick}
       className={cn(
-        "rounded-full border px-2 py-0.5 text-[11px] leading-4 transition-colors",
+        // A long title wraps into lines of about the same length.
+        "rounded-full border px-2 py-0.5 text-[11px] leading-4 text-balance transition-colors",
         active ? "border-primary bg-primary text-primary-foreground" : "border-border hover:bg-muted",
       )}
     >
