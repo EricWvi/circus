@@ -25,6 +25,27 @@ choose Refresh in the tab's menu (right-click the tab).
 
 A main session has one Files tab. Agent sessions have none.
 
+A file also opens in a tab of its own from the conversation:
+
+- The file's name on a tool card (Read, Edit, Write, NotebookEdit, a Codex
+  file change) opens it. A Read with a starting line, and a Codex change,
+  open it at that line.
+- A path written in a message, in a command's output or in a terminal
+  opens when you click it while holding ⌘ (macOS) or Ctrl. It looks like
+  the text around it until the key is held. In a message a bare file name
+  such as `main.go` counts as a path; in output and terminals only text
+  with a `/` in it does. A relative path is taken from the session's
+  working directory, also after a `cd` in a command or a shell, and
+  `path:12` opens at line 12.
+
+In a file's tab, "Show in Files" selects the Files tab and reveals the file
+in the tree. ⌘F or Ctrl+F (or "Find" in the tab's header) searches the
+text the tab shows.
+
+Right-click a row of the tree (or long-press it) for its menu: copy its
+path, insert the path into the message you are writing, download a file or
+save it as an attachment, and open a terminal in a directory.
+
 ## What can be read
 
 The tree starts at the session's working directory, the directory a new
@@ -66,7 +87,9 @@ responding won't keep you from seeing the rest of the directory.
 ## Downloading or saving a file
 
 You can download a whole file in the browser or save it as a
-[session attachment](library-attachment.md). Both follow the same paths
+[session attachment](library-attachment.md), from the buttons in the
+file's tab or from its row's menu in the tree. A save tells you when it
+has finished, with a link to the session's attachments. Both follow the same paths
 and links as previews, including links outside the working directory.
 You can take readable regular files up to 2 GiB, including binary files
 and images too large to preview. Linux procfs and sysfs files have a
@@ -93,7 +116,9 @@ file has stopped changing.
 
 ## Searching
 
-Search by name or content from the Files tab. Both searches start at the
+Search by name or content from the Files tab: press the magnifier in its
+top row, type, and switch between "Files" and "Content". Pressing a
+content result opens the file at that line. Both searches start at the
 session's working directory and include hidden files in all subdirectories.
 They skip symbolic links and `.git` directories. Both respect `.ignore`,
 `.gitignore` and global Git excludes, even outside Git repositories.
