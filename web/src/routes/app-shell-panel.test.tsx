@@ -96,6 +96,18 @@ describe("the sidebar beside a session's tab panel", () => {
     expect(userCookie()).toBeUndefined()
   })
 
+  it("finds the user's setting again after a reload", async () => {
+    document.cookie = "sidebar_state=false; path=/"
+    await renderShell("/p/circus/s/web-vite")
+    expect(sidebarState()).toBe("collapsed")
+    await shortcut()
+    expect(sidebarState()).toBe("expanded")
+    expect(userCookie()).toBe("true")
+    cleanup()
+    await renderShell("/p/circus/s/web-vite")
+    expect(sidebarState()).toBe("expanded")
+  })
+
   it("stays collapsed, whatever the panel does, when the user collapsed it", async () => {
     await renderShell("/p/circus/s/web-vite")
     await shortcut()

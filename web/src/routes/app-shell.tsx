@@ -74,7 +74,8 @@ export function AppShell() {
 function useSidebarOpen() {
   const sessionId = useMatch("/p/:projectId/s/:sessionId")?.params.sessionId
   const isMobile = useIsMobile()
-  const [userOpen, setUserOpen] = useState(true)
+  // What the user chose last, kept by the sidebar's cookie: a reload finds it.
+  const [userOpen, setUserOpen] = useState(() => !/(?:^|;\s*)sidebar_state=false(?:;|$)/.test(document.cookie))
   const panel = usePanelSidebar(sessionId)
   const byPanel = !isMobile && panel.shown && !panel.keepSidebar
   const [page, setPage] = useState(sessionId)

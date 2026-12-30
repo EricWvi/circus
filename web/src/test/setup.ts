@@ -30,6 +30,8 @@ afterEach(() => {
   localStorage.removeItem(DRAFTS_STORAGE_KEY)
   localStorage.removeItem(TAB_PANEL_STORAGE_KEY)
   resetPanelSidebar()
+  // Nor does the sidebar a test collapsed: the shell reads the setting when it loads.
+  if (typeof document !== "undefined") document.cookie = "sidebar_state=; path=/; max-age=0"
 })
 
 // A test that times out in the middle of `advance` stops its fake clock,

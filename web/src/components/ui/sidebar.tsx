@@ -26,7 +26,8 @@ import { PanelLeftIcon } from "lucide-react"
 import { useTranslation } from "react-i18next"
 
 const SIDEBAR_COOKIE_NAME = "sidebar_state"
-const SIDEBAR_COOKIE_MAX_AGE = 60 * 60 * 24 * 7
+// As long as browsers keep a cookie (400 days): the setting is the user's until they change it.
+const SIDEBAR_COOKIE_MAX_AGE = 60 * 60 * 24 * 400
 const SIDEBAR_WIDTH = "16rem"
 const SIDEBAR_WIDTH_MOBILE = "18rem"
 const SIDEBAR_WIDTH_ICON = "3rem"

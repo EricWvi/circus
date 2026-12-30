@@ -263,7 +263,8 @@ session: "don't collapse for the panel".
   the shell its state through `components/library/panel-sidebar.ts`; the
   shell (`routes/app-shell.tsx`) controls the sidebar, and the automatic
   collapse never writes the user's setting (its cookie keeps what the user
-  chose).
+  chose, and the shell reads it when the page loads, so a reload finds the
+  sidebar as the user left it).
 
 ## An agent's page
 
