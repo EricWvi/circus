@@ -2,7 +2,7 @@
 // terminals and its files.
 
 import { MAX_LISTED, setMockFilesOffline } from "@/api/mock/session-files"
-import { DEEP_PATH, ETC_FILE, LONG_DIRECTORY, LONG_FILE_NAME } from "@/api/mock/session-files-demo"
+import { DEEP_PATH, ETC_FILE, LINKS_OUT, LONG_DIRECTORY, LONG_FILE_NAME, SHARED_LINK } from "@/api/mock/session-files-demo"
 import { LONG_TERMINAL_TITLE } from "@/api/mock/terminals-demo"
 import { isMacPlatform } from "@/lib/terminal-keys"
 
@@ -124,6 +124,32 @@ async function expand(p: Play, path: string) {
     if (row.getAttribute("aria-expanded") !== "true") await p.clickOn(row, dir)
     await p.until(`${dir} to be read`, () => row.getAttribute("aria-busy") === null)
   }
+}
+
+/** Scrolls the tree (only it: the page stays where it is) so that `row` is in its middle. */
+function scrollTreeTo(row: HTMLElement) {
+  const box = row.closest<HTMLElement>("[data-files-scroller]")
+  if (!box) return
+  box.scrollTop += row.getBoundingClientRect().top - box.getBoundingClientRect().top - (box.clientHeight - row.offsetHeight) / 2
+}
+
+/**
+ * Presses a link of the tree not found out yet, and waits until its
+ * listing says what it is: a failure under it, a folder, or a file (whose
+ * tab then takes the tree's place).
+ */
+async function pressLink(p: Play, path: string) {
+  const row = () => document.querySelector<HTMLElement>(`[role=treeitem][data-tree-path="${CSS.escape(path)}"]`)
+  await p.until(`${path} in the tree`, () => row()?.dataset.kind === "link")
+  await p.step(`scroll to ${path}`, async () => scrollTreeTo(row()!))
+  await p.clickOn(row()!, path)
+  await p.until(
+    `${path} to be found out`,
+    () =>
+      document.querySelector(`[data-files-failed="${CSS.escape(path)}"]`) !== null ||
+      row() === null ||
+      (row()!.dataset.kind !== "link" && row()!.getAttribute("aria-busy") === null),
+  )
 }
 
 /** Opens a file of the tree in its own tab, and waits for the tab. */
@@ -459,7 +485,11 @@ export const tabsEntries: Entry[] = [
       "files.truncated_other",
       "files.symlink",
       "files.other",
+      "files.otherLink",
+      "files.linkTitle",
       "files.reasons.permissionDenied",
+      "files.reasons.pathNotFound",
+      "files.reasons.timeout",
       "files.state.offline",
       "files.file.notFound",
       "library.panel.truncatedPlain",
@@ -500,6 +530,47 @@ export const tabsEntries: Entry[] = [
           await filesTab(p)
           await expand(p, "empty")
           await p.findText(p.t("files.empty"))
+        },
+      },
+      {
+        id: "linkOut",
+        title: { en: "Links out of the folder, not opened yet", zh: "指向工作目录之外的链接（尚未打开）" },
+        play: async (p) => {
+          await filesTab(p)
+          const row = () => document.querySelector<HTMLElement>(`[role=treeitem][data-tree-path="${LINKS_OUT.directory}"]`)
+          await p.until("the links out", () => row()?.dataset.kind === "link")
+          await p.step("scroll to the links", async () => scrollTreeTo(row()!))
+        },
+      },
+      {
+        id: "linkDirectory",
+        title: { en: "A link opened as a folder, with a link in it", zh: "作为文件夹打开的链接（内含链接）" },
+        play: async (p) => {
+          await filesTab(p)
+          await pressLink(p, LINKS_OUT.directory)
+          await pressLink(p, `${LINKS_OUT.directory}/${SHARED_LINK.name}`)
+        },
+      },
+      {
+        id: "linkFile",
+        title: { en: "A link opened as a file", zh: "作为文件打开的链接" },
+        play: async (p) => {
+          await filesTab(p)
+          await pressLink(p, LINKS_OUT.file)
+          await p.find("tab", LINKS_OUT.file)
+          await p.until("the file's text", () => !!document.querySelector("[data-code-preview]"))
+        },
+      },
+      {
+        id: "linkFailed",
+        title: { en: "Links that fail", zh: "打开失败的链接" },
+        play: async (p) => {
+          await filesTab(p)
+          // Not there, not allowed, and a mount that doesn't answer in time.
+          await pressLink(p, LINKS_OUT.dangling)
+          await pressLink(p, LINKS_OUT.unreadable)
+          await pressLink(p, LINKS_OUT.hangs)
+          await p.findText(p.t("files.reasons.timeout"))
         },
       },
       {

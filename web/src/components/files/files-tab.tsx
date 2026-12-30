@@ -6,40 +6,52 @@
 // why on a row under it, with "Try again"; an empty one says "Empty"; a cut
 // one says so on its last row. Entries that are neither a file nor a
 // directory show muted and don't open. Pressing a file opens it in a tab
-// of its own. It follows the WAI-ARIA tree pattern: one tab stop, the
-// arrow keys move and expand or collapse, Home and End, Enter opens. Rows
-// keep one indentation per level and truncate their names (a deep tree
-// doesn't scroll sideways). Which directories are expanded, the row with
-// focus and the scroll are kept with the tab.
+// of its own. A link the server listed without telling what it is (kind
+// "link": one that leaves the working directory) is found out when it is
+// pressed, by listing its path: a directory expands, a file opens, a
+// failure says why under it. It follows the WAI-ARIA tree pattern: one tab
+// stop, the arrow keys move and expand or collapse, Home and End, Enter
+// opens. Rows keep one indentation per level and truncate their names (a
+// deep tree doesn't scroll sideways). Which directories are expanded, what
+// the links pressed turned out to be, which reads timed out (left out of
+// the automatic reads), the row with focus and the scroll are kept with
+// the tab.
 
-import { ChevronRightIcon, ChevronsDownUpIcon, FolderIcon, FolderOpenIcon, FolderTreeIcon, Link2Icon, RefreshCwIcon } from "lucide-react"
+import { ChevronRightIcon, ChevronsDownUpIcon, FolderIcon, FolderOpenIcon, FolderTreeIcon, Link2Icon, LinkIcon, RefreshCwIcon } from "lucide-react"
 import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react"
 import { useTranslation } from "react-i18next"
 
-import { serverMessage } from "@/api/errors"
-import { childPath, rootName } from "@/api/session-files"
+import { isApiError, serverMessage } from "@/api/errors"
+import { childPath, rootName, SESSION_FILE_REASONS } from "@/api/session-files"
 import type { SessionFileEntry } from "@/api/types"
 import { DevOnly } from "@/components/dev-only"
 import { LibraryIcon } from "@/components/library/library-chip"
 import { HeaderTip, Message, PREVIEW_HEADER_HEIGHT, previewActionClass } from "@/components/library/preview-parts"
 import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
-import { boundTree, type FilesTreeState } from "@/lib/tab-panel"
+import { boundTree, type FilesTreeLink, type FilesTreeState } from "@/lib/tab-panel"
 import { cn } from "@/lib/utils"
 
 import { useSessionFilesInfo } from "./files-info"
 import { filesErrorText, lineBy, transientBy, unavailableBy, type FilesLine } from "./files-text"
 import { UnavailableLine } from "./unavailable-line"
-import { useDirectories, useRefreshDirectories, useRereads } from "./use-session-files"
+import { isTimedOut, useDirectories, useListLink, useRefreshDirectories, useRereads } from "./use-session-files"
 
 /** How long the tree's focus and scroll wait before they are kept with the tab. */
 const KEEP_AFTER_MS = 300
 /** The indentation of one level, in rem. */
 const INDENT_REM = 0.75
 
-/** A row of the tree: an entry, or a note under a directory (why it failed, empty, cut). */
+/**
+ * What a row is as the tree shows it: what the server listed, but a link
+ * it listed without telling (kind "link") is what pressing it found out,
+ * and stays "link" until then.
+ */
+type Kind = SessionFileEntry["kind"]
+
+/** A row of the tree: an entry, or a note under a directory (why it failed, empty, cut). `open`: its path is listed. */
 type Row =
-  | { type: "entry"; path: string; entry: SessionFileEntry; depth: number; expanded: boolean; loading: boolean; note?: string }
+  | { type: "entry"; path: string; entry: SessionFileEntry; kind: Kind; depth: number; open: boolean; loading: boolean; note?: string }
   | { type: "failed"; dir: string; depth: number; error: unknown; retry: () => void; id: string }
   | { type: "empty"; dir: string; depth: number; id: string }
   | { type: "truncated"; dir: string; depth: number; count: number; id: string }
@@ -66,14 +78,44 @@ const ownFailure = (read: Query | undefined): unknown =>
     ? read.error
     : undefined
 
-/** The rows the tree shows, depth first. */
-function rowsOf(byPath: Map<string, Query>, expanded: ReadonlySet<string>, ids: (kind: string, dir: string) => string): Row[] {
+/**
+ * What a listing of a link's path came to: a directory, not a directory
+ * (a file, or nothing that can be listed), a failure of its own (said under
+ * it), or nothing yet.
+ */
+type LinkRead = "directory" | "notDirectory" | "failed" | "pending"
+
+const isNotDirectory = (error: unknown) => isApiError(error) && error.reason === SESSION_FILE_REASONS.notDirectory
+
+function linkRead(read: Query | undefined): LinkRead {
+  const error = ownFailure(read)
+  if (error !== undefined) return isNotDirectory(error) ? "notDirectory" : "failed"
+  return read?.value ? "directory" : "pending"
+}
+
+/** A link listed now: its path and what its listing came to. */
+type Listed = { path: string; read: LinkRead }
+
+/**
+ * The rows the tree shows, depth first, and the links whose paths are
+ * listed now (pressed, or found to be directories before and expanded).
+ * `links`: what the links pressed turned out to be; `retry`: a link's
+ * "Try again".
+ */
+function rowsOf(
+  byPath: Map<string, Query>,
+  expanded: ReadonlySet<string>,
+  links: ReadonlyMap<string, FilesTreeLink["kind"]>,
+  ids: (kind: string, dir: string) => string,
+  retryLink: (path: string) => () => void,
+): { rows: Row[]; listed: Listed[] } {
   const rows: Row[] = []
-  const walk = (dir: string, depth: number) => {
+  const listed: Listed[] = []
+  const walk = (dir: string, depth: number, link: boolean) => {
     const read = byPath.get(dir)
     const error = ownFailure(read)
     if (error !== undefined) {
-      rows.push({ type: "failed", dir, depth, error, retry: read!.refetch, id: ids("failed", dir) })
+      rows.push({ type: "failed", dir, depth, error, retry: link ? retryLink(dir) : read!.refetch, id: ids("failed", dir) })
       return
     }
     // What was read stays shown while it is read again, and when that fails
@@ -83,21 +125,33 @@ function rowsOf(byPath: Map<string, Query>, expanded: ReadonlySet<string>, ids: 
     if (listing.entries.length === 0) rows.push({ type: "empty", dir, depth, id: ids("empty", dir) })
     for (const entry of listing.entries) {
       const path = childPath(dir, entry.name)
-      const isOpen = entry.kind === "directory" && expanded.has(path)
+      let kind: Kind = entry.kind
+      let isOpen = entry.kind === "directory" && expanded.has(path)
+      if (entry.kind === "link") {
+        kind = links.get(path) ?? "link"
+        if (expanded.has(path)) {
+          // Listed: what it came to shows at once (and is kept by the tree after this render).
+          const came = linkRead(byPath.get(path))
+          listed.push({ path, read: came })
+          if (came === "directory") kind = "directory"
+          else if (came === "notDirectory" && kind === "directory") kind = "link"
+          isOpen = came !== "notDirectory"
+        }
+      }
       const child = isOpen ? byPath.get(path) : undefined
-      const row: Row = { type: "entry", path, entry, depth, expanded: isOpen, loading: isOpen && !!child?.loading }
+      const row: Row = { type: "entry", path, entry, kind, depth, open: isOpen, loading: isOpen && !!child?.loading }
       rows.push(row)
       if (isOpen) {
         const before = rows.length
-        walk(path, depth + 1)
+        walk(path, depth + 1, entry.kind === "link")
         const note = rows[before]
         if (note && note.type !== "entry" && note.dir === path) row.note = note.id
       }
     }
     if (listing.truncated) rows.push({ type: "truncated", dir, depth, count: listing.entries.length, id: ids("truncated", dir) })
   }
-  walk("", 0)
-  return rows
+  walk("", 0, false)
+  return { rows, listed }
 }
 
 type FilesTab = { id: string; kind: "files"; tree: FilesTreeState }
@@ -137,6 +191,9 @@ function FilesTree({
 
   // What the tree shows, kept with the tab a moment after it changes, and when it goes.
   const [expanded, setExpanded] = useState<string[]>(() => tab.tree.expanded)
+  const [links, setLinks] = useState<FilesTreeLink[]>(() => tab.tree.links ?? [])
+  // The directories and links whose last read timed out: no automatic read reads them again (`heldBack`).
+  const [timedOut, setTimedOut] = useState<string[]>(() => tab.tree.timedOut ?? [])
   const [active, setActive] = useState<string | undefined>(tab.tree.active)
   const scrollTop = useRef(tab.tree.scrollTop)
   const keep = useRef(setTree)
@@ -155,9 +212,14 @@ function FilesTree({
       keep.current(latest.current)
     }, KEEP_AFTER_MS)
   }, [])
+  // What changed as the tree rendered (a link found out by a re-read) is kept too.
+  const shown = useRef({ expanded, links, timedOut })
   useEffect(() => {
-    latest.current = boundTree({ expanded, ...(active === undefined ? {} : { active }), scrollTop: scrollTop.current })
-  }, [expanded, active])
+    latest.current = boundTree({ expanded, links, timedOut, ...(active === undefined ? {} : { active }), scrollTop: scrollTop.current })
+    if (shown.current.expanded === expanded && shown.current.links === links && shown.current.timedOut === timedOut) return
+    shown.current = { expanded, links, timedOut }
+    schedule()
+  }, [expanded, links, timedOut, active, schedule])
   useEffect(
     () => () => {
       if (timer.current) clearTimeout(timer.current)
@@ -166,19 +228,58 @@ function FilesTree({
     },
     [],
   )
+  // Links pressed whose listing hasn't said what they are yet: one found
+  // to be a file then opens. Not kept: a reload doesn't open files.
+  const pressed = useRef(new Set<string>())
   const changeActive = (path: string) => {
     setActive(path)
     schedule()
   }
   const toggle = (path: string) => {
     setExpanded((list) => (list.includes(path) ? list.filter((p) => p !== path) : [...list, path]))
+    pressed.current.delete(path)
+    // Expanded again by the user: read again, though its last read timed out.
+    release(path)
     schedule()
   }
+  const release = (path: string) => setTimedOut((list) => (list.includes(path) ? list.filter((p) => p !== path) : list))
+  const listLink = useListLink(sessionId)
+  const openLatest = useRef(openFile)
+  useEffect(() => {
+    openLatest.current = openFile
+  })
+  /** Lists a link's path (`afresh`: forgetting what was read of it), its row showing the spinner; a file opens. */
+  const findOut = (path: string, afresh: boolean) => {
+    pressed.current.add(path)
+    release(path)
+    setExpanded((list) => (list.includes(path) ? list : [...list, path]))
+    schedule()
+    listLink(path, afresh).then(
+      (read) => {
+        // Collapsed meanwhile: nothing opens.
+        if (!pressed.current.delete(path)) return
+        if (!isNotDirectory(read.error)) return
+        const file = (list: FilesTreeLink[]) => [...list.filter((link) => link.path !== path), { path, kind: "file" as const }]
+        const shut = (list: string[]) => list.filter((p) => p !== path)
+        setLinks(file)
+        setExpanded(shut)
+        // Kept at once: the file's tab, selected, takes this one's place before it renders again.
+        latest.current = boundTree({ ...latest.current, expanded: shut(latest.current.expanded), links: file(latest.current.links ?? []) })
+        schedule()
+        openLatest.current(path)
+      },
+      () => pressed.current.delete(path),
+    )
+  }
+  const retryLink = (path: string) => () => findOut(path, false)
+  const linkKinds = useMemo(() => new Map(links.map((link) => [link.path, link.kind])), [links])
   // Collapse all: the row with the tree's focus goes to its top-level
   // directory; the tree scrolls (to that row) only as far as it has to.
   const collapsed = useRef(false)
   const collapseAll = () => {
     setExpanded([])
+    pressed.current.clear()
+    setTimedOut((list) => (list.includes("") ? [""] : []))
     if (active?.includes("/")) setActive(active.slice(0, active.indexOf("/")))
     restore.current = null
     collapsed.current = true
@@ -186,15 +287,41 @@ function FilesTree({
   }
 
   const dirs = useMemo(() => shownDirectories(expanded), [expanded])
-  const queries = useDirectories(sessionId, dirs)
+  const heldBack = useMemo(() => new Set(timedOut), [timedOut])
+  const queries = useDirectories(sessionId, dirs, heldBack)
+  // Whether each shown directory's last read timed out, kept as its reads settle.
+  const settledTimedOut = new Set(timedOut)
+  dirs.forEach((dir, i) => {
+    const read = queries[i]!
+    if (read.fetching) return
+    if (isTimedOut(read.error)) settledTimedOut.add(dir)
+    else if (read.value !== undefined || read.error !== undefined) settledTimedOut.delete(dir)
+  })
+  if (settledTimedOut.size !== timedOut.length || timedOut.some((path) => !settledTimedOut.has(path))) setTimedOut([...settledTimedOut])
   const byPath = new Map(dirs.map((dir, i) => [dir, queries[i]!]))
   const open = new Set(expanded)
-  const rows = rowsOf(byPath, open, noteId)
+  const { rows, listed } = rowsOf(byPath, open, linkKinds, noteId, retryLink)
+  // What a listed link came to is kept as it comes: a directory is one (and
+  // stays expanded); one no longer a directory goes back to a link not
+  // found out (a file pressed is kept by its press, above). Kept here, as
+  // the tree renders, so the rows never show it otherwise.
+  const listedKey = JSON.stringify(listed)
+  const [seenListed, setSeenListed] = useState(listedKey)
+  if (listedKey !== seenListed) {
+    setSeenListed(listedKey)
+    const directories = new Set(listed.filter((link) => link.read === "directory").map((link) => link.path))
+    const notDirectories = new Set(listed.filter((link) => link.read === "notDirectory").map((link) => link.path))
+    const stale = (link: FilesTreeLink) => (directories.has(link.path) && link.kind !== "directory") || (notDirectories.has(link.path) && link.kind === "directory")
+    const added = [...directories].filter((path) => linkKinds.get(path) !== "directory")
+    if (added.length > 0 || links.some(stale)) setLinks([...links.filter((link) => !stale(link)), ...added.map((path) => ({ path, kind: "directory" as const }))])
+    if (notDirectories.size > 0) setExpanded(expanded.filter((path) => !notDirectories.has(path)))
+  }
   const entries = rows.filter((row): row is Extract<Row, { type: "entry" }> => row.type === "entry")
   const top = byPath.get("")!
   const listing = top.value
   const root = listing?.root || cwd
   const name = rootName(root)
+
 
   // The top row's line: the page knows why (offline, archived, folder), or a
   // read said so: the files out of reach, or a passing failure of a re-read
@@ -202,8 +329,8 @@ function FilesTree({
   const lines = queries.map(lineBy)
   const failedBy = lines.find((line) => line !== null && line !== "timeout" && line !== "busy") ?? lines.find((line) => line !== null) ?? null
   const line: FilesLine | null = info?.blocker ?? failedBy
-  const refresh = useRefreshDirectories(sessionId)
-  useRereads(refresh, failedBy)
+  const { refresh, automatic } = useRefreshDirectories(sessionId, heldBack)
+  useRereads(automatic, failedBy)
   const fetching = queries.some((q) => q.fetching)
 
   // The row in the Tab order: the active one while it shows, else the first.
@@ -253,7 +380,9 @@ function FilesTree({
     const at = entries.findIndex((row) => row.path === (event.target as HTMLElement).closest<HTMLElement>("[data-tree-path]")?.dataset.treePath)
     if (at < 0) return
     const row = entries[at]!
-    const dir = row.entry.kind === "directory"
+    const dir = row.kind === "directory"
+    // A link not found out yet: Right presses it; Left collapses it while its path is listed (its failure under it).
+    const link = row.kind === "link"
     const move = (to: number) => {
       const next = entries[Math.max(0, Math.min(entries.length - 1, to))]
       if (!next) return
@@ -274,11 +403,11 @@ function FilesTree({
         move(entries.length - 1)
         break
       case "ArrowRight":
-        if (dir && !row.expanded) toggle(row.path)
+        if ((dir || link) && !row.open) activate(row)
         else if (dir && entries[at + 1]?.depth === row.depth + 1) move(at + 1)
         break
       case "ArrowLeft":
-        if (dir && row.expanded) toggle(row.path)
+        if ((dir || link) && row.open) toggle(row.path)
         else if (row.depth > 0) move(entries.findLastIndex((other, i) => i < at && other.depth === row.depth - 1))
         break
       case "Enter":
@@ -291,8 +420,13 @@ function FilesTree({
   }
   const activate = (row: Extract<Row, { type: "entry" }>) => {
     changeActive(row.path)
-    if (row.entry.kind === "directory") toggle(row.path)
-    else if (row.entry.kind === "file") openFile(row.path, row.entry.sizeBytes)
+    if (row.kind === "directory") toggle(row.path)
+    else if (row.kind === "file") openFile(row.path, row.entry.sizeBytes)
+    // Pressed again while it is listed (or failed): collapsed, as a directory.
+    else if (row.kind === "link") {
+      if (row.open) toggle(row.path)
+      else findOut(row.path, true)
+    }
   }
 
   // Pressing and focusing rows are handled here, for all of them: a row
@@ -381,8 +515,9 @@ function FilesTree({
                 id={rowId(row.path)}
                 path={row.path}
                 entry={row.entry}
+                kind={row.kind}
                 depth={row.depth}
-                expanded={row.expanded}
+                expanded={row.open}
                 loading={row.loading}
                 note={row.note}
                 active={row.path === focusable}
@@ -404,6 +539,7 @@ const EntryRow = memo(function EntryRow({
   id,
   path,
   entry,
+  kind,
   depth,
   expanded,
   loading,
@@ -413,6 +549,7 @@ const EntryRow = memo(function EntryRow({
   id: string
   path: string
   entry: SessionFileEntry
+  kind: Kind
   depth: number
   expanded: boolean
   loading: boolean
@@ -420,22 +557,33 @@ const EntryRow = memo(function EntryRow({
   active: boolean
 }) {
   const { t } = useTranslation()
-  const dir = entry.kind === "directory"
-  const other = entry.kind === "other"
+  const dir = kind === "directory"
+  const other = kind === "other"
+  // A link not found out yet: its own icon, pressable, no link mark (the icon says it).
+  const link = kind === "link"
+  const target = entry.linkTarget
+  const title = other
+    ? target
+      ? t("files.otherLink", { target })
+      : t("files.other")
+    : target
+      ? t("files.linkTitle", { path, target })
+      : path
   return (
     <div
       role="treeitem"
       id={id}
       aria-level={depth + 1}
-      aria-expanded={dir ? expanded : undefined}
+      // A link being found out, or whose failure is under it, is expanded as a directory would be.
+      aria-expanded={dir || (link && expanded) ? expanded : undefined}
       aria-selected={active}
       aria-disabled={other || undefined}
       aria-describedby={note}
       aria-busy={loading || undefined}
       tabIndex={active ? 0 : -1}
-      title={other ? t("files.other") : path}
+      title={title}
       data-tree-path={path}
-      data-kind={entry.kind}
+      data-kind={kind}
       data-tab-autofocus={active ? true : undefined}
       className={cn(
         rowClass,
@@ -445,7 +593,7 @@ const EntryRow = memo(function EntryRow({
       )}
       style={indent(depth)}
     >
-      {/* The chevron's place, a spinner's while the directory is first read: the row doesn't change size. */}
+      {/* The chevron's place, a spinner's while the directory (or the link) is first read: the row doesn't change size. */}
       <span className="flex size-4 shrink-0 items-center justify-center text-muted-foreground">
         {loading ? (
           <Spinner className="size-3.5" aria-hidden />
@@ -459,15 +607,21 @@ const EntryRow = memo(function EntryRow({
         ) : (
           <FolderIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden />
         )
+      ) : link ? (
+        <LinkIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden data-link-icon />
       ) : (
         <LibraryIcon name={entry.name} kind="file" className={cn("size-4 shrink-0", !other && "text-muted-foreground")} />
       )}
       <span className="min-w-0 truncate">{entry.name}</span>
-      {entry.symlink && (
-        <span className="flex shrink-0 text-muted-foreground" data-symlink>
-          <Link2Icon className="size-3.5" aria-hidden />
-          <span className="sr-only">{t("files.symlink")}</span>
-        </span>
+      {link ? (
+        <span className="sr-only">{t("files.symlink")}</span>
+      ) : (
+        entry.symlink && (
+          <span className="flex shrink-0 text-muted-foreground" data-symlink>
+            <Link2Icon className="size-3.5" aria-hidden />
+            <span className="sr-only">{t("files.symlink")}</span>
+          </span>
+        )
       )}
     </div>
   )

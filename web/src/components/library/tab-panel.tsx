@@ -54,6 +54,7 @@ import {
   savePanel,
   select,
   selectedOf,
+  setFileTimedOut,
   setMaximized,
   setTree,
   setWrap,
@@ -445,6 +446,7 @@ export function TabPanelLayout({
     // What the tree shows: not through `update`, which would take over where
     // focus goes next (the tree keeps it as it goes, after another tab was chosen).
     setTree: (tree: FilesTreeState) => setState((s) => setTree(s, tab.id, tree)),
+    setTimedOut: (timedOut: boolean) => setState((s) => setFileTimedOut(s, tab.id, timedOut)),
     visible: shown && tab.id === selectedId,
   })
 

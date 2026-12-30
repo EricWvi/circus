@@ -2137,15 +2137,18 @@ export const en = {
     truncated_other: "{{count}} entries are listed; this folder has more.",
     // After a link's name, for screen readers.
     symlink: "link",
-    // An entry that isn't a file or a folder: a socket, a device, a link that points outside or nowhere.
-    other: "Can't be opened: not a file or a folder, or a link out of the session's folder.",
+    // An entry that isn't a file or a folder: a socket, a device, a FIFO.
+    other: "Can't be opened: not a file or a folder.",
+    // A link inside the session's folder that leads nowhere or loops; its target as the link has it.
+    otherLink: "Can't be opened: a link that leads nowhere (→ {{target}}).",
+    // A link's tooltip: its path in the tree, and its target as the link has it.
+    linkTitle: "{{path}} → {{target}}",
     // Nothing was read yet, and it can't be now (the line in the top row says why).
     unreadable: "The files can't be read now.",
     // Why a folder or a file couldn't be read, by the server's reason.
     reasons: {
       pathNotFound: "It's no longer there.",
       notDirectory: "It's no longer a folder.",
-      outsideRoot: "It leads out of the session's folder.",
       permissionDenied: "The device's user isn't allowed to read it.",
       timeout: "The device didn't answer in time.",
       mainSessionOnly: "Only a main session's files can be shown.",
@@ -2162,7 +2165,7 @@ export const en = {
       folder: "The session's folder isn't ready. What's shown is read again once it is.",
       offline: "The device is offline. What's shown is read again when it reconnects.",
       unreachable: "Can't reach the server. What's shown is read again when it's back.",
-      // A re-read failed for a passing reason; what was read before stays shown, and is read again shortly.
+      // A re-read failed for a passing reason; what was read before stays shown until the user reads it again (Refresh, a turn's end, the tab selected again).
       timeout: "The device didn't answer in time. What's shown is as it was last read.",
       busy: "Too many files are being read at once. What's shown is as it was last read.",
     },

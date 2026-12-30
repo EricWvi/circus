@@ -12,6 +12,7 @@ import {
   forgetSupplied,
   loadPanel,
   MAX_EXPANDED,
+  MAX_LINKS,
   MAX_FILE_PATH_BYTES,
   MAX_STORED_PANELS,
   MAX_TREE_PATH,
@@ -23,7 +24,9 @@ import {
   replaceTab,
   rowOf,
   savePanel,
+  select,
   selectedOf,
+  setFileTimedOut,
   setTree,
   show,
   TAB_PANEL_STORAGE_KEY,
@@ -253,9 +256,65 @@ describe("the session's files", () => {
     expect(setTree(state, id, { expanded: [], active: "../x", scrollTop: -5 }).tabs[0]).toEqual({ id, kind: "files", tree: { expanded: [], scrollTop: 0 } })
   })
 
+  it("keep what the links pressed turned out to be, bounded as the expanded directories are, the last word on a path in its place", () => {
+    let state = openFiles(EMPTY_PANEL)
+    const id = state.selected!
+    const many = Array.from({ length: MAX_LINKS + 20 }, (_, i) => ({ path: `link${i}`, kind: "directory" as const }))
+    state = setTree(state, id, {
+      expanded: [],
+      links: [
+        { path: "shared", kind: "directory" },
+        { path: "", kind: "file" },
+        { path: "../up", kind: "file" },
+        { path: "x".repeat(MAX_TREE_PATH + 1), kind: "file" },
+        { path: "odd", kind: "socket" as "file" },
+        { path: "hosts", kind: "file" },
+        { path: "shared", kind: "file" },
+      ],
+      scrollTop: 0,
+    })
+    expect(state.tabs[0]).toMatchObject({ tree: { links: [{ path: "hosts", kind: "file" }, { path: "shared", kind: "file" }] } })
+    const tree = setTree(state, id, { expanded: [], links: many, scrollTop: 0 }).tabs.find((tab) => tab.kind === "files")!.tree
+    expect(tree.links).toHaveLength(MAX_LINKS)
+    expect(tree.links!.at(-1)).toEqual({ path: `link${MAX_LINKS + 19}`, kind: "directory" })
+    // None: not kept at all.
+    expect(setTree(state, id, { expanded: [], links: [], scrollTop: 0 }).tabs[0]).toEqual({ id, kind: "files", tree: { expanded: [], scrollTop: 0 } })
+  })
+
+  it("keep the reads that timed out, the top among them, bounded as the expanded directories are; a file's tab its own, cleared when it is opened again", () => {
+    let state = openFiles(EMPTY_PANEL)
+    const id = state.selected!
+    const many = Array.from({ length: MAX_EXPANDED + 20 }, (_, i) => `dir${i}`)
+    state = setTree(state, id, { expanded: [], timedOut: ["", "nfs", "nfs", "../up", ...many], scrollTop: 0 })
+    const tree = state.tabs.find((tab) => tab.kind === "files")!.tree
+    expect(tree.timedOut).toHaveLength(MAX_EXPANDED)
+    expect(tree.timedOut!.at(-1)).toBe(`dir${MAX_EXPANDED + 19}`)
+    state = setTree(state, id, { expanded: [], timedOut: ["", "nfs"], scrollTop: 0 })
+    state = openSessionFile(state, "README.md")
+    const file = state.selected!
+    state = setFileTimedOut(state, file, true)
+    savePanel("s1", state)
+    const loaded = loadPanel("s1")
+    expect(loaded.tabs).toEqual(state.tabs)
+    expect(loaded.tabs.find((tab) => tab.kind === "files")).toMatchObject({ tree: { timedOut: ["", "nfs"] } })
+    expect(loaded.tabs.find((tab) => tab.id === file)).toMatchObject({ timedOut: true })
+    // Opened again (pressed in the tree, in a card): read again.
+    const reopened = openSessionFile(select(state, id), "README.md")
+    expect(reopened.tabs.find((tab) => tab.id === file)).not.toHaveProperty("timedOut")
+    expect(setFileTimedOut(state, file, false).tabs.find((tab) => tab.id === file)).not.toHaveProperty("timedOut")
+  })
+
   it("read back across a reload, and leave out what doesn't read", () => {
     let state = openFiles(EMPTY_PANEL)
-    state = setTree(state, state.selected!, { expanded: ["src", "src/lib"], active: "src/lib/a.ts", scrollTop: 80 })
+    state = setTree(state, state.selected!, {
+      expanded: ["src", "src/lib", "shared"],
+      links: [
+        { path: "shared", kind: "directory" },
+        { path: "hosts", kind: "file" },
+      ],
+      active: "src/lib/a.ts",
+      scrollTop: 80,
+    })
     state = openSessionFile(state, "src/lib/a.ts", 12)
     savePanel("s1", state)
     expect(loadPanel("s1")).toEqual(state)
@@ -265,7 +324,11 @@ describe("the session's files", () => {
         s1: {
           shown: true,
           tabs: [
-            { id: "f", kind: "files", tree: { expanded: ["ok", 3, "../no"], active: 7, scrollTop: "far" } },
+            {
+              id: "f",
+              kind: "files",
+              tree: { expanded: ["ok", 3, "../no"], links: [{ path: "l", kind: "file" }, { path: "m" }, "n", { path: "o", kind: "pipe" }], active: 7, scrollTop: "far" },
+            },
             { id: "g", kind: "file", path: "../etc/passwd" },
             { id: "h", kind: "file", path: "" },
             { id: "i", kind: "file", path: "a.md", sizeBytes: -1 },
@@ -277,7 +340,7 @@ describe("the session's files", () => {
       }),
     )
     expect(loadPanel("s1").tabs).toEqual([
-      { id: "f", kind: "files", tree: { expanded: ["ok"], scrollTop: 0 } },
+      { id: "f", kind: "files", tree: { expanded: ["ok"], links: [{ path: "l", kind: "file" }], scrollTop: 0 } },
       { id: "i", kind: "file", path: "a.md" },
       { id: "j", kind: "files", tree: { expanded: [], scrollTop: 0 } },
     ])

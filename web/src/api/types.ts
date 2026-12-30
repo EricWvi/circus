@@ -1368,16 +1368,23 @@ export type LibraryPreview =
 
 /**
  * An entry of a directory of a session's working directory on its device:
- * a directory, a regular file (with its size), or anything else (a socket,
- * a device, a FIFO, a link that is dangling or points outside the working
- * directory). A link inside the working directory is listed as what it
- * points to, with `symlink` set.
+ * a directory, a regular file (with its size), a symbolic link not resolved
+ * while listing (`link`), or anything else (a socket, a device, a FIFO, a
+ * link inside the working directory that is dangling or loops). A link is
+ * `link` when its target leaves the working directory (decided from the
+ * link's own text: the target isn't touched while listing), or when the
+ * listed directory is itself outside it; listing its path finds out what
+ * it is. A link inside the working directory whose target stays inside is
+ * listed as what it points to. Every link has `symlink` set and, when its
+ * text is valid UTF-8, `linkTarget` (the link's own text, as `readlink`
+ * gives it).
  */
 export interface SessionFileEntry {
   name: string
-  kind: "directory" | "file" | "other"
+  kind: "directory" | "file" | "link" | "other"
   sizeBytes?: number
   symlink: boolean
+  linkTarget?: string
 }
 
 /**
@@ -1398,10 +1405,11 @@ export interface SessionFileListing {
  * plain HTTP, as the Library's). Paths are relative to the working
  * directory, `/`-separated, without a leading `/` and without `.` or `..`;
  * `""` is the working directory itself. A preview also takes an absolute
- * path (lexically clean): a file anywhere on the device; it isn't confined
- * to the working directory, and follows links wherever they lead. A
- * listing is. Refusals name their reason in `ApiError.reason`
- * (`SESSION_FILE_REASONS` in `session-files.ts`).
+ * path (lexically clean): a file anywhere on the device. Both follow
+ * links wherever they lead, out of the working directory too: a listing's
+ * path may pass through a link that leaves it (`shared/reports`). Refusals
+ * name their reason in `ApiError.reason` (`SESSION_FILE_REASONS` in
+ * `session-files.ts`).
  */
 export interface SessionFilesService {
   list(req: { sessionId: string; path: string; signal?: AbortSignal }): Promise<SessionFileListing>

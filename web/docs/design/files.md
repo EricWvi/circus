@@ -27,9 +27,17 @@ directory, `/`-separated, without a leading `/` and without `.` or `..`;
 absolute one (lexically clean: no `.` or `..` component, no repeated
 slash): a file anywhere on the session's device. A preview isn't confined
 to the working directory, by either form: it follows symbolic links
-wherever they lead, as opening the file in a shell would. A listing stays
-confined: a link out of the working directory is listed as "other", and
-listing through it is refused (`FILES_OUTSIDE_ROOT`). In the Web UI:
+wherever they lead, as opening the file in a shell would. Nor is a
+listing's path: it is resolved as the operating system resolves it, so
+`shared/reports` lists the directory `reports` of wherever the link
+`shared` points. A link whose target leaves the working directory (told
+from the link's own text: its target isn't touched while listing), and
+every link of a directory outside it, is listed as kind `LINK`, without a
+size; listing its path finds out what it is. Every link has its own text
+(as `readlink` gives it) in `link_target`, empty when it isn't valid
+UTF-8, or when it doesn't fit what is left of the listing's 2 MiB of link
+targets in all (a shorter one after it may still carry its own). In the
+Web UI:
 
 - [src/api/session-files.ts](../../src/api/session-files.ts): the
   refusals' reasons and path helpers; `SessionFilesService` in
@@ -72,9 +80,12 @@ listing through it is refused (`FILES_OUTSIDE_ROOT`). In the Web UI:
   stands in its row, in the chevron's place, so no row above it moves and
   no row is added until they are there. A link inside the working
   directory is listed as what it points to, with a link mark after its
-  name. An entry that is neither a file nor a directory (a socket, a
-  device, a link out of the working directory or to nothing) shows muted,
-  says so in its tooltip, and doesn't open.
+  name. A link out of it shows as one not found out yet (see [Links out
+  of the working directory](#links-out-of-the-working-directory)). An
+  entry that is neither a file nor a directory (a socket, a device, a
+  FIFO, a link inside the working directory that leads nowhere or loops)
+  shows muted, says so in its tooltip (a link's with its target), and
+  doesn't open.
 - **Notes under a directory**, at its children's indentation: why it
   couldn't be read, by the server's reason, with "Try again"; "Empty"; and
   on its last row, when the server cut the listing, how many entries are
@@ -83,9 +94,50 @@ listing through it is refused (`FILES_OUTSIDE_ROOT`). In the Web UI:
   described by it (`aria-describedby`).
 - **Rows** are 28px high, indented by 0.75rem per level, and truncate
   their names: a deep tree doesn't scroll sideways. The tooltip of a row
-  has its path.
+  has its path, and a link's where it points too (`current → src`).
 - **Pressing** a directory expands or collapses it; pressing a file opens
   it in a tab of its own at the end of the row, or selects its tab.
+
+### Links out of the working directory
+
+The server lists a link whose target leaves the working directory without
+looking at the target (kind "link"); everything listed under a directory
+reached through one is outside too, and every link there is such a link.
+
+- **The row** of a link not found out yet has a link icon in the icon's
+  place and its name in the normal color: it can be pressed. It has no
+  link mark (the icon says it is a link). Its tooltip has its path and
+  where it points (`shared → /srv/shared`); the path alone when the
+  listing doesn't carry the target (its text isn't valid UTF-8, or it
+  didn't fit what was left of the listing's 2 MiB of targets). It is
+  pressed and found out all the same.
+- **Pressing it** (the pointer, Enter, Right) finds out what it is by
+  listing its path. Meanwhile the spinner a directory shows while it is
+  first read stands in its row, in the chevron's place: nothing moves.
+  - A directory: the row becomes an expanded folder (the folder icon and
+    the link mark), its children under it, and from then on it is a
+    folder like any other (collapsed, expanded, refreshed). Under it the
+    tree browses as anywhere; its links are links not found out yet, and
+    are pressed the same way.
+  - A file (the listing answers `FILES_NOT_DIRECTORY`): it opens in a
+    file's tab, known by the tree's path through the link (one tab per
+    file, as any file of the tree), and the row becomes a file's (the
+    file icon and the link mark), which opens or selects that tab when
+    pressed again. The server answers so for anything that isn't a
+    directory: a socket or a device opens a tab that says it can't be
+    previewed, and a target whose path runs through a file one that says
+    the file isn't there.
+  - Not there, looping, not allowed, timed out, busy: the reason on a row
+    under it with "Try again", as a directory that fails says it.
+    Pressed again, it collapses, the note going; "Try again" that finds a
+    file opens it.
+- **Collapse all** collapses link folders too; they stay found out.
+- A link to an ancestor of the working directory makes the tree as deep
+  as the user keeps pressing, no deeper: nothing looks for cycles. What
+  the tab keeps stays bounded, and a path the server takes is at most
+  4096 bytes (past it a listing fails with its reason).
+- These reads are reads as any: the top row's line, at most 4 at once,
+  the busy server tried again.
 
 ### The keyboard
 
@@ -95,10 +147,10 @@ that has the tree's focus (the first one until another has).
 | Key | What it does |
 | --- | --- |
 | Down, Up | The next or the previous row |
-| Right | Expands a collapsed directory; on an expanded one, its first child |
-| Left | Collapses an expanded directory; otherwise its parent |
+| Right | Expands a collapsed directory, or presses a link not found out yet; on an expanded one, its first child |
+| Left | Collapses an expanded directory (or a link whose failure is under it); otherwise its parent |
 | Home, End | The first or the last row |
-| Enter | Opens a file; expands or collapses a directory |
+| Enter | Opens a file; expands or collapses a directory; presses a link not found out yet |
 
 A note's "Try again" isn't in the Tab order; collapsing and expanding a
 directory reads it again too.
@@ -107,16 +159,28 @@ directory reads it again too.
 
 This browser keeps, with the tab (see [State per
 session](tab-panel.md#state-per-session)): the directories expanded (the
-200 expanded last, paths of at most 1024 characters), the row that has
-the tree's focus and the scroll. They are kept a moment after they
-change, and when the tab stops showing. The scroll comes back once there
-are rows enough to take it.
+200 expanded last, paths of at most 1024 characters), what the links
+pressed turned out to be, a folder or a file (bounded the same way: the
+200 found out last), the row that has the tree's focus and the scroll.
+They are kept a moment after they change, and when the tab stops
+showing. The scroll comes back once there are rows enough to take it.
+It also keeps the directories and links whose last read timed out (the
+top too; bounded the same way), and a file's tab whether its file's did:
+see [Reading again](#reading-again).
+
+So a reload, a Refresh and coming back to the tab show a link found out
+as it was found, without asking again for a file; a link folder that is
+expanded is read again as any expanded directory. If that read finds it
+changed, the rows above it don't move: a link folder that is now a file
+goes back to a link not found out (nothing opens), and one that is gone
+says so under it, as a directory does. A link pressed but not found out
+when the page goes isn't pressed again: a reload opens no file.
 
 ## A file's tab
 
 ### What opens one
 
-- **The tree**: pressing a file.
+- **The tree**: pressing a file, or a link that turns out to lead to one.
 - **A tool card**, on a main session's page: the file's name in the title
   row of Claude's Read, Edit, Write and NotebookEdit cards (`file_path`,
   `notebook_path`: in a card's own title the path as the title shows it,
@@ -215,10 +279,31 @@ file's tab its file):
 - on Refresh;
 - when what the session page knows keeps the files out of reach goes (the
   device back online, the folder ready);
-- every 10 seconds while a failed read is what says why they can't be read
-  (the device offline as the server answered, the server out of reach, a
-  passing failure): not while the page knows the reason itself, whose
-  going away reads again, and not for an archived session.
+- every 10 seconds while a failed read says the device or the session
+  can't be reached now (the device offline or the folder not ready as the
+  server answered, the server out of reach): not while the page knows the
+  reason itself, whose going away reads again, and not for an archived
+  session.
+
+After a busy server (its retries spent) nothing is read again every 10
+seconds; the other occasions above read again as always.
+
+A directory, a link or a file whose last read timed out (`FILES_TIMEOUT`)
+takes part in no automatic read: not a turn's end, not the tab selected
+again, not a reload, not the 10-second reads, not the browser coming back
+online. A mount that hangs keeps one of the device's slots for each read
+of it until it answers (and the device has three for reads outside the
+working directory), so reading it again by itself would soon leave the
+device answering every preview and listing outside the working directory
+busy. It is read again only by Refresh, by its own "Try again", or by the
+user expanding it again (collapsed first), pressing the link, or pressing
+the file (in the tree or a card). Meanwhile its row and its failure stay
+as they are; the tab keeps that it timed out (see [What is
+kept](#what-is-kept)), so after a reload it says so again without
+reading: a directory whose re-read timed out while its listing stayed
+shown then says it on its row, its listing not being kept. Whatever
+answers otherwise (its listing, another failure) is read by itself again
+from then on. Everything else in the tab reads again as before.
 
 A read again keeps what is shown until it settles, and keeps expansion,
 focus and scroll: rows are keyed by their paths, so only the entries that
@@ -226,7 +311,8 @@ appeared or went move what is under them. A read again that fails for a
 passing reason (`FILES_TIMEOUT`, or `FILES_BUSY` after its retries) keeps
 the listing or the file shown, with the row that has focus, and says so in
 the top row's line ("The device didn't answer in time. What's shown is as
-it was last read."); a directory or file never read that fails so says it
+it was last read.", which promises no read of its own); a directory or
+file never read that fails so says it
 where it is, with "Try again". A failure of its own (gone, no longer a
 directory, not allowed) takes the place of what it showed.
 
@@ -249,9 +335,8 @@ the tab's content says that the files (or the file) can't be read now.
 
 | Reason | Said |
 | --- | --- |
-| `FILES_PATH_NOT_FOUND` | A folder: "It's no longer there."; a file: "This file isn't there." (also a preview's path through a file, such as `README.md/x`) |
-| `FILES_NOT_DIRECTORY` | "It's no longer a folder." |
-| `FILES_OUTSIDE_ROOT` | A listing only: "It leads out of the session's folder." |
+| `FILES_PATH_NOT_FOUND` | A folder: "It's no longer there." (a link that leads nowhere or loops too); a file: "This file isn't there." (also a preview's path through a file, such as `README.md/x`) |
+| `FILES_NOT_DIRECTORY` | "It's no longer a folder." (a link's path: it is a file, and opens) |
 | `FILES_INVALID_PATH` | "Its path is too long, or not one the server accepts." (a path over 4,096 bytes) |
 | `FILES_NOT_REGULAR` | "It isn't a regular file." (the preview answers it as 415: no preview) |
 | `FILES_PERMISSION_DENIED` | "The device's user isn't allowed to read it." |
@@ -260,7 +345,7 @@ the tab's content says that the files (or the file) can't be read now.
 | `FILES_MAIN_SESSION_ONLY` | "Only a main session's files can be shown." |
 | `NOT_FOUND` (the session) | "This session is gone." |
 | `FILES_DEVICE_OFFLINE`, `FILES_SESSION_ARCHIVED`, `FILES_FOLDER_NOT_READY`; unavailable without a reason | The top row's line |
-| `INTERNAL`, anything else | The general words |
+| `INTERNAL` (a device's I/O failure too), anything else | The general words |
 
 The preview's HTTP refusals carry the same reasons in `Circus-Error-Reason`
 (400, 403, 404, 409, 429, 503); the reason, not the status, decides what is
@@ -280,27 +365,38 @@ shows only in the top row's tooltip. A failure is said by its reason in the UI's
   it is disabled, the tree's names and marks, its keys and one tab stop,
   lazy reads and the spinner in a directory's own row, notes, reads again
   that keep the tree as it is, out of reach while open, what is kept,
-  Collapse all, and each kind of file's tab),
+  Collapse all, links out of the working directory pressed by pointer and
+  keyboard with each outcome, a link listed without its target, what is
+  kept of them, a change found by a re-read, reading again by itself only
+  while the device or the session can't be reached (not after a timeout or
+  a busy server), a directory, a link or a file that timed out left out of
+  a turn's end, the tab selected again and a reload, and each kind of
+  file's tab),
   `src/components/session/tool-file.test.tsx` (a card's name opens or
   selects the tab without toggling the card, the keyboard, a group's row,
   Codex's paths, an agent's page unchanged), `src/api/session-files.test.ts`
   (one tab per file: inside relative, outside absolute, `..` and repeated
   slashes), `src/lib/tab-panel.test.ts` (the tabs and their storage,
-  absolute paths, a file's path bound), `src/components/files/files-text.test.ts` (each reason's
+  absolute paths, a file's path bound, the links found out), `src/components/files/files-text.test.ts` (each reason's
   words), `src/components/files/use-session-files.test.ts` (the queue of
   reads, a canceled one giving its place back), `src/api/connect/session-files.test.ts` (the listing over
-  Connect), `src/api/mock/session-files.test.ts` (the mock) and
+  Connect, a link's kind and target), `src/api/mock/session-files.test.ts` (the mock) and
   `src/api/library-http.test.ts` (the preview's size).
 - **The states panel**: the entry `tabs.files`: the tree collapsed,
   expanded deep, a directory that fails, one cut short, an empty one, each
   kind of file's tab (Markdown, code, cut text, image, no preview, gone),
-  the card disabled for each reason, the device going offline while open,
-  a file opened from a tool card, a file outside the working directory,
-  long names, and a phone (open it 390px wide).
+  links out of the working directory not found out yet (`linkOut`), one
+  opened as a folder with a link in it (`linkDirectory`), one opened as a
+  file (`linkFile`), links that fail (`linkFailed`), the card disabled for
+  each reason, the device going offline while open, a file opened from a
+  tool card, a file outside the working directory, long names, and a phone
+  (open it 390px wide).
 - **Nothing jumps**: at 1280 and 390 wide, with the slow network switch,
   measure with `boundingBox()` a file's header row (its height, Refresh,
   the top of the content) before and after the file loads, the rows above
-  a directory and its own row while it is first read, Refresh while the
+  a directory and its own row while it is first read, the rows above and
+  below a link and its own row while it is found out (as a folder, and as
+  a failure), Refresh while the
   out-of-reach line comes, the new tab's cards and the line under them
   with each reason and with none, and a tool card's title row (and a
   group's row of one call) before and after its name is pointed at and

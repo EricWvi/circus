@@ -39,6 +39,8 @@ export interface TabContentProps<T> {
   openFile: (path: string, sizeBytes?: number) => void
   /** Keeps what a Files tab's tree shows. */
   setTree: (tree: FilesTreeState) => void
+  /** Keeps whether a file's tab's last read timed out. */
+  setTimedOut: (timedOut: boolean) => void
   /** It is shown: its tab is selected and the panel (or the phone's sheet) is shown. */
   visible: boolean
 }

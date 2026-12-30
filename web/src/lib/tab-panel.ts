@@ -37,18 +37,34 @@ export type PanelPlace = PanelView | "attachments"
 
 /**
  * What a Files tab keeps of its tree: the directories expanded (relative
- * paths, `""` never: the top is always open), the row that has the tree's
+ * paths, `""` never: the top is always open), what the links it listed but
+ * couldn't tell (kind "link") turned out to be when pressed (`links`, by
+ * path, in the order they were found out), the row that has the tree's
  * focus, and how far it is scrolled. Bounded (`MAX_EXPANDED`,
- * `MAX_TREE_PATH`).
+ * `MAX_LINKS`, `MAX_TREE_PATH`).
  */
 export interface FilesTreeState {
   expanded: string[]
+  links?: FilesTreeLink[]
+  /**
+   * The directories (and links) whose last read timed out, `""` the top
+   * among them: no automatic read reads them again (see `use-session-files.ts`).
+   */
+  timedOut?: string[]
   active?: string
   scrollTop: number
 }
 
+/** A link the tree found out: a directory, or a file. */
+export interface FilesTreeLink {
+  path: string
+  kind: "directory" | "file"
+}
+
 /** How many expanded directories a Files tab keeps; past it the ones expanded longest ago go. */
 export const MAX_EXPANDED = 200
+/** How many links a Files tab keeps what it found out of; past it the ones found out longest ago go. */
+export const MAX_LINKS = MAX_EXPANDED
 /** The longest path a Files tab keeps (in UTF-16 code units). */
 export const MAX_TREE_PATH = 1024
 /** The longest path a file's tab keeps, in UTF-8 bytes: the longest the server takes. */
@@ -81,7 +97,7 @@ export type StoredTab =
    * `sizeBytes`: its size as the tree listed it, shown until the file is
    * read.
    */
-  | { id: string; kind: "file"; path: string; sizeBytes?: number; wrap?: boolean }
+  | { id: string; kind: "file"; path: string; sizeBytes?: number; wrap?: boolean; timedOut?: boolean }
 
 /** Any tab of the row: kept here, or supplied from elsewhere. */
 export interface RowTab {
@@ -187,16 +203,32 @@ export function openSessionFile(state: TabPanelState, path: string, sizeBytes?: 
   // Only a path this browser keeps (any the server accepts), so the tab is there after a reload too.
   if (!isFilePath(path)) return state
   const existing = state.tabs.find((tab) => tab.kind === "file" && tab.path === path)
-  if (existing) return { ...state, shown: true, selected: existing.id }
+  // Pressed again: a file whose last read timed out is read again (as it is selected).
+  if (existing) return { ...setFileTimedOut(state, existing.id, false), shown: true, selected: existing.id }
   return append(state, { id: newId("file"), kind: "file", path, ...(sizeBytes === undefined ? {} : { sizeBytes }) })
 }
 
 /** A Files tab's tree as it is kept: within its bounds. */
 export function boundTree(tree: FilesTreeState): FilesTreeState {
   const expanded = [...new Set(tree.expanded.filter(isTreePath).filter((path) => path !== ""))].slice(-MAX_EXPANDED)
+  // The last word on a path counts, in its place.
+  const byPath = new Map<string, FilesTreeLink["kind"]>()
+  for (const link of tree.links ?? []) {
+    if (!isTreePath(link.path) || link.path === "" || (link.kind !== "directory" && link.kind !== "file")) continue
+    byPath.delete(link.path)
+    byPath.set(link.path, link.kind)
+  }
+  const links = [...byPath].map(([path, kind]) => ({ path, kind })).slice(-MAX_LINKS)
+  const timedOut = [...new Set((tree.timedOut ?? []).filter(isTreePath))].slice(-MAX_EXPANDED)
   const active = tree.active !== undefined && isTreePath(tree.active) ? tree.active : undefined
   const scrollTop = Number.isFinite(tree.scrollTop) && tree.scrollTop > 0 ? Math.round(tree.scrollTop) : 0
-  return { expanded, ...(active === undefined ? {} : { active }), scrollTop }
+  return {
+    expanded,
+    ...(links.length > 0 ? { links } : {}),
+    ...(timedOut.length > 0 ? { timedOut } : {}),
+    ...(active === undefined ? {} : { active }),
+    scrollTop,
+  }
 }
 
 /** Keeps what a Files tab's tree shows now. */
@@ -204,6 +236,18 @@ export function setTree(state: TabPanelState, id: string, tree: FilesTreeState):
   return {
     ...state,
     tabs: state.tabs.map((tab) => (tab.id === id && tab.kind === "files" ? { ...tab, tree: boundTree(tree) } : tab)),
+  }
+}
+
+/** Keeps whether a file's last read timed out (then no automatic read reads it again); kept only when it did. */
+export function setFileTimedOut(state: TabPanelState, id: string, timedOut: boolean): TabPanelState {
+  return {
+    ...state,
+    tabs: state.tabs.map((tab) => {
+      if (tab.id !== id || tab.kind !== "file" || (tab.timedOut === true) === timedOut) return tab
+      const { timedOut: _was, ...rest } = tab
+      return timedOut ? { ...rest, timedOut: true } : rest
+    }),
   }
 }
 
@@ -441,6 +485,10 @@ function parseTree(value: unknown): FilesTreeState {
   if (!isObject(value)) return EMPTY_TREE
   return boundTree({
     expanded: Array.isArray(value.expanded) ? value.expanded.filter(isTreePath) : [],
+    links: Array.isArray(value.links)
+      ? value.links.filter((link): link is FilesTreeLink => isObject(link) && typeof link.path === "string" && typeof link.kind === "string")
+      : [],
+    timedOut: Array.isArray(value.timedOut) ? value.timedOut.filter(isTreePath) : [],
     ...(isTreePath(value.active) ? { active: value.active } : {}),
     scrollTop: typeof value.scrollTop === "number" ? value.scrollTop : 0,
   })
@@ -473,9 +521,10 @@ function parseTab(value: unknown): StoredTab | null {
     case "file": {
       if (!isFilePath(value.path)) return null
       const size = value.sizeBytes
+      const timedOut = value.timedOut === true ? { timedOut: true } : {}
       return typeof size === "number" && Number.isSafeInteger(size) && size >= 0
-        ? { id, kind: "file", path: value.path, sizeBytes: size, ...wrapped }
-        : { id, kind: "file", path: value.path, ...wrapped }
+        ? { id, kind: "file", path: value.path, sizeBytes: size, ...wrapped, ...timedOut }
+        : { id, kind: "file", path: value.path, ...wrapped, ...timedOut }
     }
     default:
       return null

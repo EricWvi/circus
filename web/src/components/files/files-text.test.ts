@@ -18,7 +18,6 @@ describe("why a session's files can't be read", () => {
     const cases: [ApiError, string][] = [
       [refused("not_found", R.pathNotFound), "It's no longer there."],
       [refused("invalid_argument", R.notDirectory), "It's no longer a folder."],
-      [refused("invalid_argument", R.outsideRoot), "It leads out of the session's folder."],
       [refused("invalid_argument", R.invalidPath), "Its path is too long, or not one the server accepts."],
       [refused("invalid_argument", R.notRegular), "It isn't a regular file."],
       [refused("invalid_argument", R.mainSessionOnly), "Only a main session's files can be shown."],

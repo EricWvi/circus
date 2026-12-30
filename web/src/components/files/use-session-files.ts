@@ -25,7 +25,7 @@ export const sessionFilesKey = (sessionId: string) => ["session-files", sessionI
 const directoryKey = (sessionId: string, path: string) => [...sessionFilesKey(sessionId), "dir", path] as const
 const fileKey = (sessionId: string, path: string) => [...sessionFilesKey(sessionId), "file", path] as const
 
-/** How often what a tab shows is read again while the device's files are out of reach. */
+/** How often what a tab shows is read again while the device or the session can't be reached. */
 export const UNAVAILABLE_RETRY_MS = 10_000
 
 /**
@@ -113,6 +113,9 @@ export const MAX_FILE_READS = 4
 let reading = 0
 const waiting: (() => void)[] = []
 
+/** How many reads hold a slot now (for tests: none once a page is gone). */
+export const readsInFlight = () => reading
+
 /** Runs `read` once a slot is free; a read that ends hands its slot to the next one waiting. */
 export async function limited<T>(signal: AbortSignal, read: () => Promise<T>): Promise<T> {
   if (reading < MAX_FILE_READS) reading++
@@ -148,8 +151,34 @@ const reads = {
   retry: false,
 } as const
 
-/** The listings of `paths` (directories of the working directory), in that order. */
-export function useDirectories(sessionId: string, paths: readonly string[]): ReadState<SessionFileListing>[] {
+/** A read that timed out (`FILES_TIMEOUT`). */
+export const isTimedOut = (error: unknown) => isApiError(error) && error.reason === SESSION_FILE_REASONS.timeout
+
+/**
+ * How a directory or a file whose last read timed out is read: not again
+ * by itself. A mount that hangs keeps one of the device's slots for each
+ * read until it answers (three of them for reads outside the working
+ * directory), so an automatic read of it would soon leave the device
+ * answering every such read busy. So it isn't read when its tab shows
+ * again, nor when the browser is back online; the automatic reads of a
+ * tab (`useRereads`) leave it out too. Not read at all yet (a reload), it
+ * says it timed out, as it did, without reading. Refresh, its "Try
+ * again", and the user expanding or pressing it read it again.
+ */
+const heldBack = <T>(timedOut: boolean) =>
+  timedOut
+    ? {
+        refetchOnMount: false,
+        refetchOnReconnect: false,
+        initialData: (): Read<T> => ({ error: new ApiError("unavailable", "The device didn't answer in time.", undefined, { reason: SESSION_FILE_REASONS.timeout }) }),
+      }
+    : {}
+
+/**
+ * The listings of `paths` (directories of the working directory), in that
+ * order; those in `timedOut` held back (`heldBack`).
+ */
+export function useDirectories(sessionId: string, paths: readonly string[], timedOut: ReadonlySet<string> = new Set()): ReadState<SessionFileListing>[] {
   const client = useClient()
   const queryClient = useQueryClient()
   const queries = useQueries({
@@ -159,14 +188,15 @@ export function useDirectories(sessionId: string, paths: readonly string[]): Rea
         queryKey,
         queryFn: settle(queryClient, queryKey, (signal) => client.sessionFiles.list({ sessionId, path, signal })),
         ...reads,
+        ...heldBack<SessionFileListing>(timedOut.has(path)),
       }
     }),
   })
   return queries.map(stateOf)
 }
 
-/** A file's preview. */
-export function useSessionFile(sessionId: string, path: string): ReadState<SessionFilePreview> {
+/** A file's preview; held back (`heldBack`) when its last read timed out. */
+export function useSessionFile(sessionId: string, path: string, timedOut = false): ReadState<SessionFilePreview> {
   const client = useClient()
   const queryClient = useQueryClient()
   const queryKey = fileKey(sessionId, path)
@@ -176,17 +206,27 @@ export function useSessionFile(sessionId: string, path: string): ReadState<Sessi
     ...reads,
     // A file's text is up to 1 MiB: not kept long once no tab shows it.
     gcTime: 60_000,
+    ...heldBack<SessionFilePreview>(timedOut),
   })
   return stateOf(query)
 }
 
 /**
+ * What a failed read says that is worth reading again by itself: the
+ * device or the session can't be reached now (offline, its folder not
+ * ready, the server out of reach), which passes on its own. Not an archived
+ * session, which stays so; and not a timeout or a busy server: a read again
+ * by itself of a mount that hangs would hold one more of the device's
+ * slots each time, until the device answers every read busy.
+ */
+const POLLED = new Set(["offline", "folder", "unreachable"])
+
+/**
  * Reads again what a tab shows (`refresh`) when the session's turn ends,
  * when what the page knows keeps the files out of reach goes, and every
- * `UNAVAILABLE_RETRY_MS` while a failed read says why nothing can be read
- * again (`failedBy`, but not an archived session, which stays so). While the
- * page itself knows why (its blocker), it doesn't poll: that going away
- * reads again.
+ * `UNAVAILABLE_RETRY_MS` while a failed read says the device or the session
+ * can't be reached now (`failedBy`, see `POLLED`). While the page itself
+ * knows why (its blocker), it doesn't poll: that going away reads again.
  */
 export function useRereads(refresh: () => void, failedBy: string | null) {
   const info = useSessionFilesInfo()
@@ -208,7 +248,7 @@ export function useRereads(refresh: () => void, failedBy: string | null) {
     seenBlocker.current = blocker
     if (was !== null && blocker === null) latest.current()
   }, [blocker])
-  const polling = blocker === null && failedBy !== null && failedBy !== "archived"
+  const polling = blocker === null && failedBy !== null && POLLED.has(failedBy)
   useEffect(() => {
     if (!polling) return
     const timer = setInterval(() => latest.current(), UNAVAILABLE_RETRY_MS)
@@ -216,11 +256,55 @@ export function useRereads(refresh: () => void, failedBy: string | null) {
   }, [polling])
 }
 
-/** Reads again every listing the page shows of a session (its tree's expanded directories). */
-export function useRefreshDirectories(sessionId: string) {
+/**
+ * Reads again every listing the page shows of a session (its tree's
+ * expanded directories): Refresh. `automatic`: the reads the page makes by
+ * itself (a turn's end, the device back), which leave out the directories
+ * in `timedOut` (see `heldBack`).
+ */
+export function useRefreshDirectories(sessionId: string, timedOut: ReadonlySet<string> = new Set()) {
   const queryClient = useQueryClient()
-  return useCallback(
+  const held = useRef(timedOut)
+  useEffect(() => {
+    held.current = timedOut
+  })
+  const refresh = useCallback(
     () => void queryClient.refetchQueries({ queryKey: [...sessionFilesKey(sessionId), "dir"], type: "active" }),
     [queryClient, sessionId],
+  )
+  const automatic = useCallback(
+    () =>
+      void queryClient.refetchQueries({
+        queryKey: [...sessionFilesKey(sessionId), "dir"],
+        type: "active",
+        // A directory's key ends in its path (`directoryKey`).
+        predicate: (query) => !held.current.has(query.queryKey.at(-1) as string),
+      }),
+    [queryClient, sessionId],
+  )
+  return { refresh, automatic }
+}
+
+/**
+ * Finds out what the path of a link is by listing it: what was read of it
+ * before is forgotten (its spinner shows, as a directory's first read), and
+ * the listing is the one the tree shows of that path (the same query, the
+ * same reads in flight, retries and slots). Resolves with what it came to;
+ * rejects when it is canceled (no one shows the path any more).
+ */
+export function useListLink(sessionId: string) {
+  const client = useClient()
+  const queryClient = useQueryClient()
+  return useCallback(
+    (path: string, afresh: boolean): Promise<Read<SessionFileListing>> => {
+      const queryKey = directoryKey(sessionId, path)
+      if (afresh) queryClient.removeQueries({ queryKey, exact: true })
+      return queryClient.fetchQuery({
+        queryKey,
+        queryFn: settle(queryClient, queryKey, (signal) => client.sessionFiles.list({ sessionId, path, signal })),
+        ...reads,
+      })
+    },
+    [client, queryClient, sessionId],
   )
 }

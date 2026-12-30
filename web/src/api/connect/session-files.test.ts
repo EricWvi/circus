@@ -54,6 +54,29 @@ describe("session files over Connect", () => {
     })
   })
 
+  it("reads a link not resolved while listing, and every link's target", async () => {
+    const listing = await files({
+      listSessionFiles: () => ({
+        root: "/r",
+        entries: [
+          { name: "shared", kind: SessionFileEntry_Kind.LINK, symlink: true, linkTarget: "/srv/shared" },
+          { name: "current", kind: SessionFileEntry_Kind.DIRECTORY, symlink: true, linkTarget: "src" },
+          { name: "notes.md", kind: SessionFileEntry_Kind.FILE, sizeBytes: 5n, symlink: true, linkTarget: "docs/a.md" },
+          // Its text isn't valid UTF-8: none.
+          { name: "odd", kind: SessionFileEntry_Kind.LINK, symlink: true, linkTarget: "" },
+          { name: "gone", kind: SessionFileEntry_Kind.OTHER, symlink: true, linkTarget: "nowhere" },
+        ],
+      }),
+    }).list({ sessionId: "s1", path: "" })
+    expect(listing.entries).toEqual([
+      { name: "shared", kind: "link", symlink: true, linkTarget: "/srv/shared" },
+      { name: "current", kind: "directory", symlink: true, linkTarget: "src" },
+      { name: "notes.md", kind: "file", sizeBytes: 5, symlink: true, linkTarget: "docs/a.md" },
+      { name: "odd", kind: "link", symlink: true },
+      { name: "gone", kind: "other", symlink: true, linkTarget: "nowhere" },
+    ])
+  })
+
   it("passes on the refusal's code and reason", async () => {
     const cases: [Code, string, string][] = [
       [Code.NotFound, "FILES_PATH_NOT_FOUND", "not_found"],

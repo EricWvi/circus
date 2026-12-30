@@ -64,8 +64,6 @@ export function filesErrorText(error: unknown): string {
         return i18n.t("files.reasons.pathNotFound")
       case R.notDirectory:
         return i18n.t("files.reasons.notDirectory")
-      case R.outsideRoot:
-        return i18n.t("files.reasons.outsideRoot")
       case R.permissionDenied:
         return i18n.t("files.reasons.permissionDenied")
       case R.timeout:

@@ -10,14 +10,12 @@
  * own is INTERNAL (`INTERNAL`), said in the general words.
  */
 export const SESSION_FILE_REASONS = {
-  /** NOT_FOUND: no such path in the working directory. */
+  /** NOT_FOUND: no such path (a dangling or looping link too). */
   pathNotFound: "FILES_PATH_NOT_FOUND",
   /** INVALID_ARGUMENT: an agent's session has no files of its own to show. */
   mainSessionOnly: "FILES_MAIN_SESSION_ONLY",
-  /** INVALID_ARGUMENT: a listing of something that isn't a directory. */
+  /** INVALID_ARGUMENT: a listing of something that isn't a directory (of a link: it is a file). */
   notDirectory: "FILES_NOT_DIRECTORY",
-  /** INVALID_ARGUMENT: a listing's path resolves outside the working directory (a preview isn't confined). */
-  outsideRoot: "FILES_OUTSIDE_ROOT",
   /** INVALID_ARGUMENT: a malformed path (not lexically clean), or one over 4096 bytes. */
   invalidPath: "FILES_INVALID_PATH",
   /** INVALID_ARGUMENT: not a regular file (a socket, a device, a FIFO). The preview answers it as 415. */
@@ -41,6 +39,13 @@ export const MAX_PATH_BYTES = 4096
 
 /** The most entries a listing has; past it (or past the device's scan of 20,000) it is cut. */
 export const MAX_LISTED_ENTRIES = 5000
+
+/**
+ * The most bytes of link targets one listing carries, all its entries
+ * together; the entries past it have no `linkTarget` (as a link whose text
+ * isn't valid UTF-8).
+ */
+export const MAX_LISTED_LINK_TARGET_BYTES = 2 * 1024 * 1024
 
 /**
  * The header of a session file's preview with the file's whole size, in

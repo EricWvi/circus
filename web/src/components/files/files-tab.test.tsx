@@ -9,7 +9,8 @@ import { MemoryRouter } from "react-router"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { ApiError } from "@/api/errors"
-import { LONG_DIRECTORY } from "@/api/mock/session-files-demo"
+import { HANG_MS } from "@/api/mock/session-files"
+import { ETC_FILE, LINKS_OUT, LONG_DIRECTORY, MANY_LINKS, MANY_LINKS_COUNT, SHARED_LINK } from "@/api/mock/session-files-demo"
 import { SESSION_FILE_REASONS } from "@/api/session-files"
 import type { CircusClient, SessionFilesService } from "@/api/types"
 import { TabPanelLayout, TabPanelToggle } from "@/components/library/tab-panel"
@@ -18,7 +19,7 @@ import { PANEL_WIDTH_KEY, TAB_PANEL_STORAGE_KEY } from "@/lib/tab-panel"
 import { advance, renderWithBackend } from "@/test/render"
 
 import { SessionFiles } from "./files-context"
-import { MAX_FILE_READS } from "./use-session-files"
+import { MAX_FILE_READS, readsInFlight } from "./use-session-files"
 import type { FilesBlocker } from "./files-info"
 
 /** What the page tells the tabs, changed by the tests. */
@@ -42,6 +43,21 @@ function Page() {
       </TabPanelLayout>
     </SessionFiles>
   )
+}
+
+/**
+ * Waits for `gate`, as a read held up by a test; canceled with `signal`,
+ * as the real transport is. A read that ignored it would keep its place in
+ * the page's queue of reads (`limited`) after its test ended, and leave the
+ * next tests fewer.
+ */
+function held(gate: Promise<void>, signal?: AbortSignal) {
+  return new Promise<void>((resolve, reject) => {
+    const cancel = () => reject(new ApiError("canceled", "The read was canceled."))
+    if (signal?.aborted) return cancel()
+    signal?.addEventListener("abort", cancel, { once: true })
+    void gate.then(resolve)
+  })
 }
 
 /** Renders the page, its list and preview calls counted (and maybe changed) on the way. */
@@ -109,14 +125,20 @@ const TOP = [
   "private",
   "src",
   "tmp",
+  MANY_LINKS,
   ".env",
   ".gitignore",
   "Cargo.toml",
   "README.md",
   "dangling-link",
+  "hosts",
+  "nfs",
   "notes.md",
+  "old-build",
   "shared",
+  "ssl-private",
   "thumbnailer.sock",
+  "workspace",
 ]
 
 beforeEach(() => {
@@ -127,6 +149,9 @@ beforeEach(() => {
 })
 afterEach(async () => {
   cleanup()
+  // What the page read is canceled with it: no read keeps a place in its queue for the next test.
+  await advance(0)
+  expect(readsInFlight()).toBe(0)
   vi.useRealTimers()
   localStorage.removeItem(TAB_PANEL_STORAGE_KEY)
   await i18n.changeLanguage("en")
@@ -183,11 +208,17 @@ describe("the tree", () => {
     expect(panel().textContent).not.toContain("/home/eric/src/circus")
     expect(item("current").getAttribute("aria-expanded")).toBe("false")
     expect(item("current").querySelector("[data-symlink]")).not.toBeNull()
+    // A link inside: its target in the tooltip too.
+    expect(item("current").title).toBe("current → src")
     expect(item("notes.md").dataset.kind).toBe("file")
-    for (const other of ["shared", "dangling-link", "thumbnailer.sock"]) {
+    expect(item("notes.md").title).toBe("notes.md → docs/design.md")
+    expect(item("README.md").title).toBe("README.md")
+    for (const other of ["dangling-link", "thumbnailer.sock"]) {
       expect(item(other).dataset.kind).toBe("other")
       expect(item(other).getAttribute("aria-disabled")).toBe("true")
     }
+    expect(item("thumbnailer.sock").title).toBe("Can't be opened: not a file or a folder.")
+    expect(item("dangling-link").title).toBe("Can't be opened: a link that leads nowhere (→ nowhere).")
     // Pressing an other opens nothing.
     fireEvent.click(item("thumbnailer.sock"))
     await advance(50)
@@ -202,7 +233,7 @@ describe("the tree", () => {
     // What the tab shows takes focus: the tree's row.
     expect(document.activeElement).toBe(item(".git"))
     await key(item(".git"), "End")
-    expect(document.activeElement).toBe(item("thumbnailer.sock"))
+    expect(document.activeElement).toBe(item("workspace"))
     await key(document.activeElement!, "Home")
     expect(document.activeElement).toBe(item(".git"))
     for (let i = 0; i < 10; i++) await key(document.activeElement!, "ArrowDown")
@@ -225,10 +256,7 @@ describe("the tree", () => {
     expect(names()).toEqual(TOP)
     // Enter on a file opens it in a tab of its own.
     await key(document.activeElement!, "End")
-    await key(document.activeElement!, "ArrowUp")
-    await key(document.activeElement!, "ArrowUp")
-    await key(document.activeElement!, "ArrowUp")
-    await key(document.activeElement!, "ArrowUp")
+    for (let i = 0; i < TOP.length - 1 - TOP.indexOf("README.md"); i++) await key(document.activeElement!, "ArrowUp")
     expect(document.activeElement).toBe(item("README.md"))
     await key(item("README.md"), "Enter")
     expect(tabTitles()).toEqual(["Files", "README.md"])
@@ -239,7 +267,7 @@ describe("the tree", () => {
     let release: (() => void) | null = null
     await renderPage((real) => ({
       list: async (req) => {
-        if (req.path === "src") await new Promise<void>((resolve) => (release = resolve))
+        if (req.path === "src") await held(new Promise<void>((resolve) => (release = resolve)), req.signal)
         return real.list(req)
       },
     }))
@@ -429,7 +457,7 @@ describe("the tree", () => {
     let release = () => {}
     await renderPage((real) => ({
       list: async (req) => {
-        if (hold && req.path === "private") await hold
+        if (hold && req.path === "private") await held(hold, req.signal)
         return real.list(req)
       },
     }))
@@ -472,15 +500,179 @@ describe("the tree", () => {
     expect(document.activeElement).toBe(item("src/lib"))
     const line = panel().querySelector<HTMLElement>("[data-files-unavailable]")!
     expect(line.textContent).toBe("The device didn't answer in time. What's shown is as it was last read.")
-    // Read again by itself, and the line goes once a read succeeds.
+    // Not read again by itself; Refresh reads again, and the line goes once a read succeeds.
     failing = null
-    await advance(10_000)
+    await advance(30_000)
+    expect(panel().querySelector("[data-files-unavailable]")).not.toBeNull()
+    fireEvent.click(within(panel()).getByRole("button", { name: "Refresh" }))
+    await advance(50)
     expect(panel().querySelector("[data-files-unavailable]")).toBeNull()
     // Without a listing shown, the same failure is the directory's own.
     failing = SESSION_FILE_REASONS.timeout
     fireEvent.click(item("docs"))
     await advance(50)
     expect(tree().querySelector('[data-files-failed="docs"]')!.textContent).toContain("The device didn't answer in time.")
+  })
+
+  it("reads nothing again every 10 seconds after a timeout or a busy server; a turn's end reads what was busy, Refresh both", async () => {
+    for (const reason of [SESSION_FILE_REASONS.timeout, SESSION_FILE_REASONS.busy]) {
+      let failing = false
+      const { calls } = await renderPage((real) => ({
+        list: (req) =>
+          failing
+            ? Promise.reject(new ApiError(reason === SESSION_FILE_REASONS.busy ? "resource_exhausted" : "unavailable", "raw", undefined, { reason }))
+            : real.list(req),
+      }))
+      await openFiles()
+      fireEvent.click(item(LINKS_OUT.directory))
+      await advance(50)
+      failing = true
+      fireEvent.click(within(panel()).getByRole("button", { name: "Refresh" }))
+      // A busy server is tried again three times first (1, 2 and 4 seconds).
+      await advance(8_000)
+      const line = () => panel().querySelector<HTMLElement>("[data-files-unavailable]")
+      expect(line()?.dataset.filesUnavailable).toBe(reason === SESSION_FILE_REASONS.busy ? "busy" : "timeout")
+      const reads = calls.length
+      await advance(60_000)
+      expect(calls.length).toBe(reads)
+      // The sentence stays, and promises no read of its own.
+      expect(line()).not.toBeNull()
+      expect(line()!.textContent).not.toMatch(/read again/)
+      // A turn's end reads again what was busy; what timed out it leaves alone.
+      setPage({ busy: true })
+      setPage({ busy: false })
+      await advance(50)
+      if (reason === SESSION_FILE_REASONS.busy) expect(calls.length).toBeGreaterThan(reads)
+      else expect(calls.length).toBe(reads)
+      // Refresh too, and the line goes once a read succeeds.
+      failing = false
+      fireEvent.click(within(panel()).getByRole("button", { name: "Refresh" }))
+      await advance(50)
+      expect(line()).toBeNull()
+      cleanup()
+      await advance(0)
+      localStorage.removeItem(TAB_PANEL_STORAGE_KEY)
+    }
+  })
+
+  it("leaves a link or a directory whose last read timed out out of a turn's end, the tab selected again and a reload, reading it on Refresh and Try again", async () => {
+    let docsTimeOut = false
+    const { calls } = await renderPage((real) => ({
+      list: (req) =>
+        docsTimeOut && req.path === "docs"
+          ? Promise.reject(new ApiError("unavailable", "deadline", undefined, { reason: SESSION_FILE_REASONS.timeout }))
+          : real.list(req),
+    }))
+    await openFiles()
+    fireEvent.click(item("src"))
+    await advance(50)
+    fireEvent.click(item("docs"))
+    await advance(50)
+    // The mock's nfs is a mount that doesn't answer; docs times out on its re-read, its listing staying.
+    fireEvent.click(item(LINKS_OUT.hangs))
+    await advance(HANG_MS + 50)
+    docsTimeOut = true
+    fireEvent.click(within(panel()).getByRole("button", { name: "Refresh" }))
+    await advance(500)
+    const failed = () => tree().querySelector<HTMLElement>(`[data-files-failed="${LINKS_OUT.hangs}"]`)
+    expect(failed()!.textContent).toContain("The device didn't answer in time.")
+    expect(names()).toContain("docs/design.md")
+    const kept = JSON.parse(localStorage.getItem(TAB_PANEL_STORAGE_KEY)!)["web-vite"].tabs[0].tree
+    expect(kept.timedOut).toEqual(expect.arrayContaining([LINKS_OUT.hangs, "docs"]))
+    const readsOf = (path: string) => calls.filter((c) => c === `list:${path}`).length
+    const count = () => ({ src: readsOf("src"), docs: readsOf("docs"), nfs: readsOf(LINKS_OUT.hangs) })
+
+    // A turn's end: src read again, not docs or nfs.
+    let before = count()
+    setPage({ busy: true })
+    setPage({ busy: false })
+    await advance(50)
+    expect(count()).toEqual({ ...before, src: before.src + 1 })
+
+    // The tab selected again (after a file's): the same.
+    fireEvent.click(item("README.md"))
+    await advance(50)
+    before = count()
+    fireEvent.click(within(panel()).getAllByRole("tab")[0]!)
+    await advance(50)
+    expect(count()).toEqual({ ...before, src: before.src + 1 })
+    expect(failed()).not.toBeNull()
+
+    // A reload: nfs says it timed out without being read, docs too (its listing wasn't kept); src is read.
+    cleanup()
+    await advance(0)
+    calls.length = 0
+    const again = await renderPage()
+    expect(again.calls).toContain("list:src")
+    expect(again.calls).not.toContain(`list:${LINKS_OUT.hangs}`)
+    expect(again.calls).not.toContain("list:docs")
+    expect(failed()!.textContent).toContain("The device didn't answer in time.")
+    expect(item(LINKS_OUT.hangs).getAttribute("aria-expanded")).toBe("true")
+    expect(tree().querySelector('[data-files-failed="docs"]')!.textContent).toContain("The device didn't answer in time.")
+
+    // Its own Try again reads it; so does Refresh.
+    fireEvent.click(within(failed()!).getByRole("button", { name: "Try again" }))
+    await advance(50)
+    expect(again.calls.filter((c) => c === `list:${LINKS_OUT.hangs}`)).toHaveLength(1)
+    await advance(HANG_MS)
+    fireEvent.click(within(panel()).getByRole("button", { name: "Refresh" }))
+    await advance(50)
+    expect(again.calls.filter((c) => c === `list:${LINKS_OUT.hangs}`)).toHaveLength(2)
+    expect(again.calls.filter((c) => c === "list:docs")).toHaveLength(1)
+    await advance(HANG_MS)
+    // docs answered: read by itself again from now on.
+    expect(tree().querySelector('[data-files-failed="docs"]')).toBeNull()
+    expect(JSON.parse(localStorage.getItem(TAB_PANEL_STORAGE_KEY)!)["web-vite"].tabs[0].tree.timedOut).toEqual([LINKS_OUT.hangs])
+  })
+
+  it("reads a directory whose last read timed out again when the user collapses and expands it", async () => {
+    let fail = true
+    const { calls } = await renderPage((real) => ({
+      list: (req) =>
+        fail && req.path === "docs" ? Promise.reject(new ApiError("unavailable", "deadline", undefined, { reason: SESSION_FILE_REASONS.timeout })) : real.list(req),
+    }))
+    await openFiles()
+    fireEvent.click(item("docs"))
+    await advance(50)
+    expect(tree().querySelector('[data-files-failed="docs"]')).not.toBeNull()
+    fail = false
+    fireEvent.click(item("docs"))
+    await advance(50)
+    fireEvent.click(item("docs"))
+    await advance(50)
+    expect(calls.filter((c) => c === "list:docs")).toHaveLength(2)
+    expect(names()).toContain("docs/design.md")
+  })
+
+  it("reads again every 10 seconds while a read says the device or the session can't be reached: offline, folder not ready, the server out of reach", async () => {
+    const reasons: [string | undefined, string][] = [
+      [SESSION_FILE_REASONS.deviceOffline, "offline"],
+      [SESSION_FILE_REASONS.folderNotReady, "folder"],
+      [undefined, "unreachable"],
+    ]
+    for (const [reason, cause] of reasons) {
+      let failing = false
+      const { calls } = await renderPage((real) => ({
+        list: (req) =>
+          failing
+            ? Promise.reject(new ApiError(reason === SESSION_FILE_REASONS.folderNotReady ? "failed_precondition" : "unavailable", "raw", undefined, reason ? { reason } : undefined))
+            : real.list(req),
+      }))
+      await openFiles()
+      failing = true
+      fireEvent.click(within(panel()).getByRole("button", { name: "Refresh" }))
+      // The server out of reach is tried again twice first (1 and 2 seconds).
+      await advance(4_000)
+      expect(panel().querySelector<HTMLElement>("[data-files-unavailable]")?.dataset.filesUnavailable).toBe(cause)
+      const reads = calls.length
+      failing = false
+      await advance(10_000)
+      expect(calls.length).toBeGreaterThan(reads)
+      expect(panel().querySelector("[data-files-unavailable]")).toBeNull()
+      cleanup()
+      await advance(0)
+      localStorage.removeItem(TAB_PANEL_STORAGE_KEY)
+    }
   })
 
   it("keeps the line while nothing could be read and it is read again, and polls only for a reason a read gave", async () => {
@@ -535,6 +727,305 @@ describe("the tree", () => {
     expect(item("src/lib").getAttribute("aria-expanded")).toBe("true")
     expect(item("src/lib").tabIndex).toBe(0)
     expect(names()).toContain("src/lib/thumbnail.py")
+  })
+})
+
+describe("a link out of the working directory", () => {
+  const kept = () => JSON.parse(localStorage.getItem(TAB_PANEL_STORAGE_KEY)!)["web-vite"].tabs[0].tree
+  const { directory: SHARED, file: HOSTS, dangling: DANGLING, unreadable: UNREADABLE, hangs: HANGS, ancestor: ANCESTOR } = LINKS_OUT
+  const above = (path: string) => items().slice(0, names().indexOf(path))
+  /** A refusal the way the client passes it on. */
+  const refused = (code: ConstructorParameters<typeof ApiError>[0], reason: string) => new ApiError(code, reason, undefined, { reason })
+
+  it("shows a link icon, its name pressable and no link mark, its target in the tooltip", async () => {
+    await renderPage()
+    await openFiles()
+    const row = item(SHARED)
+    expect(row.dataset.kind).toBe("link")
+    expect(row.querySelector("[data-link-icon]")).not.toBeNull()
+    expect(row.querySelector("[data-symlink]")).toBeNull()
+    expect(row.getAttribute("aria-disabled")).toBeNull()
+    expect(row.getAttribute("aria-expanded")).toBeNull()
+    expect(row.className).not.toContain("text-muted-foreground")
+    expect(row.title).toBe("shared → /srv/shared")
+    expect(row.textContent).toBe("sharedlink")
+    expect(item(HOSTS).title).toBe(`hosts → ${ETC_FILE}`)
+  })
+
+  it("shows and opens a link listed without its target (past the listing's 2 MiB of targets): its tooltip the path alone", async () => {
+    await renderPage()
+    await openFiles()
+    fireEvent.click(item(MANY_LINKS))
+    await advance(50)
+    const first = `${MANY_LINKS}/pkg-000`
+    const last = `${MANY_LINKS}/pkg-${String(MANY_LINKS_COUNT - 1).padStart(3, "0")}`
+    expect(item(first).title).toMatch(/^vendor\/pkg-000 → \/srv\/shared\//)
+    const row = item(last)
+    expect([row.dataset.kind, row.title, row.getAttribute("aria-disabled")]).toEqual(["link", last, null])
+    expect(row.querySelector("[data-link-icon]")).not.toBeNull()
+    fireEvent.click(row)
+    await advance(50)
+    expect([item(last).dataset.kind, item(last).getAttribute("aria-expanded")]).toEqual(["directory", "true"])
+    expect(item(last).title).toBe(last)
+    expect(names()).toContain(`${last}/notes.txt`)
+  })
+
+  it("is listed when pressed: its spinner in its own row, then a folder with the link mark, whose links work the same way", async () => {
+    let release: (() => void) | null = null
+    const { calls } = await renderPage((real) => ({
+      list: async (req) => {
+        if (req.path === SHARED) await held(new Promise<void>((resolve) => (release = resolve)), req.signal)
+        return real.list(req)
+      },
+    }))
+    await openFiles()
+    const before = above(SHARED)
+    expect(calls).not.toContain(`list:${SHARED}`)
+    fireEvent.click(item(SHARED))
+    await advance(50)
+    expect(calls).toContain(`list:${SHARED}`)
+    expect(item(SHARED).getAttribute("aria-busy")).toBe("true")
+    // Being found out, it is expanded, as a directory being read is.
+    expect(item(SHARED).getAttribute("aria-expanded")).toBe("true")
+    expect(item(SHARED).querySelector("svg")!.getAttribute("class")).toContain("animate-spin")
+    expect(item(SHARED).querySelector("[data-link-icon]")).not.toBeNull()
+    expect(names()).toEqual(TOP)
+    release!()
+    await advance(50)
+    expect(above(SHARED)).toEqual(before)
+    const row = item(SHARED)
+    expect([row.dataset.kind, row.getAttribute("aria-expanded"), row.getAttribute("aria-busy")]).toEqual(["directory", "true", null])
+    expect(row.querySelector("[data-symlink]")).not.toBeNull()
+    expect(names().slice(names().indexOf(SHARED) + 1, names().indexOf(SHARED) + 4)).toEqual([`${SHARED}/reports`, `${SHARED}/${SHARED_LINK.name}`, `${SHARED}/notes.txt`])
+    expect(item(`${SHARED}/reports`).getAttribute("aria-level")).toBe("2")
+    // Its link is a link again (the directory is outside), and works the same way.
+    const nested = `${SHARED}/${SHARED_LINK.name}`
+    expect(item(nested).dataset.kind).toBe("link")
+    fireEvent.click(item(nested))
+    await advance(50)
+    expect(item(nested).dataset.kind).toBe("directory")
+    expect(names()).toContain(`${nested}/summary.md`)
+    // From then on, a folder: collapsed, and expanded again (read again, as any folder).
+    fireEvent.click(item(SHARED))
+    await advance(50)
+    expect([item(SHARED).dataset.kind, item(SHARED).getAttribute("aria-expanded")]).toEqual(["directory", "false"])
+    expect(names()).toEqual(TOP)
+    const reads = calls.filter((c) => c === `list:${SHARED}`).length
+    fireEvent.click(item(SHARED))
+    await advance(50)
+    expect(calls.filter((c) => c === `list:${SHARED}`).length).toBe(reads + 1)
+    expect(names()).toContain(`${nested}/summary.md`)
+  })
+
+  it("opens a file it leads to as a file's tab, by Right and Enter too; its row a file's, pressed again it selects the tab", async () => {
+    const { calls } = await renderPage()
+    await openFiles()
+    item(HOSTS).focus()
+    await key(item(HOSTS), "ArrowRight")
+    expect(calls).toContain(`list:${HOSTS}`)
+    expect(tabTitles()).toEqual(["Files", "hosts"])
+    expect(selectedTab()).toBe("hosts")
+    // The file's tab knows it by the tree's path, through the link.
+    expect(calls).toContain(`preview:${HOSTS}`)
+    fireEvent.click(within(panel()).getAllByRole("tab")[0]!)
+    await advance(50)
+    const row = item(HOSTS)
+    expect(row.dataset.kind).toBe("file")
+    expect(row.querySelector("[data-symlink]")).not.toBeNull()
+    expect(row.getAttribute("aria-expanded")).toBeNull()
+    const lists = calls.filter((c) => c === `list:${HOSTS}`).length
+    await key(row, "Enter")
+    expect(tabTitles()).toEqual(["Files", "hosts"])
+    expect(selectedTab()).toBe("hosts")
+    expect(calls.filter((c) => c === `list:${HOSTS}`).length).toBe(lists)
+    expect(kept().links).toEqual([{ path: HOSTS, kind: "file" }])
+  })
+
+  it("says why it can't be listed on a row under it, with Try again, moving no row above it", async () => {
+    let busy = 0
+    await renderPage((real) => ({
+      list: async (req) => {
+        if (req.path === ANCESTOR) {
+          busy++
+          throw refused("resource_exhausted", SESSION_FILE_REASONS.busy)
+        }
+        return real.list(req)
+      },
+    }))
+    await openFiles()
+    const cases: [string, string, number][] = [
+      [DANGLING, "It's no longer there.", 50],
+      [UNREADABLE, "The device's user isn't allowed to read it.", 50],
+      [HANGS, "The device didn't answer in time.", HANG_MS + 50],
+      // Tried again three times, a second, two and four apart.
+      [ANCESTOR, "Too many files are being read at once. Try again in a moment.", 7_050],
+    ]
+    for (const [path, words, wait] of cases) {
+      const before = above(path)
+      fireEvent.click(item(path))
+      await advance(0)
+      // Its spinner while it is read (a hung mount's for a while).
+      if (wait > 50) expect(item(path).getAttribute("aria-busy")).toBe("true")
+      await advance(wait)
+      const failed = tree().querySelector<HTMLElement>(`[data-files-failed="${CSS.escape(path)}"]`)!
+      expect(failed.textContent).toContain(words)
+      expect(within(failed).getByRole("button", { name: "Try again" })).toBeTruthy()
+      expect(item(path).getAttribute("aria-describedby")).toBe(failed.id)
+      expect(item(path).dataset.kind).toBe("link")
+      // Its failure under it: expanded, as a directory that failed is.
+      expect(item(path).getAttribute("aria-expanded")).toBe("true")
+      expect(above(path)).toEqual(before)
+    }
+    expect(busy).toBe(4)
+    // A busy server says nothing in the top row: the failure is the link's own.
+    expect(panel().querySelector("[data-files-unavailable]")).toBeNull()
+    // Pressed again, it collapses, the failure going, as a directory's.
+    fireEvent.click(item(DANGLING))
+    await advance(50)
+    expect(tree().querySelector(`[data-files-failed="${DANGLING}"]`)).toBeNull()
+    expect(item(DANGLING).getAttribute("aria-expanded")).toBeNull()
+    expect(kept().links).toBeUndefined()
+  })
+
+  it("opens a file once Try again finds it", async () => {
+    let fail = true
+    await renderPage((real) => ({
+      list: async (req) => {
+        if (req.path === HOSTS && fail) throw refused("unavailable", SESSION_FILE_REASONS.timeout)
+        return real.list(req)
+      },
+    }))
+    await openFiles()
+    fireEvent.click(item(HOSTS))
+    await advance(50)
+    const failed = tree().querySelector<HTMLElement>(`[data-files-failed="${HOSTS}"]`)!
+    expect(failed.textContent).toContain("The device didn't answer in time.")
+    fail = false
+    fireEvent.click(within(failed).getByRole("button", { name: "Try again" }))
+    await advance(50)
+    expect(tabTitles()).toEqual(["Files", "hosts"])
+    expect(selectedTab()).toBe("hosts")
+    fireEvent.click(within(panel()).getAllByRole("tab")[0]!)
+    await advance(50)
+    expect(item(HOSTS).dataset.kind).toBe("file")
+    expect(tree().querySelector(`[data-files-failed="${HOSTS}"]`)).toBeNull()
+  })
+
+  it("opens nothing when collapsed before it answers", async () => {
+    let release: (() => void) | null = null
+    await renderPage((real) => ({
+      list: async (req) => {
+        if (req.path === HOSTS) await held(new Promise<void>((resolve) => (release = resolve)), req.signal)
+        return real.list(req)
+      },
+    }))
+    await openFiles()
+    fireEvent.click(item(HOSTS))
+    await advance(50)
+    fireEvent.click(item(HOSTS))
+    await advance(50)
+    expect(item(HOSTS).getAttribute("aria-busy")).toBeNull()
+    release!()
+    await advance(50)
+    expect(tabTitles()).toEqual(["Files"])
+    expect(item(HOSTS).dataset.kind).toBe("link")
+  })
+
+  it("keeps what it turned out to be with the tab: a reload shows it without asking again for a file, and lists a directory expanded", async () => {
+    await renderPage()
+    await openFiles()
+    fireEvent.click(item(HOSTS))
+    await advance(50)
+    fireEvent.click(within(panel()).getAllByRole("tab")[0]!)
+    await advance(50)
+    fireEvent.click(item(SHARED))
+    await advance(50)
+    fireEvent.click(item(`${SHARED}/${SHARED_LINK.name}`))
+    await advance(500)
+    expect(kept()).toMatchObject({
+      expanded: [SHARED, `${SHARED}/${SHARED_LINK.name}`],
+      links: [
+        { path: HOSTS, kind: "file" },
+        { path: SHARED, kind: "directory" },
+        { path: `${SHARED}/${SHARED_LINK.name}`, kind: "directory" },
+      ],
+    })
+    cleanup()
+    const { calls } = await renderPage()
+    expect(item(HOSTS).dataset.kind).toBe("file")
+    expect(item(SHARED).dataset.kind).toBe("directory")
+    expect(names()).toContain(`${SHARED}/${SHARED_LINK.name}/summary.md`)
+    expect(calls).not.toContain(`list:${HOSTS}`)
+    expect(calls).toContain(`list:${SHARED}`)
+    // A Refresh reads the expanded ones again, and not the file.
+    calls.length = 0
+    fireEvent.click(within(panel()).getByRole("button", { name: "Refresh" }))
+    await advance(50)
+    expect(calls).toEqual(expect.arrayContaining(["list:", `list:${SHARED}`, `list:${SHARED}/${SHARED_LINK.name}`]))
+    expect(calls).not.toContain(`list:${HOSTS}`)
+  })
+
+  it("goes back to a link not found out when a re-read finds a directory became a file, or says it is gone, moving no row above it", async () => {
+    let now: "directory" | "file" | "gone" = "directory"
+    await renderPage((real) => ({
+      list: async (req) => {
+        if (req.path === SHARED && now === "file") throw refused("invalid_argument", SESSION_FILE_REASONS.notDirectory)
+        if (req.path === SHARED && now === "gone") throw refused("not_found", SESSION_FILE_REASONS.pathNotFound)
+        return real.list(req)
+      },
+    }))
+    await openFiles()
+    fireEvent.click(item(SHARED))
+    await advance(50)
+    const before = above(SHARED)
+    now = "gone"
+    fireEvent.click(within(panel()).getByRole("button", { name: "Refresh" }))
+    await advance(50)
+    expect(tree().querySelector(`[data-files-failed="${SHARED}"]`)!.textContent).toContain("It's no longer there.")
+    expect(names()).toEqual(TOP)
+    expect(above(SHARED)).toEqual(before)
+    now = "file"
+    fireEvent.click(within(panel()).getByRole("button", { name: "Refresh" }))
+    await advance(500)
+    expect(item(SHARED).dataset.kind).toBe("link")
+    expect(tree().querySelector(`[data-files-failed="${SHARED}"]`)).toBeNull()
+    expect(above(SHARED)).toEqual(before)
+    // Not opened: no one pressed it.
+    expect(tabTitles()).toEqual(["Files"])
+    expect(kept()).toMatchObject({ expanded: [] })
+    expect(kept().links).toBeUndefined()
+  })
+
+  it("is collapsed by Collapse all, and stays found out", async () => {
+    await renderPage()
+    await openFiles()
+    fireEvent.click(item(SHARED))
+    await advance(50)
+    fireEvent.click(item(`${SHARED}/${SHARED_LINK.name}`))
+    await advance(50)
+    fireEvent.click(within(panel()).getByRole("button", { name: "Collapse all" }))
+    await advance(500)
+    expect(names()).toEqual(TOP)
+    expect([item(SHARED).dataset.kind, item(SHARED).getAttribute("aria-expanded")]).toEqual(["directory", "false"])
+    expect(kept()).toMatchObject({ expanded: [], links: [{ path: SHARED, kind: "directory" }, { path: `${SHARED}/${SHARED_LINK.name}`, kind: "directory" }] })
+    fireEvent.click(item(SHARED))
+    await advance(50)
+    expect(item(`${SHARED}/${SHARED_LINK.name}`).dataset.kind).toBe("directory")
+    expect(item(`${SHARED}/${SHARED_LINK.name}`).getAttribute("aria-expanded")).toBe("false")
+  })
+
+  it("leads into the working directory again through a link to its parent, as far as it is pressed", async () => {
+    await renderPage()
+    await openFiles()
+    fireEvent.click(item(ANCESTOR))
+    await advance(50)
+    fireEvent.click(item(`${ANCESTOR}/circus`))
+    await advance(50)
+    expect(item(`${ANCESTOR}/circus/${ANCESTOR}`).dataset.kind).toBe("link")
+    fireEvent.click(item(`${ANCESTOR}/circus/${ANCESTOR}`))
+    await advance(50)
+    expect(item(`${ANCESTOR}/circus/${ANCESTOR}`).dataset.kind).toBe("directory")
+    expect(item(`${ANCESTOR}/circus/${ANCESTOR}/circus`).getAttribute("aria-level")).toBe("4")
   })
 })
 
@@ -699,7 +1190,7 @@ describe("a file's tab", () => {
     let release = () => {}
     await renderPage((real) => ({
       preview: async (req) => {
-        if (hold) await hold
+        if (hold) await held(hold, req.signal)
         return real.preview(req)
       },
     }))
@@ -718,12 +1209,75 @@ describe("a file's tab", () => {
     expect(message()).toBe("This file isn't there.")
   })
 
+  it("leaves a file whose last read timed out out of a turn's end, its tab selected again and a reload; Refresh and pressing it read it", async () => {
+    let failing = true
+    const { calls } = await renderPage((real) => ({
+      preview: (req) =>
+        failing ? Promise.reject(new ApiError("unavailable", "raw", undefined, { reason: SESSION_FILE_REASONS.timeout })) : real.preview(req),
+    }))
+    await openFiles()
+    await openFile("README.md")
+    expect(content().textContent).toContain("The device didn't answer in time.")
+    const reads = () => calls.filter((c) => c === "preview:README.md").length
+    expect(reads()).toBe(1)
+    await advance(500)
+    expect(JSON.parse(localStorage.getItem(TAB_PANEL_STORAGE_KEY)!)["web-vite"].tabs[1]).toMatchObject({ path: "README.md", timedOut: true })
+    setPage({ busy: true })
+    setPage({ busy: false })
+    await advance(50)
+    expect(reads()).toBe(1)
+    fireEvent.click(within(panel()).getAllByRole("tab")[0]!)
+    await advance(50)
+    fireEvent.click(within(panel()).getAllByRole("tab")[1]!)
+    await advance(50)
+    expect(reads()).toBe(1)
+    cleanup()
+    await advance(0)
+    const again = await renderPage((real) => ({ preview: (req) => (failing ? Promise.reject(new ApiError("unavailable", "raw", undefined, { reason: SESSION_FILE_REASONS.timeout })) : real.preview(req)) }))
+    expect(again.calls).not.toContain("preview:README.md")
+    expect(content().textContent).toContain("The device didn't answer in time.")
+    // Pressed again in the tree: read.
+    fireEvent.click(within(panel()).getAllByRole("tab")[0]!)
+    await advance(50)
+    fireEvent.click(item("README.md"))
+    await advance(50)
+    expect(again.calls.filter((c) => c === "preview:README.md")).toHaveLength(1)
+    // Refresh reads it; answered, it's no longer held back.
+    failing = false
+    fireEvent.click(within(header()).getByRole("button", { name: "Refresh" }))
+    await advance(500)
+    expect(again.calls.filter((c) => c === "preview:README.md")).toHaveLength(2)
+    expect(JSON.parse(localStorage.getItem(TAB_PANEL_STORAGE_KEY)!)["web-vite"].tabs[1].timedOut).toBeUndefined()
+  })
+
+  it("reads its file again not by itself after a timeout, but on Refresh", async () => {
+    let failing = false
+    const { calls } = await renderPage((real) => ({
+      preview: (req) =>
+        failing ? Promise.reject(new ApiError("unavailable", "raw", undefined, { reason: SESSION_FILE_REASONS.timeout })) : real.preview(req),
+    }))
+    await openFiles()
+    await openFile("README.md")
+    failing = true
+    fireEvent.click(within(header()).getByRole("button", { name: "Refresh" }))
+    await advance(50)
+    expect(panel().querySelector<HTMLElement>("[data-files-unavailable]")?.dataset.filesUnavailable).toBe("timeout")
+    const reads = calls.filter((c) => c === "preview:README.md").length
+    await advance(60_000)
+    expect(calls.filter((c) => c === "preview:README.md").length).toBe(reads)
+    failing = false
+    fireEvent.click(within(header()).getByRole("button", { name: "Refresh" }))
+    await advance(50)
+    expect(calls.filter((c) => c === "preview:README.md").length).toBe(reads + 1)
+    expect(panel().querySelector("[data-files-unavailable]")).toBeNull()
+  })
+
   it("reads its file again on Refresh, keeping what it shows until the new text is there", async () => {
     let version = 1
     let release: (() => void) | null = null
     await renderPage((real) => ({
       preview: async (req) => {
-        if (version > 1) await new Promise<void>((resolve) => (release = resolve))
+        if (version > 1) await held(new Promise<void>((resolve) => (release = resolve)), req.signal)
         const preview = await real.preview(req)
         return preview.kind === "text" ? { ...preview, text: `${preview.text}// v${version}\n` } : preview
       },

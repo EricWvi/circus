@@ -7,10 +7,11 @@
 // after the name says), Markdown rendered, an image, or its size and that
 // it can't be previewed. It is read again when the tab is selected again,
 // when a turn of the session ends and on Refresh, keeping what it shows
-// until the new read is there.
+// until the new read is there; once its last read timed out, only on
+// Refresh, "Try again" or the file pressed again.
 
 import { RefreshCwIcon, TriangleAlertIcon } from "lucide-react"
-import { useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
 
 import { serverMessage } from "@/api/errors"
@@ -39,31 +40,52 @@ import { cn } from "@/lib/utils"
 import { useSessionFilesInfo } from "./files-info"
 import { filesErrorText, isPathGone, lineBy, unavailableBy, type FilesLine } from "./files-text"
 import { UnavailableLine } from "./unavailable-line"
-import { useRereads, useSessionFile } from "./use-session-files"
+import { isTimedOut, useRereads, useSessionFile } from "./use-session-files"
 
-type FileTab = { id: string; kind: "file"; path: string; sizeBytes?: number }
+type FileTab = { id: string; kind: "file"; path: string; sizeBytes?: number; timedOut?: boolean }
 
-export function FileTabContent({ tab }: { tab: FileTab }) {
+export function FileTabContent({ tab, setTimedOut }: { tab: FileTab; setTimedOut: (timedOut: boolean) => void }) {
   const info = useSessionFilesInfo()
   if (!info) return null
-  return <SessionFile key={`${info.sessionId}/${tab.path}`} sessionId={info.sessionId} tab={tab} />
+  return <SessionFile key={`${info.sessionId}/${tab.path}`} sessionId={info.sessionId} tab={tab} setTimedOut={setTimedOut} />
 }
 
-function SessionFile({ sessionId, tab }: { sessionId: string; tab: FileTab }) {
+function SessionFile({ sessionId, tab, setTimedOut }: { sessionId: string; tab: FileTab; setTimedOut: (timedOut: boolean) => void }) {
   const { t } = useTranslation()
   const info = useSessionFilesInfo()
   const { path } = tab
   const name = fileName(path)
   // `""` at the working directory's top; `/` at the device's.
   const folder = fileDirectory(path)
-  const read = useSessionFile(sessionId, path)
+  // A file whose last read timed out isn't read again by itself (`heldBack`).
+  const timedOut = tab.timedOut === true
+  const read = useSessionFile(sessionId, path, timedOut)
   const { value, error } = read
   // The top row's line: the page knows why, or the last read said so (the
   // files out of reach, or a passing failure while what was read stays).
   const failedBy = lineBy(read)
   const line: FilesLine | null = info?.blocker ?? failedBy
   const refresh = read.refetch
-  useRereads(refresh, failedBy)
+  useRereads(() => {
+    if (!timedOut) refresh()
+  }, failedBy)
+  // Whether its last read timed out, kept with the tab as its reads settle.
+  const settled = !read.fetching && (value !== undefined || error !== undefined)
+  const nowTimedOut = settled ? isTimedOut(error) : timedOut
+  const keepTimedOut = useRef(setTimedOut)
+  useEffect(() => {
+    keepTimedOut.current = setTimedOut
+  })
+  useEffect(() => {
+    if (nowTimedOut !== timedOut) keepTimedOut.current(nowTimedOut)
+  }, [nowTimedOut, timedOut])
+  // Pressed again (its name in the tree or a card) while it shows: read again.
+  const wasTimedOut = useRef(timedOut)
+  useEffect(() => {
+    const was = wasTimedOut.current
+    wasTimedOut.current = timedOut
+    if (was && !timedOut && isTimedOut(error) && !read.fetching) refresh()
+  }, [timedOut, error, read.fetching, refresh])
   const [source, setSource] = useState(false)
 
   const gone = isPathGone(error)

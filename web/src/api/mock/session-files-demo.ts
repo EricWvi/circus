@@ -1,24 +1,28 @@
-// The working directory the mock's sessions have on their devices: one
-// made-up project (the same for every session, under the session's own
+// The device the mock's sessions have: one made-up project as the working
+// directory (the same for every session, under the session's own
 // directory), with what the Files tab must show well: nested directories,
 // hidden files, a directory longer than a listing (cut), Markdown, code in
 // a few languages, an image, a binary, a text longer than a preview (cut),
-// a link inside the working directory and one out of it, a socket, an
-// empty directory, one the device's user can't read and a file deleted
-// before it is read; and, outside the working directory, a file in the
-// home directory, one under /etc, one the device's user can't read and
-// the file the link out leads to. Contents are made up from the path when
-// read.
+// links inside the working directory (one dangling), links out of it (to a
+// directory a few levels deep with a link of its own, to a file, to
+// nothing, to a directory its user can't read, to an ancestor, to a mount
+// that doesn't answer; a directory of more links than a listing carries
+// the texts of), a socket, an empty directory, one the device's
+// user can't read and a file deleted before it is read; and, outside the
+// working directory, a file in the home directory, a few under /etc (one
+// the device's user can't read) and what the links out lead to. Contents
+// are made up from the path when read.
 
 import { seededContent } from "./library-content"
 
-/** A node of the demo directory. */
+/** A node of the demo device. */
 export type DemoNode =
-  | { kind: "directory"; children: Record<string, DemoNode>; unreadable?: boolean }
+  /** `unreadable`: the device's user may not read it; `hangs`: on a mount that doesn't answer. */
+  | { kind: "directory"; children: Record<string, DemoNode>; unreadable?: boolean; hangs?: boolean }
   /** `gone`: deleted before it is read; `unreadable`: the device's user may not read it. */
   | { kind: "file"; content: () => Uint8Array<ArrayBuffer>; gone?: boolean; unreadable?: boolean }
-  /** A symbolic link to `target` (relative to the working directory); `outside`: it points out of it. */
-  | { kind: "link"; target: string; outside?: boolean }
+  /** A symbolic link: `target` is its own text, relative to the link's directory or absolute. */
+  | { kind: "link"; target: string }
   /** A socket, a device or a FIFO. */
   | { kind: "other" }
 
@@ -147,7 +151,11 @@ function fontBytes(): Uint8Array<ArrayBuffer> {
   return bytes
 }
 
-const dir = (children: Record<string, DemoNode>, unreadable = false): DemoNode => ({ kind: "directory", children, ...(unreadable ? { unreadable } : {}) })
+const dir = (children: Record<string, DemoNode>, unreadable = false): DemoNode & { kind: "directory" } => ({
+  kind: "directory",
+  children,
+  ...(unreadable ? { unreadable } : {}),
+})
 const file = (content: () => Uint8Array<ArrayBuffer>): DemoNode => ({ kind: "file", content })
 
 function packages(): Record<string, DemoNode> {
@@ -171,8 +179,48 @@ export const HOME_FILE = ".gitconfig"
 export const ETC_FILE = "/etc/hosts"
 /** One the device's user can't read. */
 export const UNREADABLE_FILE = "/etc/shadow"
-/** One the demo's link `shared` leads to. */
+/** One in the directory the demo's link `shared` leads to. */
 export const SHARED_FILE = "/srv/shared/notes.txt"
+
+/**
+ * The working directory's links out of it, by name: to a directory a few
+ * levels deep (with a link of its own, `latest`), to a file, to nothing,
+ * to a directory its user can't read, to the working directory's parent,
+ * and to a mount that doesn't answer.
+ */
+export const LINKS_OUT = {
+  directory: "shared",
+  file: "hosts",
+  dangling: "old-build",
+  unreadable: "ssl-private",
+  ancestor: "workspace",
+  hangs: "nfs",
+} as const
+
+/**
+ * A directory of links out (vendored packages kept in a shared store),
+ * each with a long text, more of them than one listing has room for the
+ * texts of (2 MiB): the last long ones are listed without their target,
+ * and resolve all the same (each leads to `/srv/shared`); a short one
+ * after them still carries its own.
+ */
+export const MANY_LINKS = "vendor"
+export const MANY_LINKS_COUNT = 560
+/** Each one's text: 4,011 bytes. */
+const LONG_LINK_TEXT = `/srv/shared${"/.".repeat(2000)}`
+
+/** The last link of `vendor`, with a short text: it fits what the long ones left, and carries it. */
+export const MANY_LINKS_SHORT = "store"
+
+function manyLinks(): Record<string, DemoNode> {
+  const out: Record<string, DemoNode> = {}
+  for (let i = 0; i < MANY_LINKS_COUNT; i++) out[`pkg-${String(i).padStart(3, "0")}`] = { kind: "link", target: LONG_LINK_TEXT }
+  out[MANY_LINKS_SHORT] = { kind: "link", target: "/srv/shared" }
+  return out
+}
+
+/** The link inside the directory `shared` leads to, and where it leads (relative to that directory). */
+export const SHARED_LINK = { name: "latest", target: "reports/2026/q4" } as const
 
 const GITCONFIG = `[user]
 	name = Demo User
@@ -189,29 +237,69 @@ const HOSTS = `127.0.0.1	localhost
 127.0.0.1	preview.circus.test
 `
 
-/**
- * What the device has outside the working directory (`cwd`) that the demo
- * knows, by absolute path: a few files (one the device's user can't read)
- * and the directories that hold them. Anything else outside is missing.
- */
-export function outsideNode(cwd: string, path: string): Exclude<DemoNode, { kind: "link" }> | null {
-  const home = homeOf(cwd)
-  const files: Record<string, DemoNode & { kind: "file" }> = {
-    [`${home}/${HOME_FILE}`]: { kind: "file", content: text(GITCONFIG) },
-    [ETC_FILE]: { kind: "file", content: text(HOSTS) },
-    [SHARED_FILE]: { kind: "file", content: text("Shared notes: the thumbnail sizes are 320, 640 and 1280.\n") },
+const summary = (quarter: string) =>
+  text(`# Thumbnails, ${quarter}\n\n| Size | Median | p99 |\n| ---: | ---: | ---: |\n| 320 | 9 ms | 31 ms |\n| 1280 | 72 ms | 240 ms |\n`)
+
+/** What the device has outside the working directory, by absolute path (`home` the device user's). */
+function outsideNodes(home: string): Record<string, DemoNode> {
+  return {
+    [`${home}/${HOME_FILE}`]: file(text(GITCONFIG)),
+    [ETC_FILE]: file(text(HOSTS)),
+    [UNREADABLE_FILE]: { kind: "file", content: text("root:*:20000:0:99999:7:::\n"), unreadable: true },
+    "/etc/ssl/private": dir({ "server.key": file(text("-----BEGIN PRIVATE KEY-----\n")) }, true),
+    [SHARED_FILE]: file(text("Shared notes: the thumbnail sizes are 320, 640 and 1280.\n")),
+    "/srv/shared/reports/2026/q3/summary.md": file(summary("Q3 2026")),
+    "/srv/shared/reports/2026/q4/summary.md": file(summary("Q4 2026")),
+    "/srv/shared/reports/2026/q4/sizes.csv": file(text("size,median_ms\n320,9\n1280,72\n")),
+    [`/srv/shared/${SHARED_LINK.name}`]: { kind: "link", target: SHARED_LINK.target },
+    "/mnt/nfs": { kind: "directory", children: {}, hangs: true },
   }
-  const known = files[path]
-  if (known) return known
-  if (path === UNREADABLE_FILE) return { kind: "file", content: text("root:*:20000:0:99999:7:::\n"), unreadable: true }
-  const directories = ["/", "/etc", "/srv", "/srv/shared", "/home", "/Users", home]
-  return directories.includes(path) ? { kind: "directory", children: {} } : null
 }
 
-let built: DemoNode | null = null
+const components = (path: string) => path.split("/").filter((part) => part !== "")
+
+/** Puts `node` at the absolute `path` of `root`, making the directories on the way; none inside `skip`. */
+function place(root: DemoNode & { kind: "directory" }, path: string, node: DemoNode, skip?: string) {
+  if (skip !== undefined && (path === skip || path.startsWith(`${skip}/`))) return
+  const parts = components(path)
+  let at = root
+  for (const part of parts.slice(0, -1)) {
+    const next = (at.children[part] ??= dir({}))
+    if (next.kind !== "directory") return
+    at = next
+  }
+  at.children[parts.at(-1)!] = node
+}
+
+/**
+ * Where the device has a session's working directory: `cwd` when it is an
+ * absolute `/`-separated path, else (a Windows path, say) a made-up one.
+ */
+export function deviceCwd(cwd: string): string {
+  if (!cwd.startsWith("/")) return "/work"
+  const clean = `/${components(cwd).join("/")}`
+  return clean === "/" ? "/work" : clean
+}
+
+const devices = new Map<string, DemoNode & { kind: "directory" }>()
+
+/** The device's file system of a session whose working directory is `cwd` (its root, `/`; built once per directory). */
+export function deviceTree(cwd: string): DemoNode & { kind: "directory" } {
+  const at = deviceCwd(cwd)
+  let root = devices.get(at)
+  if (!root) {
+    root = { kind: "directory", children: {} }
+    place(root, at, demoTree())
+    for (const [path, node] of Object.entries(outsideNodes(homeOf(at)))) place(root, path, node, at)
+    devices.set(at, root)
+  }
+  return root
+}
+
+let built: (DemoNode & { kind: "directory" }) | null = null
 
 /** The demo working directory (built once, on first use). */
-export function demoTree(): DemoNode {
+export function demoTree(): DemoNode & { kind: "directory" } {
   built ??= dir({
     ".git": dir({ HEAD: file(text("ref: refs/heads/main\n")), config: file(text("[core]\n\trepositoryformatversion = 0\n")) }),
     ".github": dir({ workflows: dir({ "ci.yml": file(text(CI)) }) }),
@@ -245,9 +333,15 @@ export function demoTree(): DemoNode {
     "README.md": file(text(README)),
     current: { kind: "link", target: "src" },
     "notes.md": { kind: "link", target: "docs/design.md" },
-    shared: { kind: "link", target: "/srv/shared", outside: true },
     "dangling-link": { kind: "link", target: "nowhere" },
+    [LINKS_OUT.directory]: { kind: "link", target: "/srv/shared" },
+    [LINKS_OUT.file]: { kind: "link", target: ETC_FILE },
+    [LINKS_OUT.dangling]: { kind: "link", target: "/opt/build/output" },
+    [LINKS_OUT.unreadable]: { kind: "link", target: "/etc/ssl/private" },
+    [LINKS_OUT.ancestor]: { kind: "link", target: ".." },
+    [LINKS_OUT.hangs]: { kind: "link", target: "/mnt/nfs" },
+    [MANY_LINKS]: dir(manyLinks()),
     "thumbnailer.sock": { kind: "other" },
   })
-  return built
+  return built!
 }

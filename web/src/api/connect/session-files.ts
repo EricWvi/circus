@@ -17,6 +17,7 @@ import { call } from "./call"
 const KINDS: Record<SessionFileEntry_Kind, SessionFileEntry["kind"]> = {
   [SessionFileEntry_Kind.DIRECTORY]: "directory",
   [SessionFileEntry_Kind.FILE]: "file",
+  [SessionFileEntry_Kind.LINK]: "link",
   [SessionFileEntry_Kind.OTHER]: "other",
   // Not opened: whatever it is, the tree shows it muted.
   [SessionFileEntry_Kind.UNSPECIFIED]: "other",
@@ -30,6 +31,8 @@ function toEntry(e: ProtoEntry): SessionFileEntry {
     // Only a file has a size (an empty one too).
     ...(kind === "file" && e.sizeBytes !== undefined ? { sizeBytes: Number(e.sizeBytes) } : {}),
     symlink: e.symlink,
+    // Empty when it isn't a link, or its text isn't valid UTF-8.
+    ...(e.linkTarget ? { linkTarget: e.linkTarget } : {}),
   }
 }
 
