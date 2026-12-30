@@ -19,14 +19,16 @@ export const CONVERSATION_COLUMN = "@container/conversation"
 export const MESSAGE_ROW = "group/message-row"
 
 /**
- * When a message's actions show. Only in a wide conversation column on a
- * device whose pointer hovers (`wide-hover`, see index.css) do they hide: there they show while
- * the pointer is on the message's row, while keyboard focus is among them
- * (not after a click: `:focus-visible`), while a copy's check or error is
- * up, and always where the switch says so. Hidden, they keep their place.
+ * When a message's actions show. On a device whose pointer hovers
+ * (`can-hover`, see index.css), at any width, they hide: there they show
+ * while the pointer is on the message's row, while keyboard focus is among
+ * them (not after a click: `:focus-visible`), while a copy's check or error
+ * is up, and always where the switch says so. Hidden, they keep their
+ * place. On a touch screen they always show. (Where they sit, beside the
+ * message or under it, is the column's width: `wide-hover`.)
  */
 export const MESSAGE_ACTIONS_VISIBILITY =
-  "transition-opacity wide-hover:opacity-0 wide-hover:group-hover/message-row:opacity-100 wide-hover:has-focus-visible:opacity-100 wide-hover:has-[[data-copy-busy]]:opacity-100 wide-hover:data-always:opacity-100"
+  "transition-opacity can-hover:opacity-0 can-hover:group-hover/message-row:opacity-100 can-hover:has-focus-visible:opacity-100 can-hover:has-[[data-copy-busy]]:opacity-100 can-hover:data-always:opacity-100"
 
 const AlwaysShowContext = createContext(false)
 

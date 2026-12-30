@@ -21,6 +21,16 @@
  */
 @custom-variant focus-visible (&:where([data-keyboard-nav] *, :read-write):focus-visible);
 /*
+ * A device whose pointer hovers, whatever the width: where things may hide
+ * until pointed at. A narrow window on a desktop still hovers; only a touch
+ * screen shows them always.
+ */
+@custom-variant can-hover {
+    @media (hover: hover) {
+        @slot;
+    }
+}
+/*
  * A conversation column at least `sm` wide, on a device whose pointer
  * hovers: where hover can reveal things. The column is the session view's
  * `@container/conversation` (CONVERSATION_COLUMN); outside one, never.

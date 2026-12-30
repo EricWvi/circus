@@ -87,20 +87,28 @@ describe("MessageActionsBar", () => {
     screen.getByRole("group", { name: "消息操作" })
   })
 
-  it("hides only where hover can show it again: on the row's hover, keyboard focus, a copy's feedback", () => {
+  it("hides only where hover can show it again: on the row's hover, keyboard focus, a copy's feedback", async () => {
     render(wrap(<MessageActionsBar>x</MessageActionsBar>))
     const classes = bar().className.split(/\s+/)
     for (const token of MESSAGE_ACTIONS_VISIBILITY.split(" ")) expect(classes).toContain(token)
     const rules = MESSAGE_ACTIONS_VISIBILITY.split(" ")
-    // Every rule is scoped to wide screens with hover; elsewhere it always shows.
-    expect(rules.filter((r) => r.includes("opacity-")).every((r) => r.startsWith("wide-hover:"))).toBe(true)
-    expect(rules).toContain("wide-hover:opacity-0")
-    expect(rules).toContain("wide-hover:group-hover/message-row:opacity-100")
+    // Every rule is scoped to a pointer that hovers, at any width; on a touch screen it always shows.
+    expect(rules.filter((r) => r.includes("opacity-")).every((r) => r.startsWith("can-hover:"))).toBe(true)
+    expect(rules).toContain("can-hover:opacity-0")
+    expect(rules).toContain("can-hover:group-hover/message-row:opacity-100")
     // Keyboard focus only: a click focuses a button too, and mustn't keep it shown.
-    expect(rules).toContain("wide-hover:has-focus-visible:opacity-100")
+    expect(rules).toContain("can-hover:has-focus-visible:opacity-100")
     expect(rules.some((r) => r.includes("focus-within"))).toBe(false)
-    expect(rules).toContain("wide-hover:has-[[data-copy-busy]]:opacity-100")
-    expect(rules).toContain("wide-hover:data-always:opacity-100")
+    expect(rules).toContain("can-hover:has-[[data-copy-busy]]:opacity-100")
+    expect(rules).toContain("can-hover:data-always:opacity-100")
+    const fsModule = "node:fs"
+    const fs = (await import(/* @vite-ignore */ fsModule)) as {
+      readFileSync: (path: string, encoding: "utf8") => string
+    }
+    const css = fs.readFileSync("src/index.css", "utf8")
+    const variant = /@custom-variant can-hover \{(?:[^{}]|\{[^{}]*\})*\}/.exec(css)?.[0].replace(/\s+/g, " ")
+    // The device's pointer alone: a narrow column on a desktop still hides them.
+    expect(variant).toBe("@custom-variant can-hover { @media (hover: hover) { @slot; } }")
   })
 
   it("counts as wide by the conversation column's width from sm, and only with a pointer that hovers", async () => {
