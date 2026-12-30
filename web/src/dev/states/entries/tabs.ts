@@ -492,7 +492,7 @@ export const tabsEntries: Entry[] = [
       "files.reasons.timeout",
       "files.state.offline",
       "files.file.notFound",
-      "library.panel.truncatedPlain",
+      "library.panel.truncated",
     ],
     subStates: [
       {
@@ -600,7 +600,7 @@ export const tabsEntries: Entry[] = [
         title: { en: "File: text cut at 1 MB", zh: "文件：截断到 1 MB 的文本" },
         play: async (p) => {
           await openFile(p, "logs/thumbnails.log")
-          await p.click("button", p.t("library.panel.truncatedPlain"))
+          await p.click("button", p.t("library.panel.truncated"))
           await p.until("the truncation tip", () => !!document.querySelector("[data-truncated]"))
         },
       },

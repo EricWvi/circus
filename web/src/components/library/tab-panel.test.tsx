@@ -600,20 +600,19 @@ describe("previews", () => {
     expect(code().textContent).not.toContain("8080")
   })
 
-  it("says when text is cut in a tip after the name, with a link to download the whole file", async () => {
-    const { client } = await renderPanel()
+  it("says when text is cut in a tip after the name, which holds nothing to press", async () => {
+    await renderPanel()
     await openRef("build.log")
     // In the header's one row, not a row of its own above the text.
     const tip = header()!.querySelector<HTMLElement>("[data-preview-tip]")!
-    expect(tip.getAttribute("aria-label")).toBe("Only the first 1 MB is shown. Download the whole file.")
+    expect(tip.getAttribute("aria-label")).toBe("Only the first 1 MB is shown.")
     expect(panel()!.querySelector("[data-panel-body] [data-truncated]")).toBeNull()
     fireEvent.click(tip)
     await advance(50)
     const note = document.querySelector<HTMLElement>("[data-truncated]")!
-    expect(note.textContent).toBe("Only the first 1 MB is shown. Download the whole file.")
-    const link = within(note).getByRole("link", { name: "Download" })
-    expect(link.getAttribute("href")).toBe(client.library.downloadUrl({ itemId: "lib_buildlog" }))
-    expect(link.getAttribute("download")).toBe("build.log")
+    expect(note.textContent).toBe("Only the first 1 MB is shown.")
+    // A tip goes when the pointer leaves its button: the whole file is the header's Download.
+    expect(note.querySelector("a")).toBeNull()
     expect(panel()!.querySelector("[data-code-preview]")!.textContent).toContain("step 0: compiled package")
   })
 

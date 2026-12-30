@@ -1899,9 +1899,8 @@ export const en = {
       kind: "Kind",
       size: "Size",
       uploaded: "Uploaded",
-      truncated: "Only the first 1 MB is shown. <download>Download</download> the whole file.",
+      truncated: "Only the first 1 MB is shown.",
       // The same, for a file that can't be downloaded (one on a session's device).
-      truncatedPlain: "Only the first 1 MB is shown.",
       markdownTooLong: "This Markdown is too long to render here, so its source is shown.",
       view: "View",
       rendered: "Preview",

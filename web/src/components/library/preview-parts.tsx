@@ -17,7 +17,7 @@
 
 import { ArrowLeftIcon, DownloadIcon, InfoIcon, TextWrapIcon, TriangleAlertIcon } from "lucide-react"
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react"
-import { Trans, useTranslation } from "react-i18next"
+import { useTranslation } from "react-i18next"
 
 import { CodeBlockBody, CodeBlockContainer } from "@/components/ai-elements/code-block"
 import { fileLanguage } from "@/components/code/languages"
@@ -223,22 +223,20 @@ function ViewSwitch({ source, onChange, reserved = false }: { source: boolean; o
 
 /**
  * The tip after the name about what is shown: only the first part of the
- * file (with a link to download the whole when there is one), and Markdown
- * too long to render. Null when there is nothing to say.
+ * file, and Markdown too long to render. It holds nothing to press (a tip
+ * goes when the pointer leaves its button). Null when there is nothing to say.
  */
 export function PreviewNotes({
   truncated,
   tooLong,
-  download,
 }: {
   truncated: boolean
   tooLong: boolean
-  download?: { url: string; name: string }
 }) {
   const { t } = useTranslation()
   if (!truncated && !tooLong) return null
   const label = [
-    truncated && t(download ? "library.panel.truncated" : "library.panel.truncatedPlain").replace(/<\/?\w+>/g, ""),
+    truncated && t("library.panel.truncated"),
     tooLong && t("library.panel.markdownTooLong"),
   ]
     .filter(Boolean)
@@ -250,23 +248,7 @@ export function PreviewNotes({
       contentClassName="flex max-w-xs flex-col gap-1.5"
       content={
         <>
-          {truncated && (
-            <p data-truncated>
-              {download ? (
-                <Trans
-                  i18nKey="library.panel.truncated"
-                  components={{
-                    download: (
-                      // oxlint-disable-next-line jsx-a11y/anchor-has-content -- Trans fills it
-                      <a href={download.url} download={download.name} className="underline underline-offset-4" />
-                    ),
-                  }}
-                />
-              ) : (
-                t("library.panel.truncatedPlain")
-              )}
-            </p>
-          )}
+          {truncated && <p data-truncated>{t("library.panel.truncated")}</p>}
           {tooLong && <p data-markdown-too-long>{t("library.panel.markdownTooLong")}</p>}
         </>
       }

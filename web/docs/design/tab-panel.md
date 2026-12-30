@@ -192,9 +192,10 @@ session's device) starts with one row
   size, and last the name, which keeps 4rem when it is longer than that;
   each has its whole text in a tooltip. The line is clipped: nothing of it
   is ever drawn under the switch or the buttons.
-- **Notes about what is shown** ("Only the first 1 MB is shown", with its
-  Download link where the file has one; "too long to render") are an info
-  tip at the end of the name's line, not rows of their own. Its button's
+- **Notes about what is shown** ("Only the first 1 MB is shown"; "too long to render") are an info
+  tip at the end of the name's line, not rows of their own. A tip holds
+  nothing to press, since it goes when the pointer leaves its button: the
+  header's Download gives the whole file. Its button's
   name is the note itself, for screen readers.
 - **Rendered | Source** stands left of the actions, only for Markdown that
   renders. Its room is kept, unseen, from the start for a Markdown name,

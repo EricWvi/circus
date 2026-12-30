@@ -597,8 +597,8 @@ export const libraryEntries: Entry[] = [
         title: { en: "Cut at 1 MB", zh: "截断到 1 MB" },
         play: async (p) => {
           await open(p, "build.log")
-          // The note is the tip after the name; it holds a link, so its text spans several elements.
-          const note = p.t("library.panel.truncated").replace(/<\/?\w+>/g, "")
+          // The note is the tip after the name.
+          const note = p.t("library.panel.truncated")
           await p.click("button", note)
           await p.until("the truncation note", () => document.querySelector("[data-truncated]")?.textContent?.includes(note) ?? false)
         },

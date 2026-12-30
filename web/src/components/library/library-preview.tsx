@@ -126,7 +126,7 @@ export function LibraryPreviewPane({ view, onNavigate }: { view: PanelView; onNa
         }
         tip={
           text && textShown ? (
-            <PreviewNotes truncated={text.truncated} tooLong={textShown.tooLong} download={{ url: downloadUrl, name: downloadName }} />
+            <PreviewNotes truncated={text.truncated} tooLong={textShown.tooLong} />
           ) : undefined
         }
         view={
