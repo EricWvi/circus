@@ -75,16 +75,17 @@ export function PreviewHeader({
   return (
     <header className={cn("flex shrink-0 items-center gap-2 border-b px-3", PREVIEW_HEADER_HEIGHT)} data-preview-header>
       {onBack && (
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          className={cn("-ml-1", previewActionClass)}
-          aria-label={t("library.panel.back")}
-          title={t("library.panel.back")}
-          onClick={onBack}
-        >
-          <ArrowLeftIcon />
-        </Button>
+        <HeaderTip label={t("library.panel.back")}>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            className={cn("-ml-1", previewActionClass)}
+            aria-label={t("library.panel.back")}
+            onClick={onBack}
+          >
+            <ArrowLeftIcon />
+          </Button>
+        </HeaderTip>
       )}
       <span className="flex shrink-0 text-muted-foreground [&_svg]:size-4">{icon}</span>
       {/*
@@ -140,6 +141,20 @@ export function PreviewHeader({
  * Wrap lines: an icon toggle, pressed while long lines wrap (the tab's
  * setting). Reserved: its room only, unseen and out of reach.
  */
+/**
+ * An icon button of a preview's header row with the app's tooltip saying
+ * what it does. `disabled`: the button takes no pointer, so its tooltip
+ * comes from around it.
+ */
+export function HeaderTip({ label, disabled = false, children }: { label: string; disabled?: boolean; children: ReactNode }) {
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>{disabled ? <span className="flex shrink-0">{children}</span> : children}</TooltipTrigger>
+      <TooltipContent>{label}</TooltipContent>
+    </Tooltip>
+  )
+}
+
 function WrapButton({ control }: { control: Exclude<WrapControl, null> }) {
   const { t } = useTranslation()
   const { wrap, setWrap } = usePreviewWrap()

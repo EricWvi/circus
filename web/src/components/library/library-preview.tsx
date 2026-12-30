@@ -38,6 +38,7 @@ import {
   PreviewNotes,
   previewActionClass as actionClass,
   TextPreview,
+  HeaderTip,
 } from "./preview-parts"
 import { wrapControl } from "./preview-wrap"
 import { textView, usePreviewRead } from "./preview-read"
@@ -145,39 +146,42 @@ export function LibraryPreviewPane({ view, onNavigate }: { view: PanelView; onNa
           <>
             {/* Save to Library comes with the attachment, so it stands left of Download, which is there from the start. */}
             {attachment && !gone && !cleared && item.data && (
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                className={actionClass}
-                aria-label={t("attachments.save.action")}
-                title={t("attachments.save.action")}
-                onClick={() => setSaving(true)}
-              >
-                <LibraryBigIcon />
-              </Button>
+              <HeaderTip label={t("attachments.save.action")}>
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  className={actionClass}
+                  aria-label={t("attachments.save.action")}
+                  onClick={() => setSaving(true)}
+                >
+                  <LibraryBigIcon />
+                </Button>
+              </HeaderTip>
             )}
             {!gone && !cleared && (
-              <Button variant="ghost" size="icon-sm" className={actionClass} asChild>
-                <a
-                  href={downloadUrl}
-                  download={downloadName}
-                  aria-label={t("library.items.downloadNamed", { name: downloadName })}
-                  title={t("library.items.download")}
-                >
-                  <DownloadIcon />
-                </a>
-              </Button>
+              <HeaderTip label={t("library.items.download")}>
+                <Button variant="ghost" size="icon-sm" className={actionClass} asChild>
+                  <a
+                    href={downloadUrl}
+                    download={downloadName}
+                    aria-label={t("library.items.downloadNamed", { name: downloadName })}
+                  >
+                    <DownloadIcon />
+                  </a>
+                </Button>
+              </HeaderTip>
             )}
             {!attachment && !gone && (
-              <Button variant="ghost" size="icon-sm" className={actionClass} asChild>
-                <Link
-                  to={libraryPagePath(ref, folder, view.directory)}
-                  aria-label={t("library.panel.showInLibrary")}
-                  title={t("library.panel.showInLibrary")}
-                >
-                  <FolderOpenIcon />
-                </Link>
-              </Button>
+              <HeaderTip label={t("library.panel.showInLibrary")}>
+                <Button variant="ghost" size="icon-sm" className={actionClass} asChild>
+                  <Link
+                    to={libraryPagePath(ref, folder, view.directory)}
+                    aria-label={t("library.panel.showInLibrary")}
+                  >
+                    <FolderOpenIcon />
+                  </Link>
+                </Button>
+              </HeaderTip>
             )}
           </>
         }

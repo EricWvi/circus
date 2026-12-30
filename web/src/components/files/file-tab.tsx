@@ -27,6 +27,7 @@ import {
   PreviewNotes,
   previewActionClass,
   TextPreview,
+  HeaderTip,
 } from "@/components/library/preview-parts"
 import { wrapControl } from "@/components/library/preview-wrap"
 import { textView } from "@/components/library/preview-read"
@@ -122,17 +123,18 @@ function SessionFile({ sessionId, tab }: { sessionId: string; tab: FileTab }) {
           markdownRendered: !!view?.markdown && !source,
         })}
         actions={
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            className={previewActionClass}
-            aria-label={t("files.refresh")}
-            title={t("files.refresh")}
-            onClick={refresh}
-            data-files-refresh
-          >
-            <RefreshCwIcon className={cn(read.fetching && "animate-spin")} />
-          </Button>
+          <HeaderTip label={t("files.refresh")}>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              className={previewActionClass}
+              aria-label={t("files.refresh")}
+              onClick={refresh}
+              data-files-refresh
+            >
+              <RefreshCwIcon className={cn(read.fetching && "animate-spin")} />
+            </Button>
+          </HeaderTip>
         }
       />
       <div className="min-h-0 flex-1 overflow-auto" data-panel-body>

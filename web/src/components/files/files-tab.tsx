@@ -21,7 +21,7 @@ import { childPath, rootName } from "@/api/session-files"
 import type { SessionFileEntry } from "@/api/types"
 import { DevOnly } from "@/components/dev-only"
 import { LibraryIcon } from "@/components/library/library-chip"
-import { Message, PREVIEW_HEADER_HEIGHT, previewActionClass } from "@/components/library/preview-parts"
+import { HeaderTip, Message, PREVIEW_HEADER_HEIGHT, previewActionClass } from "@/components/library/preview-parts"
 import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
 import { boundTree, type FilesTreeState } from "@/lib/tab-panel"
@@ -321,29 +321,31 @@ function FilesTree({
         </h2>
         {line && <UnavailableLine cause={line} />}
         {/* Always there, disabled while nothing is expanded: Refresh doesn't move. */}
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          className={previewActionClass}
-          aria-label={t("files.collapseAll")}
-          title={t("files.collapseAll")}
-          disabled={expanded.length === 0}
-          onClick={collapseAll}
-          data-files-collapse
-        >
-          <ChevronsDownUpIcon />
-        </Button>
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          className={previewActionClass}
-          aria-label={t("files.refresh")}
-          title={t("files.refresh")}
-          onClick={refresh}
-          data-files-refresh
-        >
-          <RefreshCwIcon className={cn(fetching && "animate-spin")} />
-        </Button>
+        <HeaderTip label={t("files.collapseAll")} disabled={expanded.length === 0}>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            className={previewActionClass}
+            aria-label={t("files.collapseAll")}
+            disabled={expanded.length === 0}
+            onClick={collapseAll}
+            data-files-collapse
+          >
+            <ChevronsDownUpIcon />
+          </Button>
+        </HeaderTip>
+        <HeaderTip label={t("files.refresh")}>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            className={previewActionClass}
+            aria-label={t("files.refresh")}
+            onClick={refresh}
+            data-files-refresh
+          >
+            <RefreshCwIcon className={cn(fetching && "animate-spin")} />
+          </Button>
+        </HeaderTip>
       </header>
       <div
         ref={scroller}
