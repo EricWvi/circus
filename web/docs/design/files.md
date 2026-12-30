@@ -65,12 +65,15 @@ Web UI:
   its folder isn't ready, or its device is offline; the line under the
   cards says why (see [Kinds of tab](tab-panel.md#kinds-of-tab)).
 - **The top row**: the working directory's name (its last component), the
-  whole path in its tooltip and only there, Collapse all and Refresh. It
-  is as high as a preview's header. While the top is first read, its icon
-  is a spinner.
+  whole path in its tooltip and only there, then two buttons: Search and,
+  at the row's end, Collapse all. It is as high as a preview's header.
+  While the top is first read, its icon is a spinner. There is no Refresh
+  button: Refresh is in the tab's menu (see [Reading again](#reading-again)).
+- **Search** ("Search files", a magnifier) is not built yet: it looks like
+  any button, and pressing it does nothing.
 - **Collapse all** collapses every expanded directory (the top's own
   listing stays), and what the tab keeps follows. It is always there, so
-  Refresh never moves, and is disabled while nothing is expanded (so focus
+  Search never moves, and is disabled while nothing is expanded (so focus
   on it goes on to the tree's current row). The row that had the tree's
   focus goes to its top-level directory when it goes away; the tree scrolls only as far as it has to (to that row, or what
   the browser takes off past the shorter tree's end).
@@ -168,7 +171,7 @@ It also keeps the directories and links whose last read timed out (the
 top too; bounded the same way), and a file's tab whether its file's did:
 see [Reading again](#reading-again).
 
-So a reload, a Refresh and coming back to the tab show a link found out
+So a reload, Refresh and coming back to the tab show a link found out
 as it was found, without asking again for a file; a link folder that is
 expanded is read again as any expanded directory. If that read finds it
 changed, the rows above it don't move: a link folder that is now a file
@@ -227,8 +230,9 @@ directory. Each is read through the same preview.
 A preview with the [header](tab-panel.md#a-previews-header) of every
 preview: the file's name, its size and its directory (relative to the
 working directory for a file inside it, none at the top; the absolute
-directory for a file outside it); Markdown's switch; Refresh. No Download
-and no Library action.
+directory for a file outside it); Markdown's switch; Wrap lines. No
+Refresh button (Refresh is in the tab's menu), no Download and no
+Library action.
 
 - **Text** shows colored through the code view, by the name's language,
   cut at the preview's limit (1 MiB), which the tip after the name says.
@@ -255,7 +259,7 @@ The control plane runs at most 8 device reads per user at once (the
 listings, the previews, the folder picker's) and refuses the next one
 (`FILES_BUSY`). The page runs at most 4 reads of session files at once
 (`MAX_FILE_READS` in `use-session-files.ts`); the others wait their turn,
-so a Refresh of many expanded directories meets no busy server. A read
+so Refresh on many expanded directories meets no busy server. A read
 refused as busy anyway is tried again three times, a second, two and four
 apart, before it settles as a failure. A failure to reach the server is
 tried again twice; the device's own refusals aren't.
@@ -271,12 +275,19 @@ turn back into the loading lines.
 ## Reading again
 
 A tab reads again what it shows (the tree its expanded directories, a
-file's tab its file):
+file's tab its file), silently: nothing spins while it reads again (only
+a first read shows a spinner, in the top row's icon or a directory's
+row):
 
 - when the tab is selected again (its content mounts and shows what it
   read before at once);
 - when a turn of the session ends;
-- on Refresh;
+- on Refresh, the first item of the tab's menu (see [A tab's
+  menu](tab-panel.md#a-tabs-menu)), which reads everything the tab shows,
+  what timed out included. It acts on the tab the menu was opened on,
+  which need not be the selected one, and doesn't select it. A tab not
+  shown reads again when it is next selected anyway; Refresh on it lets go
+  of what it keeps as timed out, so that showing reads everything;
 - when what the session page knows keeps the files out of reach goes (the
   device back online, the folder ready);
 - every 10 seconds while a failed read says the device or the session
@@ -295,7 +306,7 @@ online. A mount that hangs keeps one of the device's slots for each read
 of it until it answers (and the device has three for reads outside the
 working directory), so reading it again by itself would soon leave the
 device answering every preview and listing outside the working directory
-busy. It is read again only by Refresh, by its own "Try again", or by the
+busy. It is read again only by Refresh in the tab's menu, by its own "Try again", or by the
 user expanding it again (collapsed first), pressing the link, or pressing
 the file (in the tree or a card). Meanwhile its row and its failure stay
 as they are; the tab keeps that it timed out (see [What is
@@ -323,11 +334,11 @@ being ready, or the server can't be reached, while a Files or a file tab
 is open, what was read stays readable and one line in the tab's top row
 says the present state, in the terminal's pattern ("The device is
 offline. What's shown is read again when it reconnects."). It stands
-between the title and Refresh, which don't move; cut short, its whole
+between the title and the buttons, which don't move; cut short, its whole
 sentence is in its tooltip. The session page's own knowledge (the device
 offline, archived, the folder) and a read refused for one of those
 reasons both lead to it; so does a passing failure of a re-read while what
-it read before stays shown (above). Expanding or refreshing then fails quietly into
+it read before stays shown (above). Expanding or Refresh then fails quietly into
 that line, not into a note under each directory. With nothing read yet,
 the tab's content says that the files (or the file) can't be read now.
 
@@ -367,7 +378,8 @@ shows only in the top row's tooltip. A failure is said by its reason in the UI's
   that keep the tree as it is, out of reach while open, what is kept,
   Collapse all, links out of the working directory pressed by pointer and
   keyboard with each outcome, a link listed without its target, what is
-  kept of them, a change found by a re-read, reading again by itself only
+  kept of them, a change found by a re-read, Search doing nothing,
+  Refresh through the tab's menu, reading again by itself only
   while the device or the session can't be reached (not after a timeout or
   a busy server), a directory, a link or a file that timed out left out of
   a turn's end, the tab selected again and a reload, and each kind of
@@ -385,6 +397,7 @@ shows only in the top row's tooltip. A failure is said by its reason in the UI's
 - **The states panel**: the entry `tabs.files`: the tree collapsed,
   expanded deep, a directory that fails, one cut short, an empty one, each
   kind of file's tab (Markdown, code, cut text, image, no preview, gone),
+  the tab's menu with Refresh on top (`menu`),
   links out of the working directory not found out yet (`linkOut`), one
   opened as a folder with a link in it (`linkDirectory`), one opened as a
   file (`linkFile`), links that fail (`linkFailed`), the card disabled for
@@ -392,12 +405,13 @@ shows only in the top row's tooltip. A failure is said by its reason in the UI's
   tool card, a file outside the working directory, long names, and a phone
   (open it 390px wide).
 - **Nothing jumps**: at 1280 and 390 wide, with the slow network switch,
-  measure with `boundingBox()` a file's header row (its height, Refresh,
-  the top of the content) before and after the file loads, the rows above
-  a directory and its own row while it is first read, the rows above and
-  below a link and its own row while it is found out (as a folder, and as
-  a failure), Refresh while the
-  out-of-reach line comes, the new tab's cards and the line under them
+  measure with `boundingBox()` a file's header row (its height, the
+  buttons at its end, the top of the content) before and after the file
+  loads, the top row's two buttons and its height before and after the top
+  loads, while a re-read runs and while the out-of-reach line comes, the
+  rows above a directory and its own row while it is first read, the rows
+  above and below a link and its own row while it is found out (as a
+  folder, and as a failure), the new tab's cards and the line under them
   with each reason and with none, and a tool card's title row (and a
   group's row of one call) before and after its name is pointed at and
   focused.

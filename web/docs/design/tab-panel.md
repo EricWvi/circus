@@ -80,6 +80,12 @@ A right click on a tab, a long press on a touch screen, or the
 context-menu key or Shift+F10 on the focused tab opens the tab's menu,
 with the app's menu component and look:
 
+- On a Files tab and a device file's tab only, first, "Refresh", with the
+  refresh icon: it reads again everything the tab shows, what timed out
+  included (see [Files](files.md#reading-again)). It acts on the tab the
+  menu was opened on and doesn't select it: a tab not shown lets go of
+  what it keeps as timed out, and reads everything when it is next shown.
+  Other kinds' menus don't have it, and nothing else moves in them.
 - "Pin to sidebar", with a pin icon: not there yet. It looks like any item
   and pressing it only closes the menu.
 - A separator, then four items, each with the close icon: "Close", "Close
@@ -117,7 +123,8 @@ with one tab, "Close tabs to the right" on the last tab).
   closes and a notice says so, where a failed close is said.
 - **Focus**: a choice runs once the menu has gone, with focus first on the
   tab the menu was opened on: a dialog it asks with gives focus back
-  there on Cancel, and closing sends focus where closing a tab does.
+  there on Cancel, Refresh leaves it there, and closing sends focus where
+  closing a tab does.
 - An agent's page has the same menu.
 
 ## Kinds of tab
@@ -147,8 +154,8 @@ with one tab, "Close tabs to the right" on the last tab).
   by its name. A file has one tab however it was reached: a file of the
   working directory by its relative path, any other by its absolute path.
   Pressing the same file again selects its tab. It is a preview with the
-  header below, read only: no Download and no Library action, and a
-  Refresh button.
+  header below, read only: no Download, no Library action and no Refresh
+  button (Refresh is in the tab's menu).
 - **New tab**: opened by "+", titled "New tab". It shows a group titled
   "Open" with cards: "Terminal", "Files" and "Attachments". There is no
   search box. Choosing a card turns that same tab into what it opens; where
@@ -332,8 +339,13 @@ content stays mounted (`keepMounted`), optionally `fixedWidth`, optionally `conf
 can keep the tab open until the user confirms (a terminal with a program
 running asks), optionally `confirmCloseMany`, which asks once for several
 of its tabs closed together from a tab's menu (and says which closed and
-whether the user went on), and optionally `closed`, told once the tab
-closed (a new tab gives up the terminal it waits for).
+whether the user went on), optionally `closed`, told once the tab
+closed (a new tab gives up the terminal it waits for), and optionally
+`refresh`, which puts "Refresh" first in its tab's menu: a shown tab's
+content is told by `refreshes` of its props and reads again itself; a tab
+not shown is given back by `refresh` without what it holds back (a
+Files or file tab's reads that timed out), so its next showing reads
+everything.
 
 - **A tab this browser keeps** gets a member in `StoredTab`
   (`lib/tab-panel.ts`), with a way to open it there and a reader in
@@ -384,7 +396,8 @@ confirm-before-closing paths with a made-up kind.
 - The tests: `src/components/library/tab-panel.test.tsx` (the panel and
   the preview's header row in each state),
   `tab-panel-menu.test.tsx` (a tab's menu: its items, disabled ones, the
-  keyboard, each way to close with kept and supplied tabs, asked once,
+  keyboard, Refresh on a Files and a file's tab only, shown or not, what
+  timed out included, and focus after it, each way to close with kept and supplied tabs, asked once,
   confirmed and canceled),
   `tab-panel-kinds.test.tsx` (the room for new kinds),
   `src/lib/tab-panel.test.ts` (the state and its storage), for
@@ -395,7 +408,7 @@ confirm-before-closing paths with a made-up kind.
   collapsed by the panel and kept open for the session, maximized,
   attachments, and a phone (open it 390px wide); terminals have the entry
   `tabs.terminal` (closing several while a program runs: `busySeveral`),
-  files `tabs.files`.
+  files `tabs.files` (a Files tab's menu with Refresh: `menu`).
 - Nothing jumps: at 1280 and 390 wide, measure with `boundingBox()` the
   title row's buttons before and after showing the panel (they may move
   left by the panel's width, never up or down), and the tab row's buttons
@@ -404,4 +417,5 @@ confirm-before-closing paths with a made-up kind.
   toggle was. A preview's header row: its height, its actions and the top
   of its content before and after the file loads (with the slow network
   switch). The new tab's cards and the line under them with each reason
-  and with none. The tab row's tabs before and after a tab's menu opens.
+  and with none. The tab row's tabs before and after a tab's menu opens
+(a Files tab's too, with Refresh in it).

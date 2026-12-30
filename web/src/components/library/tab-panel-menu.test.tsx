@@ -1,13 +1,16 @@
 // @vitest-environment happy-dom
 // A tab's menu in the panel's row: what it offers and when an item is
 // disabled, that it belongs to the tab it was opened on without selecting
-// it, the keyboard's ways to open it, and each item's closing (kept tabs
-// and supplied ones, which ask once for all of them, confirmed or
+// it, the keyboard's ways to open it, Refresh on a Files and a file's tab
+// (shown or not, what timed out included), and each item's closing (kept
+// tabs and supplied ones, which ask once for all of them, confirmed or
 // canceled), with where the selection and focus go after.
 import { act, cleanup, fireEvent, screen, within } from "@testing-library/react"
 import { MemoryRouter } from "react-router"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
+import type { CircusClient } from "@/api/types"
+import { SessionFiles } from "@/components/files/files-context"
 import { TAB_PANEL_STORAGE_KEY } from "@/lib/tab-panel"
 import { advance, renderWithBackend } from "@/test/render"
 
@@ -61,6 +64,8 @@ vi.mock("./tab-kinds", async (importOriginal) => {
 })
 
 const file = (id: string, path: string) => ({ id, kind: "file", path })
+const filesTab = (tree: { expanded: string[]; timedOut?: string[] }) => ({ id: "files", kind: "files", tree: { scrollTop: 0, ...tree } })
+const preview = (id: string, name: string) => ({ id, kind: "preview", origin: { itemId: id, name }, view: { ref: { itemId: id, name } } })
 
 /** Keeps a panel for the session as this browser would have it. */
 function keep(panel: { order: string[]; selected: string | null; tabs?: unknown[] }) {
@@ -79,6 +84,39 @@ async function renderPanel(agent = false) {
     </MemoryRouter>,
   )
   await advance(50)
+}
+
+/**
+ * Renders a main session's panel with its files (the mock's working
+ * directory), each listing and preview counted.
+ */
+async function renderWithFiles() {
+  const calls: string[] = []
+  const wrapClient = (c: CircusClient): CircusClient => ({
+    ...c,
+    sessionFiles: {
+      list: (req) => {
+        calls.push(`list:${req.path}`)
+        return c.sessionFiles.list(req)
+      },
+      preview: (req) => {
+        calls.push(`preview:${req.path}`)
+        return c.sessionFiles.preview(req)
+      },
+    },
+  })
+  await renderWithBackend(
+    <MemoryRouter>
+      <SessionFiles sessionId="web-vite" cwd="/home/eric/src/circus" enabled blocker={null} busy={false}>
+        <TabPanelLayout sessionId="web-vite">
+          <TabPanelToggle />
+        </TabPanelLayout>
+      </SessionFiles>
+    </MemoryRouter>,
+    { wrapClient },
+  )
+  await advance(50)
+  return calls
 }
 
 const panel = () => document.querySelector<HTMLElement>("[data-tab-panel]")
@@ -121,7 +159,7 @@ afterEach(() => {
 
 describe("a tab's menu", () => {
   it("offers Pin to sidebar, then the four ways to close, and doesn't select the tab it was opened on", async () => {
-    keep({ order: ["a", "b", "c"], selected: "c", tabs: [file("a", "a.md"), file("b", "src/b.go"), file("c", "/etc/hosts")] })
+    keep({ order: ["a", "b", "c"], selected: "c", tabs: [preview("a", "a.md"), file("b", "src/b.go"), file("c", "/etc/hosts")] })
     await renderPanel()
     const menu = await openMenu("a.md")
     expect(items(menu)).toEqual(["Pin to sidebar", "Close", "Close other tabs", "Close tabs to the right", "Close all tabs"])
@@ -135,6 +173,7 @@ describe("a tab's menu", () => {
     keep({ order: ["a"], selected: "a", tabs: [file("a", "a.md")] })
     await renderPanel()
     expect(items(await openMenu("a.md"))).toEqual([
+      "Refresh",
       "Pin to sidebar",
       "Close",
       "Close other tabs (disabled)",
@@ -176,6 +215,106 @@ describe("a tab's menu", () => {
     })
     await renderPanel(true)
     expect(items(await openMenu("notes.md"))).toHaveLength(5)
+  })
+})
+
+describe("Refresh in a tab's menu", () => {
+  it("comes first, above Pin to sidebar, on a Files tab and a file's tab only", async () => {
+    keep({
+      order: ["files", "f", "p", "new-1"],
+      selected: "p",
+      tabs: [filesTab({ expanded: [] }), file("f", "src/b.go"), preview("p", "notes.md"), { id: "new-1", kind: "new" }],
+    })
+    await renderPanel()
+    const rest = ["Pin to sidebar", "Close", "Close other tabs", "Close tabs to the right", "Close all tabs"]
+    for (const title of ["Files", "b.go"]) {
+      const menu = await openMenu(title)
+      expect(items(menu)).toEqual(["Refresh", ...rest])
+      // No separator between Refresh and Pin to sidebar; the one before the close items stays.
+      const separator = menu.querySelector("[role=separator]")!
+      expect(menu.querySelectorAll("[role=separator]")).toHaveLength(1)
+      expect(separator.previousElementSibling!.textContent).toBe("Pin to sidebar")
+      expect(menu.querySelector('[data-tab-menu-item="refresh"] svg')).not.toBeNull()
+      fireEvent.keyDown(menu, { key: "Escape" })
+      await advance(50)
+    }
+    expect(items(await openMenu("notes.md"))).toEqual(rest)
+    fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" })
+    await advance(50)
+    expect(items(await openMenu("New tab"))).toEqual([...rest.slice(0, 3), "Close tabs to the right (disabled)", "Close all tabs"])
+  })
+
+  it("on the shown Files tab reads every expanded directory again, what timed out too, focus back on the tab and nothing selected", async () => {
+    keep({ order: ["p", "files"], selected: "files", tabs: [preview("p", "notes.md"), filesTab({ expanded: ["src", "docs"], timedOut: ["docs"] })] })
+    const calls = await renderWithFiles()
+    // docs timed out: held back when the tab shows.
+    expect(calls.sort()).toEqual(["list:", "list:src"])
+    expect(panel()!.querySelector('[data-files-failed="docs"]')).not.toBeNull()
+    calls.length = 0
+    await choose(await openMenu("Files"), "Refresh")
+    await advance(50)
+    expect(calls.sort()).toEqual(["list:", "list:docs", "list:src"])
+    expect(panel()!.querySelector('[data-files-failed="docs"]')).toBeNull()
+    expect(tabTitles()).toEqual(["notes.md", "Files"])
+    expect(selected()).toBe("Files")
+    expect(document.activeElement).toBe(within(panel()!).getByRole("tab", { name: "Files" }))
+    // No longer kept as timed out.
+    await advance(500)
+    expect(stored().tabs.find((tab: { id: string }) => tab.id === "files").tree.timedOut).toBeUndefined()
+  })
+
+  it("on a Files tab not shown reads nothing now and selects nothing; its next showing reads everything, what timed out too", async () => {
+    keep({ order: ["files", "p"], selected: "p", tabs: [filesTab({ expanded: ["src", "docs"], timedOut: ["docs"] }), preview("p", "notes.md")] })
+    const calls = await renderWithFiles()
+    expect(calls).toEqual([])
+    await choose(await openMenu("Files"), "Refresh")
+    expect(calls).toEqual([])
+    expect(selected()).toBe("notes.md")
+    expect(document.activeElement).toBe(within(panel()!).getByRole("tab", { name: "Files" }))
+    expect(stored().tabs.find((tab: { id: string }) => tab.id === "files").tree).toEqual({ expanded: ["src", "docs"], scrollTop: 0 })
+    fireEvent.click(within(panel()!).getByRole("tab", { name: "Files" }))
+    await advance(50)
+    expect(calls.sort()).toEqual(["list:", "list:docs", "list:src"])
+    expect(panel()!.querySelector('[data-files-failed="docs"]')).toBeNull()
+  })
+
+  it("on a file's tab reads its file again, shown or not, though its last read timed out", async () => {
+    keep({
+      order: ["f", "g"],
+      selected: "g",
+      tabs: [{ ...file("f", "README.md"), timedOut: true }, { ...file("g", "src/main.ts"), timedOut: true }],
+    })
+    const calls = await renderWithFiles()
+    // Each timed out: held back, even the one shown.
+    expect(calls).toEqual([])
+    await choose(await openMenu("main.ts"), "Refresh")
+    await advance(50)
+    expect(calls).toEqual(["preview:src/main.ts"])
+    expect(document.activeElement).toBe(within(panel()!).getByRole("tab", { name: "main.ts" }))
+    // Not shown: it reads when it is selected next.
+    calls.length = 0
+    await choose(await openMenu("README.md"), "Refresh")
+    expect(calls).toEqual([])
+    expect(selected()).toBe("main.ts")
+    expect(document.activeElement).toBe(within(panel()!).getByRole("tab", { name: "README.md" }))
+    expect(stored().tabs.find((tab: { id: string }) => tab.id === "f").timedOut).toBeUndefined()
+    fireEvent.click(within(panel()!).getByRole("tab", { name: "README.md" }))
+    await advance(50)
+    expect(calls).toEqual(["preview:README.md"])
+  })
+
+  it("opened by the keyboard, gives focus back to the tab", async () => {
+    keep({ order: ["files", "p"], selected: "files", tabs: [filesTab({ expanded: [] }), preview("p", "notes.md")] })
+    const calls = await renderWithFiles()
+    calls.length = 0
+    const tab = within(panel()!).getByRole("tab", { name: "Files" })
+    tab.focus()
+    fireEvent.keyDown(tab, { key: "F10", shiftKey: true })
+    await advance(50)
+    await choose(screen.getByRole("menu"), "Refresh")
+    await advance(50)
+    expect(calls).toEqual(["list:"])
+    expect(document.activeElement).toBe(tab)
   })
 })
 

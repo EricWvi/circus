@@ -17,7 +17,7 @@ import {
   type TerminalTab,
 } from "@/components/terminal/terminal-context"
 import { TerminalTabContent, TerminalTabIcon } from "@/components/terminal/terminal-tab"
-import type { RowTab, StoredTab } from "@/lib/tab-panel"
+import { boundTree, type RowTab, type StoredTab } from "@/lib/tab-panel"
 import { abandonTerminalRequest, closeTerminalTab, closeTerminalTabs } from "@/state/terminal-close"
 import { useSessionTerminals, useTerminalManager, useTerminals } from "@/state/use-terminals"
 
@@ -89,6 +89,15 @@ export interface TabKind<T extends RowTab> {
    * placeholder and starting tabs have other titles than it will.
    */
   fixedWidth?: (tab: T) => boolean
+  /**
+   * Its tab's menu has "Refresh" first: everything the tab shows is read
+   * again, what its reads that timed out held back included. Its content,
+   * while shown, is told (`refreshes` of its props) and reads again itself.
+   * A tab not shown has no content mounted, and reads again by itself when
+   * it is shown next, but for what it holds back: this gives the tab as
+   * kept without that, so its next showing reads everything.
+   */
+  refresh?: (tab: T) => T
 }
 
 type Kinds = { [K in PanelTab["kind"]]: TabKind<Extract<PanelTab, { kind: K }>> }
@@ -123,12 +132,14 @@ const TAB_KINDS: Kinds = {
     title: (_tab, t) => t("tabPanel.files"),
     Content: FilesTabContent,
     keepMounted: false,
+    refresh: (tab) => ({ ...tab, tree: boundTree({ ...tab.tree, timedOut: [] }) }),
   },
   file: {
     Icon: FileTabIcon,
     title: (tab) => fileName(tab.path),
     Content: FileTabContent,
     keepMounted: false,
+    refresh: ({ timedOut: _held, ...tab }) => tab,
   },
   pending: {
     Icon: PendingTabIcon,

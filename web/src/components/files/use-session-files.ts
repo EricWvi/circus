@@ -106,8 +106,8 @@ function stateOf<T>(query: { data?: Read<T>; isPending: boolean; isFetching: boo
 /**
  * How many of the page's reads of session files run at once. The control
  * plane runs at most 8 device reads per user (listings, previews, the
- * folder picker's) and refuses the next one (`FILES_BUSY`); a Refresh reads
- * every expanded directory again.
+ * folder picker's) and refuses the next one (`FILES_BUSY`); a Refresh (the
+ * tab's menu) reads every expanded directory again.
  */
 export const MAX_FILE_READS = 4
 let reading = 0
@@ -162,8 +162,9 @@ export const isTimedOut = (error: unknown) => isApiError(error) && error.reason 
  * answering every such read busy. So it isn't read when its tab shows
  * again, nor when the browser is back online; the automatic reads of a
  * tab (`useRereads`) leave it out too. Not read at all yet (a reload), it
- * says it timed out, as it did, without reading. Refresh, its "Try
- * again", and the user expanding or pressing it read it again.
+ * says it timed out, as it did, without reading. Refresh (the tab's
+ * menu), its "Try again", and the user expanding or pressing it read it
+ * again.
  */
 const heldBack = <T>(timedOut: boolean) =>
   timedOut
@@ -257,8 +258,26 @@ export function useRereads(refresh: () => void, failedBy: string | null) {
 }
 
 /**
+ * Reads again (`refresh`) each time its tab's menu's Refresh is chosen
+ * while the tab shows (`refreshes` counts them; the count it mounts with
+ * reads nothing: mounting reads by itself).
+ */
+export function useMenuRefresh(refreshes: number, refresh: () => void) {
+  const latest = useRef(refresh)
+  useEffect(() => {
+    latest.current = refresh
+  })
+  const seen = useRef(refreshes)
+  useEffect(() => {
+    if (seen.current === refreshes) return
+    seen.current = refreshes
+    latest.current()
+  }, [refreshes])
+}
+
+/**
  * Reads again every listing the page shows of a session (its tree's
- * expanded directories): Refresh. `automatic`: the reads the page makes by
+ * expanded directories): Refresh in the tab's menu. `automatic`: the reads the page makes by
  * itself (a turn's end, the device back), which leave out the directories
  * in `timedOut` (see `heldBack`).
  */

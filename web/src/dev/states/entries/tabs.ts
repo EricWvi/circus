@@ -101,6 +101,12 @@ async function filesTab(p: Play) {
   await p.find("treeitem", "src")
 }
 
+/** Chooses Refresh in the menu of the tab titled `title` (a Files or a file tab). */
+async function refreshFromMenu(p: Play, title: string) {
+  await p.rightClick("tab", title)
+  await p.click("menuitem", p.t("tabPanel.menu.refresh"))
+}
+
 /**
  * Sends "file cards" (Read, Edit and Write cards whose files the mock's
  * device has) and opens `path` from its name in a card, pressing it as a
@@ -477,8 +483,9 @@ export const tabsEntries: Entry[] = [
       "tabPanel.blocked.folder",
       "tabPanel.blocked.offline",
       "files.tree",
-      "files.refresh",
+      "files.search",
       "files.collapseAll",
+      "tabPanel.menu.refresh",
       "library.panel.wrap",
       "session.tool.openFile",
       "files.empty",
@@ -652,8 +659,18 @@ export const tabsEntries: Entry[] = [
           await filesTab(p)
           await expand(p, "src")
           await p.step("take the device's files offline", async () => setMockFilesOffline(true))
-          await p.click("button", p.t("files.refresh"))
+          await refreshFromMenu(p, p.t("tabPanel.files"))
           await p.findText(p.t("files.state.offline"))
+        },
+      },
+      {
+        id: "menu",
+        title: { en: "The tab's menu, Refresh on top", zh: "标签页的菜单，最上面是刷新" },
+        play: async (p) => {
+          await filesTab(p)
+          await expand(p, "src")
+          await p.rightClick("tab", p.t("tabPanel.files"))
+          await p.find("menuitem", p.t("tabPanel.menu.refresh"))
         },
       },
       {

@@ -1,6 +1,7 @@
 // The Files tab: the session's working directory on its device as a tree,
 // read only. A top row with the directory's name (its whole path in the
-// tooltip), Collapse all and Refresh; under it the tree, directories first, hidden
+// tooltip), Search (not built yet) and Collapse all; under it the tree,
+// directories first, hidden
 // entries shown, a directory read when it is first expanded (its spinner
 // in its own row, so nothing above it moves). A directory that failed says
 // why on a row under it, with "Try again"; an empty one says "Empty"; a cut
@@ -15,9 +16,9 @@
 // deep tree doesn't scroll sideways). Which directories are expanded, what
 // the links pressed turned out to be, which reads timed out (left out of
 // the automatic reads), the row with focus and the scroll are kept with
-// the tab.
+// the tab. Refresh is in the tab's menu (`refreshes`); no read again spins.
 
-import { ChevronRightIcon, CopyMinusIcon, FolderIcon, FolderOpenIcon, FolderTreeIcon, Link2Icon, LinkIcon, RefreshCwIcon } from "lucide-react"
+import { ChevronRightIcon, CopyMinusIcon, FolderIcon, FolderOpenIcon, FolderTreeIcon, Link2Icon, LinkIcon, SearchIcon } from "lucide-react"
 import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react"
 import { useTranslation } from "react-i18next"
 
@@ -35,7 +36,7 @@ import { cn } from "@/lib/utils"
 import { useSessionFilesInfo } from "./files-info"
 import { filesErrorText, lineBy, transientBy, unavailableBy, type FilesLine } from "./files-text"
 import { UnavailableLine } from "./unavailable-line"
-import { isTimedOut, useDirectories, useListLink, useRefreshDirectories, useRereads } from "./use-session-files"
+import { isTimedOut, useDirectories, useListLink, useMenuRefresh, useRefreshDirectories, useRereads } from "./use-session-files"
 
 /** How long the tree's focus and scroll wait before they are kept with the tab. */
 const KEEP_AFTER_MS = 300
@@ -160,14 +161,18 @@ export function FilesTabContent({
   tab,
   setTree,
   openFile,
+  refreshes,
 }: {
   tab: FilesTab
   setTree: (tree: FilesTreeState) => void
   openFile: (path: string, sizeBytes?: number) => void
+  refreshes: number
 }) {
   const info = useSessionFilesInfo()
   if (!info) return null
-  return <FilesTree key={info.sessionId} sessionId={info.sessionId} cwd={info.cwd} tab={tab} setTree={setTree} openFile={openFile} />
+  return (
+    <FilesTree key={info.sessionId} sessionId={info.sessionId} cwd={info.cwd} tab={tab} setTree={setTree} openFile={openFile} refreshes={refreshes} />
+  )
 }
 
 function FilesTree({
@@ -176,12 +181,15 @@ function FilesTree({
   tab,
   setTree,
   openFile,
+  refreshes,
 }: {
   sessionId: string
   cwd: string
   tab: FilesTab
   setTree: (tree: FilesTreeState) => void
   openFile: (path: string, sizeBytes?: number) => void
+  /** Its tab's menu's Refresh, counted: each one reads every shown directory again, those that timed out too. */
+  refreshes: number
 }) {
   const { t } = useTranslation()
   const info = useSessionFilesInfo()
@@ -331,7 +339,7 @@ function FilesTree({
   const line: FilesLine | null = info?.blocker ?? failedBy
   const { refresh, automatic } = useRefreshDirectories(sessionId, heldBack)
   useRereads(automatic, failedBy)
-  const fetching = queries.some((q) => q.fetching)
+  useMenuRefresh(refreshes, refresh)
 
   // The row in the Tab order: the active one while it shows, else the first.
   const focusable = entries.find((row) => row.path === active)?.path ?? entries[0]?.path
@@ -454,7 +462,13 @@ function FilesTree({
           {name}
         </h2>
         {line && <UnavailableLine cause={line} />}
-        {/* Always there, disabled while nothing is expanded: Refresh doesn't move. */}
+        {/* Not built yet: it looks like any button, and pressing it does nothing. */}
+        <HeaderTip label={t("files.search")}>
+          <Button variant="ghost" size="icon-sm" className={previewActionClass} aria-label={t("files.search")} data-files-search>
+            <SearchIcon />
+          </Button>
+        </HeaderTip>
+        {/* Always there, disabled while nothing is expanded, at the row's end: nothing beside it moves. */}
         <HeaderTip label={t("files.collapseAll")} disabled={expanded.length === 0}>
           <Button
             variant="ghost"
@@ -466,18 +480,6 @@ function FilesTree({
             data-files-collapse
           >
             <CopyMinusIcon />
-          </Button>
-        </HeaderTip>
-        <HeaderTip label={t("files.refresh")}>
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            className={previewActionClass}
-            aria-label={t("files.refresh")}
-            onClick={refresh}
-            data-files-refresh
-          >
-            <RefreshCwIcon className={cn(fetching && "animate-spin")} />
           </Button>
         </HeaderTip>
       </header>

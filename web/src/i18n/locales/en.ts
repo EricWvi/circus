@@ -2105,6 +2105,8 @@ export const en = {
     // A tab's menu (a right click on it, a long press, the context-menu key or Shift+F10).
     menu: {
       label: "{{name}} menu",
+      // A Files tab's and a device file's tab's first item: reads again everything the tab shows.
+      refresh: "Refresh",
       // Not there yet: it closes the menu.
       pin: "Pin to sidebar",
       close: "Close",
@@ -2127,7 +2129,8 @@ export const en = {
   files: {
     // The tree, for screen readers: the working directory's name.
     tree: "Files in {{name}}",
-    refresh: "Refresh",
+    // The top row's search button: not built yet, pressing it does nothing.
+    search: "Search files",
     // Collapses every expanded folder of the tree.
     collapseAll: "Collapse all",
     empty: "Empty",
@@ -2164,7 +2167,7 @@ export const en = {
       folder: "The session's folder isn't ready. What's shown is read again once it is.",
       offline: "The device is offline. What's shown is read again when it reconnects.",
       unreachable: "Can't reach the server. What's shown is read again when it's back.",
-      // A re-read failed for a passing reason; what was read before stays shown until the user reads it again (Refresh, a turn's end, the tab selected again).
+      // A re-read failed for a passing reason; what was read before stays shown until the user reads it again (Refresh in the tab's menu, a turn's end, the tab selected again).
       timeout: "The device didn't answer in time. What's shown is as it was last read.",
       busy: "Too many files are being read at once. What's shown is as it was last read.",
     },

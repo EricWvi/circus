@@ -21,7 +21,7 @@ shown, and any other type says its size and that it has no preview.
 Nothing watches the device. What you see is what was there when it was
 read, and a file can change between the listing and opening it. The page
 reads again when you come back to the tab, when a turn ends, and when you
-press Refresh.
+choose Refresh in the tab's menu (right-click the tab).
 
 A main session has one Files tab. Agent sessions have none.
 

@@ -8,7 +8,7 @@
 // it. Maximized it takes the whole page. On a phone it is a full-screen
 // sheet. What it holds is kept per session (`lib/tab-panel.ts`).
 
-import { Maximize2Icon, Minimize2Icon, PanelRightCloseIcon, PanelRightOpenIcon, PinIcon, PlusIcon, XIcon } from "lucide-react"
+import { Maximize2Icon, Minimize2Icon, PanelRightCloseIcon, PanelRightOpenIcon, PinIcon, PlusIcon, RefreshCwIcon, XIcon } from "lucide-react"
 import {
   useCallback,
   useEffect,
@@ -110,8 +110,8 @@ function underModalDialog(element: Element | null, own: Element | null): boolean
 const isShortcut = (event: KeyboardEvent) =>
   event.code === "Backquote" && event.ctrlKey && !event.altKey && !event.metaKey && !event.shiftKey
 
-/** What a tab's menu closes: the tab, the others, those to its right, all of them. */
-type TabMenuAction = "close" | "closeOthers" | "closeRight" | "closeAll"
+/** What a tab's menu does: reads the tab again (kinds with `refresh`), or closes the tab, the others, those to its right, all of them. */
+type TabMenuAction = "refresh" | "close" | "closeOthers" | "closeRight" | "closeAll"
 
 /** Where focus goes after a change: what the selected tab shows, its tab, or back to the page. */
 type FocusTarget = "content" | "tab" | "back" | null
@@ -266,13 +266,17 @@ export function TabPanelLayout({
     [state.tabs, supplied, suppliedTabs, update, row.length],
   )
 
+  // How many times each tab's menu's Refresh was chosen while its content showed.
+  const [refreshes, setRefreshes] = useState<Record<string, number>>({})
+  const latestRow = useRef(row)
+  const latestSelected = useRef(selectedId)
+  useEffect(() => {
+    latestRow.current = row
+    latestSelected.current = selectedId
+  })
   // Several tabs closed together (a tab's menu), each kind's way: kinds that
   // ask before closing ask once for all of their tabs; canceling keeps
   // every tab asked for open but those closed at their source already.
-  const latestRow = useRef(row)
-  useEffect(() => {
-    latestRow.current = row
-  })
   const closeSeveral = useCallback(
     async (tabs: readonly PanelTab[], options: { select?: string; fallback?: string }) => {
       const targets = tabs.filter((tab) => !closing.current.has(tab.id))
@@ -322,6 +326,16 @@ export function TabPanelLayout({
       const at = all.findIndex((other) => other.id === tab.id)
       if (at < 0) return
       switch (action) {
+        case "refresh": {
+          const { refresh } = kindOf(tab)
+          if (!refresh) break
+          // Shown, its content reads again; not shown (unmounted), the tab
+          // as kept lets go of what it holds back, and its next showing
+          // reads everything. Neither selects it nor moves focus.
+          if (tab.id === latestSelected.current) setRefreshes((counts) => ({ ...counts, [tab.id]: (counts[tab.id] ?? 0) + 1 }))
+          else setState((s) => ({ ...s, tabs: s.tabs.map((kept) => (kept.id === tab.id ? (refresh(kept) as typeof kept) : kept)) }))
+          break
+        }
         case "close":
           void closeOne(tab)
           break
@@ -448,6 +462,7 @@ export function TabPanelLayout({
     setTree: (tree: FilesTreeState) => setState((s) => setTree(s, tab.id, tree)),
     setTimedOut: (timedOut: boolean) => setState((s) => setFileTimedOut(s, tab.id, timedOut)),
     visible: shown && tab.id === selectedId,
+    refreshes: refreshes[tab.id] ?? 0,
   })
 
   // What a tab shows, with whether its text previews wrap (a setting of the tab, kept with it).
@@ -656,7 +671,8 @@ function KeptSlot({ node, holder }: { node: HTMLDivElement; holder: React.RefObj
  * WAI-ARIA tabs pattern: the arrow keys, Home and End move between them
  * and select, Delete closes one; the selected tab's close button is next
  * in the Tab order. A tab's menu (a right click, a long press, the
- * context-menu key or Shift+F10) closes it or others, without selecting it.
+ * context-menu key or Shift+F10) reads it again (a Files or a file tab)
+ * or closes it or others, without selecting it.
  */
 function TabRow({
   row,
@@ -890,6 +906,12 @@ function TabRow({
                 onCloseAutoFocus={(event) => onCloseAutoFocus(event, tab)}
                 data-tab-menu={tab.id}
               >
+                {kind.refresh && (
+                  <ContextMenuItem onSelect={() => menuAction("refresh", tab)} data-tab-menu-item="refresh">
+                    <RefreshCwIcon />
+                    {t("tabPanel.menu.refresh")}
+                  </ContextMenuItem>
+                )}
                 {/* Not there yet: choosing it only closes the menu. */}
                 <ContextMenuItem data-tab-menu-item="pin">
                   <PinIcon />

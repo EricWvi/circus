@@ -1950,6 +1950,7 @@ export const zhCN = {
     restore: "还原",
     menu: {
       label: "{{name}} 的菜单",
+      refresh: "刷新",
       pin: "置顶到侧边栏",
       close: "关闭",
       closeOthers: "关闭其他标签页",
@@ -1967,7 +1968,7 @@ export const zhCN = {
   },
   files: {
     tree: "{{name}} 中的文件",
-    refresh: "刷新",
+    search: "查找文件",
     collapseAll: "全部折叠",
     empty: "空",
     truncated_one: "列出了 {{count}} 项，这个文件夹里还有更多。",

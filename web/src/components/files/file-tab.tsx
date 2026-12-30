@@ -1,16 +1,17 @@
 // A file on the session's device, opened from the Files tab or a tool card
 // in a tab of its own: the preview's one-row header (its name, size and
 // directory: relative to the working directory for a file inside it, the
-// absolute one for any other; the Markdown switch;
-// Refresh, no Download and no Library), and its content read only: text
-// colored through the code view (cut at the preview's limit, which the tip
-// after the name says), Markdown rendered, an image, or its size and that
-// it can't be previewed. It is read again when the tab is selected again,
-// when a turn of the session ends and on Refresh, keeping what it shows
-// until the new read is there; once its last read timed out, only on
-// Refresh, "Try again" or the file pressed again.
+// absolute one for any other; the Markdown switch and Wrap lines; no
+// Download and no Library), and its content read only: text colored
+// through the code view (cut at the preview's limit, which the tip after
+// the name says), Markdown rendered, an image, or its size and that it
+// can't be previewed. It is read again, silently, when the tab is selected
+// again, when a turn of the session ends and on Refresh in the tab's menu
+// (`refreshes`), keeping what it shows until the new read is there; once
+// its last read timed out, only on Refresh, "Try again" or the file
+// pressed again.
 
-import { RefreshCwIcon, TriangleAlertIcon } from "lucide-react"
+import { TriangleAlertIcon } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
 
@@ -26,31 +27,34 @@ import {
   NoPreview,
   PreviewHeader,
   PreviewNotes,
-  previewActionClass,
   TextPreview,
-  HeaderTip,
 } from "@/components/library/preview-parts"
 import { wrapControl } from "@/components/library/preview-wrap"
 import { textView } from "@/components/library/preview-read"
-import { Button } from "@/components/ui/button"
 import { formatSize } from "@/lib/library"
 import { isMarkdownName } from "@/lib/library-refs"
-import { cn } from "@/lib/utils"
 
 import { useSessionFilesInfo } from "./files-info"
 import { filesErrorText, isPathGone, lineBy, unavailableBy, type FilesLine } from "./files-text"
 import { UnavailableLine } from "./unavailable-line"
-import { isTimedOut, useRereads, useSessionFile } from "./use-session-files"
+import { isTimedOut, useMenuRefresh, useRereads, useSessionFile } from "./use-session-files"
 
 type FileTab = { id: string; kind: "file"; path: string; sizeBytes?: number; timedOut?: boolean }
 
-export function FileTabContent({ tab, setTimedOut }: { tab: FileTab; setTimedOut: (timedOut: boolean) => void }) {
-  const info = useSessionFilesInfo()
-  if (!info) return null
-  return <SessionFile key={`${info.sessionId}/${tab.path}`} sessionId={info.sessionId} tab={tab} setTimedOut={setTimedOut} />
+interface FileTabProps {
+  tab: FileTab
+  setTimedOut: (timedOut: boolean) => void
+  /** Its tab's menu's Refresh, counted: each one reads the file again, though its last read timed out. */
+  refreshes: number
 }
 
-function SessionFile({ sessionId, tab, setTimedOut }: { sessionId: string; tab: FileTab; setTimedOut: (timedOut: boolean) => void }) {
+export function FileTabContent({ tab, setTimedOut, refreshes }: FileTabProps) {
+  const info = useSessionFilesInfo()
+  if (!info) return null
+  return <SessionFile key={`${info.sessionId}/${tab.path}`} sessionId={info.sessionId} tab={tab} setTimedOut={setTimedOut} refreshes={refreshes} />
+}
+
+function SessionFile({ sessionId, tab, setTimedOut, refreshes }: FileTabProps & { sessionId: string }) {
   const { t } = useTranslation()
   const info = useSessionFilesInfo()
   const { path } = tab
@@ -69,6 +73,7 @@ function SessionFile({ sessionId, tab, setTimedOut }: { sessionId: string; tab: 
   useRereads(() => {
     if (!timedOut) refresh()
   }, failedBy)
+  useMenuRefresh(refreshes, refresh)
   // Whether its last read timed out, kept with the tab as its reads settle.
   const settled = !read.fetching && (value !== undefined || error !== undefined)
   const nowTimedOut = settled ? isTimedOut(error) : timedOut
@@ -144,20 +149,6 @@ function SessionFile({ sessionId, tab, setTimedOut }: { sessionId: string; tab: 
           loading: !gone && value === undefined && error === undefined,
           markdownRendered: !!view?.markdown && !source,
         })}
-        actions={
-          <HeaderTip label={t("files.refresh")}>
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              className={previewActionClass}
-              aria-label={t("files.refresh")}
-              onClick={refresh}
-              data-files-refresh
-            >
-              <RefreshCwIcon className={cn(read.fetching && "animate-spin")} />
-            </Button>
-          </HeaderTip>
-        }
       />
       <div className="min-h-0 flex-1 overflow-auto" data-panel-body>
         {body}

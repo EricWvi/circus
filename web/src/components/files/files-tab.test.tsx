@@ -2,7 +2,8 @@
 // The Files tab and a device file's tab, against the mock's working
 // directory (`api/mock/session-files-demo.ts`): the card, the tree (its
 // keys, lazy reads, failures, refreshes that keep it as it is, the device
-// going offline), what the tab keeps, and each kind of file.
+// going offline), what the tab keeps, and each kind of file. Refresh is
+// chosen in the tab's menu (`refresh`).
 import { act, cleanup, fireEvent, screen, within } from "@testing-library/react"
 import { useSyncExternalStore } from "react"
 import { MemoryRouter } from "react-router"
@@ -98,6 +99,19 @@ const names = () => items().map((item) => item.dataset.treePath)
 const item = (path: string) => tree().querySelector<HTMLElement>(`[data-tree-path="${CSS.escape(path)}"]`)!
 const tabTitles = () => within(panel()).getAllByRole("tab").map((tab) => tab.textContent)
 const selectedTab = () => within(panel()).getAllByRole("tab").find((tab) => tab.getAttribute("aria-selected") === "true")?.textContent
+
+/**
+ * Chooses Refresh in the menu of the tab titled `title`, as the user does:
+ * a right click on the tab. The choice runs once the menu has gone, so the
+ * reads it makes have started when this returns.
+ */
+async function refresh(title = "Files") {
+  const tab = within(panel()).getAllByRole("tab").find((t) => t.textContent === title)!
+  fireEvent.contextMenu(tab.closest("[data-tab]")!, { clientX: 40, clientY: 40 })
+  await advance(50)
+  fireEvent.click(within(screen.getByRole("menu")).getByRole("menuitem", { name: "Refresh" }))
+  await advance(0)
+}
 
 async function key(target: Element, name: string) {
   fireEvent.keyDown(target, { key: name })
@@ -335,7 +349,7 @@ describe("the tree", () => {
     const count = (path: string) => calls.filter((c) => c === `list:${path}`).length
     const before = { top: count(""), src: count("src"), server: count("src/server") }
     extra = true
-    fireEvent.click(within(panel()).getByRole("button", { name: "Refresh" }))
+    await refresh()
     await advance(50)
     expect([count(""), count("src"), count("src/server")]).toEqual([before.top + 1, before.src + 1, before.server + 1])
     // The new entry, and nothing else changed: the same rows, still expanded, the same one active.
@@ -370,7 +384,7 @@ describe("the tree", () => {
     fireEvent.click(item("src"))
     await advance(50)
     offline = true
-    fireEvent.click(within(panel()).getByRole("button", { name: "Refresh" }))
+    await refresh()
     await advance(50)
     const line = panel().querySelector<HTMLElement>("[data-files-unavailable]")!
     expect(line.textContent).toBe("The device is offline. What's shown is read again when it reconnects.")
@@ -423,7 +437,7 @@ describe("the tree", () => {
       await advance(0)
     }
     await advance(500)
-    fireEvent.click(within(panel()).getByRole("button", { name: "Refresh" }))
+    await refresh()
     await advance(500)
     expect(most).toBe(MAX_FILE_READS)
     expect(tree().querySelector("[data-files-failed]")).toBeNull()
@@ -468,10 +482,10 @@ describe("the tree", () => {
     expect(failed()).not.toBeNull()
     const rowsBefore = [...tree().children]
     hold = new Promise<void>((resolve) => (release = resolve))
-    fireEvent.click(within(panel()).getByRole("button", { name: "Refresh" }))
+    await refresh()
     await advance(50)
-    // Being read again: the same rows, in the same order, the failure among them.
-    expect(panel().querySelector("[data-files-refresh] svg")!.getAttribute("class")).toContain("animate-spin")
+    // Being read again, silently (nothing spins): the same rows, in the same order, the failure among them.
+    expect(panel().querySelector(".animate-spin")).toBeNull()
     expect(failed()).not.toBeNull()
     expect([...tree().children]).toEqual(rowsBefore)
     release()
@@ -493,18 +507,19 @@ describe("the tree", () => {
     item("src/lib").focus()
     await advance(400)
     failing = SESSION_FILE_REASONS.timeout
-    fireEvent.click(within(panel()).getByRole("button", { name: "Refresh" }))
+    await refresh()
     await advance(50)
     expect(tree().querySelector("[data-files-failed]")).toBeNull()
     expect(names()).toContain("src/main.ts")
-    expect(document.activeElement).toBe(item("src/lib"))
+    // The tree's current row stays (the menu gave focus back to the tab).
+    expect(item("src/lib").tabIndex).toBe(0)
     const line = panel().querySelector<HTMLElement>("[data-files-unavailable]")!
     expect(line.textContent).toBe("The device didn't answer in time. What's shown is as it was last read.")
     // Not read again by itself; Refresh reads again, and the line goes once a read succeeds.
     failing = null
     await advance(30_000)
     expect(panel().querySelector("[data-files-unavailable]")).not.toBeNull()
-    fireEvent.click(within(panel()).getByRole("button", { name: "Refresh" }))
+    await refresh()
     await advance(50)
     expect(panel().querySelector("[data-files-unavailable]")).toBeNull()
     // Without a listing shown, the same failure is the directory's own.
@@ -527,7 +542,7 @@ describe("the tree", () => {
       fireEvent.click(item(LINKS_OUT.directory))
       await advance(50)
       failing = true
-      fireEvent.click(within(panel()).getByRole("button", { name: "Refresh" }))
+      await refresh()
       // A busy server is tried again three times first (1, 2 and 4 seconds).
       await advance(8_000)
       const line = () => panel().querySelector<HTMLElement>("[data-files-unavailable]")
@@ -546,7 +561,7 @@ describe("the tree", () => {
       else expect(calls.length).toBe(reads)
       // Refresh too, and the line goes once a read succeeds.
       failing = false
-      fireEvent.click(within(panel()).getByRole("button", { name: "Refresh" }))
+      await refresh()
       await advance(50)
       expect(line()).toBeNull()
       cleanup()
@@ -572,7 +587,7 @@ describe("the tree", () => {
     fireEvent.click(item(LINKS_OUT.hangs))
     await advance(HANG_MS + 50)
     docsTimeOut = true
-    fireEvent.click(within(panel()).getByRole("button", { name: "Refresh" }))
+    await refresh()
     await advance(500)
     const failed = () => tree().querySelector<HTMLElement>(`[data-files-failed="${LINKS_OUT.hangs}"]`)
     expect(failed()!.textContent).toContain("The device didn't answer in time.")
@@ -615,7 +630,7 @@ describe("the tree", () => {
     await advance(50)
     expect(again.calls.filter((c) => c === `list:${LINKS_OUT.hangs}`)).toHaveLength(1)
     await advance(HANG_MS)
-    fireEvent.click(within(panel()).getByRole("button", { name: "Refresh" }))
+    await refresh()
     await advance(50)
     expect(again.calls.filter((c) => c === `list:${LINKS_OUT.hangs}`)).toHaveLength(2)
     expect(again.calls.filter((c) => c === "list:docs")).toHaveLength(1)
@@ -660,7 +675,7 @@ describe("the tree", () => {
       }))
       await openFiles()
       failing = true
-      fireEvent.click(within(panel()).getByRole("button", { name: "Refresh" }))
+      await refresh()
       // The server out of reach is tried again twice first (1 and 2 seconds).
       await advance(4_000)
       expect(panel().querySelector<HTMLElement>("[data-files-unavailable]")?.dataset.filesUnavailable).toBe(cause)
@@ -959,7 +974,7 @@ describe("a link out of the working directory", () => {
     expect(calls).toContain(`list:${SHARED}`)
     // A Refresh reads the expanded ones again, and not the file.
     calls.length = 0
-    fireEvent.click(within(panel()).getByRole("button", { name: "Refresh" }))
+    await refresh()
     await advance(50)
     expect(calls).toEqual(expect.arrayContaining(["list:", `list:${SHARED}`, `list:${SHARED}/${SHARED_LINK.name}`]))
     expect(calls).not.toContain(`list:${HOSTS}`)
@@ -979,13 +994,13 @@ describe("a link out of the working directory", () => {
     await advance(50)
     const before = above(SHARED)
     now = "gone"
-    fireEvent.click(within(panel()).getByRole("button", { name: "Refresh" }))
+    await refresh()
     await advance(50)
     expect(tree().querySelector(`[data-files-failed="${SHARED}"]`)!.textContent).toContain("It's no longer there.")
     expect(names()).toEqual(TOP)
     expect(above(SHARED)).toEqual(before)
     now = "file"
-    fireEvent.click(within(panel()).getByRole("button", { name: "Refresh" }))
+    await refresh()
     await advance(500)
     expect(item(SHARED).dataset.kind).toBe("link")
     expect(tree().querySelector(`[data-files-failed="${SHARED}"]`)).toBeNull()
@@ -1031,18 +1046,30 @@ describe("a link out of the working directory", () => {
 
 describe("Collapse all", () => {
   const collapse = () => within(panel()).getByRole("button", { name: "Collapse all" })
-  const refresh = () => within(panel()).getByRole("button", { name: "Refresh" })
+  const search = () => within(panel()).getByRole("button", { name: "Search files" })
   const kept = () => JSON.parse(localStorage.getItem(TAB_PANEL_STORAGE_KEY)!)["web-vite"].tabs[0].tree
 
-  it("stands left of Refresh, always, disabled while nothing is expanded", async () => {
+  it("stands at the top row's end, right of Search, always, disabled while nothing is expanded", async () => {
     await renderPage()
     await openFiles()
-    const buttons = [...panel().querySelectorAll<HTMLElement>("[data-files-header] button")]
-    expect(buttons.indexOf(collapse())).toBe(buttons.indexOf(refresh()) - 1)
+    const buttons = () => [...panel().querySelectorAll<HTMLElement>("[data-files-header] button")].map((button) => button.getAttribute("aria-label"))
+    expect(buttons()).toEqual(["Search files", "Collapse all"])
+    expect(within(panel()).queryByRole("button", { name: "Refresh" })).toBeNull()
     expect(collapse()).toHaveProperty("disabled", true)
     fireEvent.click(item("src"))
     await advance(50)
     expect(collapse()).toHaveProperty("disabled", false)
+    expect(buttons()).toEqual(["Search files", "Collapse all"])
+  })
+
+  it("has a Search placeholder that looks enabled and does nothing when pressed", async () => {
+    const { calls } = await renderPage()
+    await openFiles()
+    const before = { names: names(), tabs: tabTitles(), calls: calls.length }
+    expect(search()).toHaveProperty("disabled", false)
+    fireEvent.click(search())
+    await advance(500)
+    expect({ names: names(), tabs: tabTitles(), calls: calls.length }).toEqual(before)
   })
 
   it("collapses every expanded directory, the top's listing staying; the row with focus goes to its top-level directory", async () => {
@@ -1110,8 +1137,8 @@ describe("a file's tab", () => {
     const wrapButton = () => header().querySelector<HTMLButtonElement>("[data-preview-wrap]")
     expect(wrapButton()!.getAttribute("aria-pressed")).toBe("false")
     expect(content().querySelector<HTMLElement>("[data-code-preview]")!.dataset.wrap).toBe("false")
-    // Right of Refresh's left neighbour, beside the actions at the row's end.
-    expect(wrapButton()!.closest("[data-preview-header] > *")!.nextElementSibling!.contains(header().querySelector("[data-files-refresh]"))).toBe(true)
+    // At the row's end: the header has no actions after it.
+    expect(header().lastElementChild!.contains(wrapButton())).toBe(true)
     fireEvent.click(wrapButton()!)
     await advance(500)
     cleanup()
@@ -1124,7 +1151,7 @@ describe("a file's tab", () => {
     expect(wrapButton()).toBeNull()
   })
 
-  it("opens at the end of the row, titled by its name, with its size and directory, Refresh and no Download; again, it selects its tab", async () => {
+  it("opens at the end of the row, titled by its name, with its size and directory, no Refresh and no Download; again, it selects its tab", async () => {
     await renderPage()
     await openFiles()
     await openFile("src/server/handler.go")
@@ -1134,7 +1161,8 @@ describe("a file's tab", () => {
     expect(header().querySelector("[data-panel-folder]")!.textContent).toBe("src/server")
     expect(header().querySelector("[data-panel-size]")!.textContent).toMatch(/B$/)
     expect(within(header()).queryByRole("link")).toBeNull()
-    expect(within(header()).getByRole("button", { name: "Refresh" })).toBeTruthy()
+    // Refresh is in the tab's menu.
+    expect(within(header()).queryByRole("button", { name: "Refresh" })).toBeNull()
     const code = content().querySelector<HTMLElement>("[data-code-preview]")!
     expect(code.dataset.language).toBe("go")
     expect(code.textContent).toContain("func (h *Handler) ServeHTTP")
@@ -1199,7 +1227,7 @@ describe("a file's tab", () => {
     const message = () => content().querySelector("[data-panel-message]")?.textContent
     expect(message()).toBe("This file isn't there.")
     hold = new Promise<void>((resolve) => (release = resolve))
-    fireEvent.click(within(header()).getByRole("button", { name: "Refresh" }))
+    await refresh("scratch.txt")
     await advance(50)
     expect(message()).toBe("This file isn't there.")
     expect(content().querySelector("[aria-busy]")).toBeNull()
@@ -1244,7 +1272,7 @@ describe("a file's tab", () => {
     expect(again.calls.filter((c) => c === "preview:README.md")).toHaveLength(1)
     // Refresh reads it; answered, it's no longer held back.
     failing = false
-    fireEvent.click(within(header()).getByRole("button", { name: "Refresh" }))
+    await refresh("README.md")
     await advance(500)
     expect(again.calls.filter((c) => c === "preview:README.md")).toHaveLength(2)
     expect(JSON.parse(localStorage.getItem(TAB_PANEL_STORAGE_KEY)!)["web-vite"].tabs[1].timedOut).toBeUndefined()
@@ -1259,14 +1287,14 @@ describe("a file's tab", () => {
     await openFiles()
     await openFile("README.md")
     failing = true
-    fireEvent.click(within(header()).getByRole("button", { name: "Refresh" }))
+    await refresh("README.md")
     await advance(50)
     expect(panel().querySelector<HTMLElement>("[data-files-unavailable]")?.dataset.filesUnavailable).toBe("timeout")
     const reads = calls.filter((c) => c === "preview:README.md").length
     await advance(60_000)
     expect(calls.filter((c) => c === "preview:README.md").length).toBe(reads)
     failing = false
-    fireEvent.click(within(header()).getByRole("button", { name: "Refresh" }))
+    await refresh("README.md")
     await advance(50)
     expect(calls.filter((c) => c === "preview:README.md").length).toBe(reads + 1)
     expect(panel().querySelector("[data-files-unavailable]")).toBeNull()
@@ -1287,9 +1315,11 @@ describe("a file's tab", () => {
     const code = () => content().querySelector<HTMLElement>("[data-code-preview]")!
     expect(code().textContent).toContain("// v1")
     version = 2
-    fireEvent.click(within(header()).getByRole("button", { name: "Refresh" }))
+    await refresh("handler.go")
     await advance(50)
     expect(code().textContent).toContain("// v1")
+    // Silently: nothing spins while it is read again.
+    expect(panel().querySelector(".animate-spin")).toBeNull()
     release!()
     await advance(50)
     expect(code().textContent).toContain("// v2")

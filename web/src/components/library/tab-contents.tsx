@@ -43,6 +43,12 @@ export interface TabContentProps<T> {
   setTimedOut: (timedOut: boolean) => void
   /** It is shown: its tab is selected and the panel (or the phone's sheet) is shown. */
   visible: boolean
+  /**
+   * How many times its tab's menu's Refresh was chosen (kinds with
+   * `refresh`): each time it changes, the content reads again everything it
+   * shows.
+   */
+  refreshes: number
 }
 
 type Preview = Extract<StoredTab, { kind: "preview" }>
