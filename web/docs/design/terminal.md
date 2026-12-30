@@ -5,7 +5,8 @@ English | [中文](terminal.zh.md)
 Part of [Design rules](../design.md).
 
 A main session's page can open terminals: interactive shells on the
-session's device, started in the session's directory. They are tabs of the
+session's device, started in the session's directory (or in a folder of
+it, from the Files tree). They are tabs of the
 session's [tab panel](tab-panel.md) and should feel like an editor's
 integrated terminal. A terminal belongs to its session, not to the page: it
 keeps running while no page shows it, and ends when it is closed, its shell
@@ -32,7 +33,8 @@ In the Web UI:
   [src/lib/terminal-keys.ts](../../src/lib/terminal-keys.ts): the keys and
   how pasted text goes out.
 - [src/components/terminal/](../../src/components/terminal/): the tab, the
-  new tab's card, the session page's part, and the confirmation.
+  new tab's card, starting one for a tab (`start-terminal.ts`), the
+  session page's part, and the confirmation.
 
 ## The tab
 
@@ -78,6 +80,24 @@ In the Web UI:
   (on a reload, before the list has come) closes that terminal once the
   list has it, the same way, rather than letting it come back.
 
+### Opening one from the Files tree
+
+A directory's menu in the Files tab (the top row's working directory
+too) has "Open in terminal" (see [A row's menu](files.md#a-rows-menu)).
+It opens a new tab at the end of the row that starts a terminal exactly
+as the card does, through the same code (`useStartTerminal`): the size
+the tab's area gives, a new client request id the tab keeps, "Starting",
+then the terminal with focus in it, a failed start with "Try again". The
+request carries the directory (`CreateTerminalRequest.directory`): the
+row's path in the tree, relative to the session's directory, symbolic
+links followed by the device; none for the working directory itself. The
+tab keeps the directory with its request, so "Try again" and a reload ask
+for the same one (a repeated request id returns the first terminal,
+whatever directory it names). A directory the shell can't enter (gone
+meanwhile, not allowed) fails to start, with the device's words. The item
+is disabled for the card's reasons, from the same list, its reason under
+it.
+
 ## The terminal
 
 - **xterm.js** with the fit, WebGL, web-links, search and Unicode 11
@@ -102,7 +122,20 @@ In the Web UI:
   wins, as the server says.
 - **Links**: a URL in the output opens in a new browser tab on Ctrl+click
   (⌘+click on macOS), without access to this page (`noopener`). Pointing at
-  one shows that hint by the pointer. A plain click selects text as usual.
+  one shows that hint by the pointer. A file's path in the output (as
+  [Files](files.md#paths-in-text) counts one in output: a run with a `/`,
+  `src/a.ts:12`, `/etc/hosts`; a bare `main.go` isn't, nor a prompt's
+  `user@host:…`) opens in a file's tab on the same click, at its line: an
+  xterm link provider beside the web links (`lib/terminal-paths.ts`), its
+  underline, hand and hint ("Ctrl+click to open the file") only while the
+  key is held over it, following the key as it goes down and up (and the
+  window losing focus) without the pointer moving. A line the terminal
+  wrapped over rows is read as one (each row after the first
+  `isWrapped`, as xterm's web-links add-on does), so a long path broken
+  over rows opens whole, underlined on each of its rows. A relative path
+  is relative to the session's working directory: the shell's own
+  directory isn't known to the page, so after a `cd` it may name another
+  file (or none: the tab says so). A plain click selects text as usual.
 - **Screen readers**: xterm's screen reader mode stays off (it costs
   speed). The terminal's area is a group named "Terminal" and its title.
 - **Phone**: the panel is the full-screen sheet; the terminal works with the
@@ -143,7 +176,10 @@ Every key goes to the program, Escape and Tab included, except these:
   over the text, so it takes no room. Enter (or its down arrow button) finds
   the next match, Shift+Enter (or its up arrow button) the previous one, and
   the matches are marked; the box turns red when there is none. Escape (or
-  its close button) closes it and gives focus back to the terminal.
+  its close button) closes it and gives focus back to the terminal. The
+  box is the one a text preview has (`FindBox` of
+  `src/components/find-box.tsx`, see [Search](code.md#search)), with the
+  same look; the terminal's has no count.
 - **Leaving the terminal**: since Tab and Escape belong to the program, a
   keyboard user leaves a terminal with the panel's shortcut, Ctrl+` (the
   panel hides and focus goes back to the title row's toggle), or with
@@ -268,14 +304,19 @@ one message per xterm data event.
   busy confirmation, the tab's fixed width, the unreachable line, leaving
   for the tab, focus when the terminal ends, a terminal whose code didn't
   load, nothing received for unselected terminals, and a channel that never
-  connects), `src/api/mock/terminals.test.ts` and
+  connects), `src/components/files/file-take.test.tsx` (Open in terminal
+  from the Files tree: the directory asked for, the working directory's
+  none, a failed start tried again in the same directory, disabled with
+  the card's reason), `src/api/mock/terminals.test.ts` (the directory too) and
   `src/api/connect/terminals.test.ts`. xterm itself needs a real browser:
   what touches it is kept thin and checked by hand and in the states panel.
 - **The states panel**: the entry `tabs.terminal`, with the new tab and the
   card enabled, each reason the card is disabled, starting, one terminal
   with output, several terminals, a long title, unreachable (the device
   offline, and the page reconnecting), a failed start, the busy confirmation,
-  search open, and a phone (open it 390px wide). The settings rows are in
+  search open, a file's path in the output opened by ⌘/Ctrl+click
+  (`pathClick`), and a phone (open it 390px wide); `tabs.files` has a
+  terminal opened in a folder (`openInTerminal`). The settings rows are in
   `shell.settings`.
 - **By hand** with the mock's fake shell ([Terminals in the
   mock](../mock/terminals.md)): typing echoes; `seq 20000` scrolls, and the

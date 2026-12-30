@@ -127,7 +127,7 @@ import {
   type MockUser,
   type MockWorker,
 } from "./state"
-import { createMockSessionFiles } from "./session-files"
+import { createMockSessionFiles, type MockFileSave, type MockFileSearch } from "./session-files"
 import { createMockTerminals, type MockTerminalSeed, type MockTerminalStart } from "./terminals"
 
 export interface MockBackend {
@@ -219,6 +219,10 @@ export interface MockBackendOptions {
   manyItems?: boolean
   /** Seeds the attachments of the attachments demo session (`?mock=attachments`). */
   attachmentsDemo?: boolean
+  /** How the devices search their files (`?mock=nosearch`, `?mock=searchtimeout`; default "ok"). */
+  fileSearch?: MockFileSearch
+  /** How the devices save a file as an attachment (`?mock=saveslow`, `savetoolarge`, `savechanged`, `savebusy`; default "ok"). */
+  fileSave?: MockFileSave
 }
 
 /** Failed sign-ins per email within the window before further tries are refused. */
@@ -326,6 +330,8 @@ export function createMockBackend({
   maxItems,
   manyItems = false,
   attachmentsDemo = false,
+  fileSearch = "ok",
+  fileSave = "ok",
   laterNotification,
   terminalStart = "ok",
   terminalSeeds = [],
@@ -1649,7 +1655,14 @@ export function createMockBackend({
       start: () => terminalStart,
       seeds: terminalSeeds,
     }),
-    sessionFiles: createMockSessionFiles({ state, ownSession, latency }).service,
+    sessionFiles: createMockSessionFiles({
+      state,
+      ownSession,
+      latency,
+      search: fileSearch,
+      save: fileSave,
+      addAttachment: (sessionId, name, content) => library.addDeviceFile(sessionId, name, content),
+    }).service,
     issues: {
       listIssues: call((req: Parameters<CircusClient["issues"]["listIssues"]>[0]) => {
         const { projectId, list } = projectIssues(req.projectId)

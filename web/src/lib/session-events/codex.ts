@@ -275,6 +275,28 @@ export function fileChangeDiff(change: CodexFileChange): string {
   return [header, ...lines.map((l) => sign + l)].join("\n")
 }
 
+/**
+ * The line of the file after the change where it first changes (1-based):
+ * an added file's first line; an update's first added or removed line, by
+ * its first hunk's start in the new file and the lines of context before
+ * it. None for a deleted file, nor for an update without a hunk.
+ */
+export function firstChangedLine(change: CodexFileChange): number | undefined {
+  if (change.kind === "delete" || change.diff === "") return undefined
+  if (change.kind === "add") return 1
+  const lines = change.diff.split("\n")
+  const at = lines.findIndex((line) => line.startsWith("@@"))
+  const header = at < 0 ? null : /^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(lines[at]!)
+  if (!header) return undefined
+  let line = Number(header[1])
+  for (const text of lines.slice(at + 1)) {
+    if (text.startsWith("@@")) break
+    if (text.startsWith("+") || text.startsWith("-")) return Math.max(1, line)
+    if (text.startsWith(" ") || text === "") line++
+  }
+  return Math.max(1, Number(header[1]))
+}
+
 /** How many lines a change adds and removes, from its diff. */
 export function diffStat(change: CodexFileChange): { added: number; removed: number } {
   let added = 0

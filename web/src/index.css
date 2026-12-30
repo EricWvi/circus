@@ -189,6 +189,14 @@
     --code-inserted: #22863a;
     --code-deleted: #b31d28;
     /*
+     * A text preview's find: the matches, and the current one (the
+     * terminal's search marks, lib/terminal-xterm.ts, have the same).
+     */
+    --find-match: #e8d87a;
+    --find-current: #f6b94a;
+    /* A line asked for in a file's tab: GitHub's highlighted line. */
+    --code-line-mark: #fff8c5;
+    /*
      * What only developer mode shows, marked in the mock build
      * (components/dev-only.tsx): a quiet violet, a hue no state uses.
      */
@@ -259,6 +267,9 @@
     --code-tag: #85e89d;
     --code-inserted: #85e89d;
     --code-deleted: #fdaeb7;
+    --find-match: #515c6a;
+    --find-current: #9e6a03;
+    --code-line-mark: rgb(187 128 9 / 0.15);
     --dev-only: oklch(0.26 0.045 300);
 }
 
@@ -375,6 +386,25 @@ samp {
   font-size: var(--code-font-size);
   line-height: calc(1.25 / 0.875);
 }
+/*
+ * The Files tab search's marked result, while its field has focus: the
+ * ring a focused tree row has, in keyboard navigation (focus stays in the
+ * field, so the row has none of its own).
+ */
+[data-keyboard-nav] [data-files-tab]:has([data-files-search-input]:focus) [data-files-search-results] [data-marked] {
+  box-shadow: inset 0 0 0 2px color-mix(in oklab, var(--ring) 50%, transparent);
+}
+
+/* A line of a file's tab asked for (a search's result): marked as long as it is the one asked for. */
+[data-line-mark] { background-color: var(--code-line-mark); }
+
+/* A path in a conversation pointed at with ⌘/Ctrl held (lib/text-path-links.ts): underlined, nothing else changes. */
+::highlight(text-path) { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 2px; }
+
+/* A text preview's matches (components/library/text-find.ts): the current one is drawn over the others. */
+::highlight(find-match) { background-color: var(--find-match); }
+::highlight(find-current) { background-color: var(--find-current); }
+
 /* The pieces of code, by the classes components/code/highlight.ts gives them. */
 .code-plain { color: var(--code-foreground); }
 .code-comment { color: var(--code-comment); }

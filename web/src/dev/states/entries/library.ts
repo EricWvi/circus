@@ -1,3 +1,5 @@
+import { isMacPlatform } from "@/lib/terminal-keys"
+
 import type { Play } from "../play"
 import type { Entry } from "../registry"
 
@@ -565,6 +567,9 @@ export const libraryEntries: Entry[] = [
       "library.panel.fit",
       "library.panel.actualSize",
       "library.panel.truncated",
+      "library.panel.find",
+      "library.panel.findIn",
+      "find.count",
       "library.panel.separator",
       "library.panel.back",
       "library.panel.noPreview",
@@ -592,6 +597,22 @@ export const libraryEntries: Entry[] = [
       },
       { id: "svg", title: { en: "SVG as an image", zh: "SVG 图片" }, play: (p) => open(p, "logo.svg") },
       { id: "code", title: { en: "Code in a folder", zh: "文件夹中的代码" }, play: (p) => open(p, "auth.ts") },
+      {
+        id: "find",
+        title: { en: "Finding text, matches marked", zh: "查找文本，标出匹配" },
+        play: async (p) => {
+          await open(p, "auth.ts")
+          await p.until("the file's text", () => !!document.querySelector("[data-code-preview]"))
+          const content = document.querySelector<HTMLElement>("[data-tab-panel] [role=tabpanel]:not([hidden])")!
+          await p.step("press the find key", async () => {
+            const mac = isMacPlatform()
+            content.focus()
+            content.dispatchEvent(new KeyboardEvent("keydown", { key: "f", code: "KeyF", ctrlKey: !mac, metaKey: mac, bubbles: true, cancelable: true }))
+          })
+          await p.type("textbox", p.t("library.panel.findIn"), "input")
+          await p.until("the matches counted", () => /\d/.test(document.querySelector("[data-find-count] [role=status]")?.textContent ?? ""))
+        },
+      },
       {
         id: "truncated",
         title: { en: "Cut at 1 MB", zh: "截断到 1 MB" },

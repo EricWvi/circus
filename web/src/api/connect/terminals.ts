@@ -152,7 +152,7 @@ export function createConnectTerminals(transport: Transport, origin: Pick<Locati
   return {
     createTerminal: (req) =>
       call(async () => {
-        const res = await client.createTerminal(req)
+        const res = await client.createTerminal({ ...req, directory: req.directory ?? "" })
         return toTerminal(res.terminal, "CreateTerminal")
       }),
     checkTerminalBusy: (req) =>

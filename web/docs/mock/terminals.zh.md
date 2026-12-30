@@ -11,7 +11,8 @@ mock 在和服务器相同的客户端接口后面提供 `TerminalService` 和�
 - 每个终端的输出是一个从 0 开始编号的字节流，保留最后 1 MiB。订阅在续接偏移（页面要求从哪里继续）仍被保留时从那里开始，否则从保留的最早字节开始并带上 `reset`；落后超过 1 MiB 的读者也这样从头开始。
 - 每个订阅最多发送到上次确认的偏移之后 256 KiB；shell 从不因为读得慢的读者而暂停。
 - 一条通道同时最多订阅 16 个终端；第十七个订阅会关闭这条通道。
-- 一个会话最多 8 个终端。重复的 `clientRequestId` 在第一个请求创建的终端还存在时返回那个终端。
+- 一个会话最多 8 个终端。重复的 `clientRequestId` 在第一个请求创建的终端还存在时返回那个终端，不管它写的是哪个 `directory`。
+- `directory` 像预览的路径那样在会话的设备上解析（见[文件](files.zh.md)）：shell 从那里启动，所以它的提示符和 `pwd` 都显示这个目录（`eric@devbox:~/src/circus/src/lib$`）。格式不对的会被拒绝（`FILES_INVALID_PATH`）；不是 shell 能进入的目录时启动失败，说明用 shell 自己的话（`TERMINAL_START_FAILED`，`cd: not a directory: README.md`）。为空时是会话的目录。
 - CreateTerminal 拒绝 agent 的会话、已归档的会话、工作目录还没准备好的会话、已有 8 个终端的会话，以及设备离线的会话，并给出和服务器相同的原因。CloseTerminal 拒绝关闭有程序在前台运行的终端，除非设置了 `force`。
 - 设备在 mock 里离线的终端无法连接：输入被丢弃，也不发出输出；它继续运行。mock 每秒查看两次设备和会话：会话被归档或删除的终端以相应的原因结束。
 - 终端和会话一样只存在于这个标签页的内存里：重新加载后就没有了（下面的 preset 会预置一些）。预置的终端在用同样的 preset 加载时 id 每次都相同（`term_demo1`、`term_demo2`……），所以带着 preset 重新加载的页面会找回它保存的标签页，不带的则会看到它们已经消失。
@@ -36,7 +37,7 @@ mock 在和服务器相同的客户端接口后面提供 `TerminalService` 和�
 
 | preset | 添加的内容 |
 | --- | --- |
-| `terminal` | circus 的 `web-vite` 里一个有输出的终端，以及 toolbox 的 `dotfiles-go` 里一个终端，后者的设备（eric-win）离线 |
+| `terminal` | circus 的 `web-vite` 里一个有输出的终端（`ls`、一条编译器警告，提到 `src/lib/deep/…/innermost_module_with_a_long_name.rs:4:13`，长到在窄面板里会折行，以及 `seq 40`），以及 toolbox 的 `dotfiles-go` 里一个终端，后者的设备（eric-win）离线 |
 | `terminals` | `web-vite` 里三个终端，其中一个标题很长 |
 | `terminalsfull` | `web-vite` 里八个终端：一个会话最多能有的数量 |
 | `terminalbusy` | `web-vite` 里一个正在运行 `sleep` 的终端：关闭它会先询问 |

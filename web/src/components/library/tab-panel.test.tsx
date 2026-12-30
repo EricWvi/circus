@@ -1,13 +1,16 @@
 // @vitest-environment happy-dom
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import { createMemoryRouter, Link, RouterProvider, useParams } from "react-router"
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { ApiError } from "@/api/errors"
+import { addAttachmentsDemo, ATTACHMENTS_DEMO_ID } from "@/api/mock/attachments-demo"
+import { seedState } from "@/api/mock/state"
 import type { CircusClient, LibraryService } from "@/api/types"
 import { i18n } from "@/i18n/i18n"
 import type { LibraryRef } from "@/lib/library-refs"
 import { PANEL_WIDTH_KEY, TAB_PANEL_STORAGE_KEY } from "@/lib/tab-panel"
+import { findBox, occurrences, preloadTextFind, pressFindKey, stubHighlights } from "@/test/find"
 import { advance, renderWithBackend } from "@/test/render"
 
 import { LibraryRefChip } from "./library-chip"
@@ -45,16 +48,23 @@ function Page({ agent = false }: { agent?: boolean }) {
   )
 }
 
-async function renderPanel({ wrapClient, agent = false }: { wrapClient?: (client: CircusClient) => CircusClient; agent?: boolean } = {}) {
+async function renderPanel({
+  wrapClient,
+  agent = false,
+  attachments = false,
+}: { wrapClient?: (client: CircusClient) => CircusClient; agent?: boolean; attachments?: boolean } = {}) {
   const router = createMemoryRouter(
     [
       { path: "/p/circus/s/:sessionId", element: <Page agent={agent} /> },
       { path: "/library", element: <p data-testid="library" /> },
       { path: "/library/items/:itemId", element: <p data-testid="folder" /> },
     ],
-    { initialEntries: ["/p/circus/s/web-vite"] },
+    // With the attachments demo, its session's page.
+    { initialEntries: [`/p/circus/s/${attachments ? ATTACHMENTS_DEMO_ID : "web-vite"}`] },
   )
-  const result = await renderWithBackend(<RouterProvider router={router} />, { wrapClient })
+  const state = seedState()
+  if (attachments) addAttachmentsDemo(state, Date.now())
+  const result = await renderWithBackend(<RouterProvider router={router} />, { wrapClient, state, options: { attachmentsDemo: attachments } })
   await advance(50)
   return { ...result, router }
 }
@@ -849,8 +859,11 @@ describe("previews", () => {
     const reserved = rowOf().querySelector<HTMLElement>("[data-preview-view-reserved]")!
     expect(reserved.className).toContain("invisible")
     expect(reserved.getAttribute("aria-hidden")).toBe("true")
-    // Then Wrap lines' room, unseen too, and the actions.
-    const wrapRoom = reserved.nextElementSibling as HTMLElement
+    // Then Find's room and Wrap lines', unseen too, and the actions.
+    const findRoom = reserved.nextElementSibling as HTMLElement
+    expect(findRoom.dataset.previewFind).toBe("reserved")
+    expect(findRoom.className).toContain("invisible")
+    const wrapRoom = findRoom.nextElementSibling as HTMLElement
     expect(wrapRoom.dataset.previewWrap).toBe("reserved")
     expect(wrapRoom.className).toContain("invisible")
     expect(wrapRoom.nextElementSibling).toBe(within(rowOf()).getByRole("link", { name: "Show in Library" }).parentElement)
@@ -862,11 +875,14 @@ describe("previews", () => {
     expect(row.querySelector("[data-preview-view-reserved]")).toBeNull()
     const view = within(row).getByRole("group", { name: "View" })
     const actions = within(row).getByRole("link", { name: "Download notes.md" }).parentElement!
-    // Disabled while the Markdown shows rendered, in the room it had.
-    const wrap = view.nextElementSibling!.querySelector<HTMLButtonElement>("[data-preview-wrap]")!
+    // Find and Wrap lines disabled while the Markdown shows rendered, in the room they had.
+    const find = view.nextElementSibling!.querySelector<HTMLButtonElement>("[data-preview-find]")!
+    expect(find.dataset.previewFind).toBe("disabled")
+    expect(find.disabled).toBe(true)
+    const wrap = view.nextElementSibling!.nextElementSibling!.querySelector<HTMLButtonElement>("[data-preview-wrap]")!
     expect(wrap.dataset.previewWrap).toBe("disabled")
     expect(wrap.disabled).toBe(true)
-    expect(view.nextElementSibling!.nextElementSibling).toBe(actions)
+    expect(view.nextElementSibling!.nextElementSibling!.nextElementSibling).toBe(actions)
     expect(row.lastElementChild).toBe(actions)
     expect(panel()!.querySelector("[data-panel-body] [role=group]")).toBeNull()
     // A folder: the same row; its counts stay a line of the body.
@@ -920,5 +936,338 @@ describe("previews", () => {
     // Gone, still the one row.
     expect(panel()!.querySelectorAll("[data-preview-header]")).toHaveLength(1)
     expect(panel()!.querySelector("[data-preview-header]")!.className).toContain("h-11")
+  })
+})
+
+describe("finding text in a preview", () => {
+  let highlights: ReturnType<typeof stubHighlights>
+  beforeAll(() => preloadTextFind())
+  beforeEach(() => {
+    highlights = stubHighlights()
+  })
+  afterEach(() => highlights.restore())
+
+  const code = () => content()!.querySelector<HTMLElement>("[data-code-preview]")!
+  const findButton = () => header()!.querySelector<HTMLButtonElement>("[data-preview-find]")!
+  const box = () => findBox(content()!)
+  async function type(text: string) {
+    fireEvent.change(box()!.input, { target: { value: text } })
+    await advance(50)
+  }
+  async function key(init: KeyboardEventInit) {
+    fireEvent.keyDown(box()!.input, init)
+    await advance(50)
+  }
+
+  it("opens with the find key in a Library file, steps around the ends, counts, says when nothing matches, and gives focus back on Escape", async () => {
+    await renderPanel()
+    await openRef("thumbnail.py")
+    const tabContent = content()!
+    tabContent.focus()
+    pressFindKey(tabContent)
+    await advance(50)
+    // Floating over the body, focused, named, left of nothing in the header.
+    expect(box()!.box.parentElement!.querySelector("[data-panel-body]")).not.toBeNull()
+    expect(box()!.box.getAttribute("aria-label")).toBe("Find in file")
+    expect(document.activeElement).toBe(box()!.input)
+    expect(box()!.count()).toBe("")
+    await type("Thumb")
+    const total = occurrences(code(), "thumb")
+    expect(total).toBeGreaterThan(2)
+    expect(box()!.count()).toBe(`1 of ${total}`)
+    // Every match marked, case aside; the first is current.
+    expect(highlights.marked("find-match")).toHaveLength(total)
+    expect(highlights.marked("find-match").every((text) => text.toLowerCase() === "thumb")).toBe(true)
+    expect(highlights.marked("find-current")).toHaveLength(1)
+    // Shift+Enter from the first goes round to the last; Enter on to the first again.
+    await key({ key: "Enter", shiftKey: true })
+    expect(box()!.count()).toBe(`${total} of ${total}`)
+    await key({ key: "Enter" })
+    expect(box()!.count()).toBe(`1 of ${total}`)
+    await key({ key: "Enter" })
+    expect(box()!.count()).toBe(`2 of ${total}`)
+    // The arrow buttons do the same.
+    fireEvent.click(box()!.button("Next match"))
+    await advance(50)
+    expect(box()!.count()).toBe(`3 of ${total}`)
+    fireEvent.click(box()!.button("Previous match"))
+    await advance(50)
+    expect(box()!.count()).toBe(`2 of ${total}`)
+    expect(highlights.marked("find-current")).toHaveLength(1)
+    // Nothing: said, the field red, no marks.
+    await type("no such words here")
+    expect(box()!.count()).toBe("No results")
+    expect(box()!.input.getAttribute("aria-invalid")).toBe("true")
+    expect(highlights.marked("find-match")).toEqual([])
+    expect(highlights.marked("find-current")).toEqual([])
+    // The count's room is laid out for the longest count (the text's length's digits) and "No results".
+    // The compact form ("888/888") is measured too, for a narrow box.
+    const widest = "8".repeat(String(code().textContent!.length).length)
+    const room = [...box()!.box.querySelectorAll("[data-find-count] [aria-hidden]")].map((cell) => cell.textContent)
+    expect(room).toEqual([`${widest} of ${widest}`, `${widest}/${widest}`, "No results"])
+    // Escape: gone, and focus back where it was.
+    await key({ key: "Escape" })
+    expect(box()).toBeNull()
+    expect(document.activeElement).toBe(tabContent)
+    // Open again: the query stays, selected, and searched again.
+    pressFindKey(tabContent)
+    await advance(50)
+    expect(box()!.input.value).toBe("no such words here")
+    expect(box()!.count()).toBe("No results")
+  })
+
+  it("opens from the header's Find, left of Wrap lines, with its tooltip; the find key again focuses the field", async () => {
+    await renderPanel()
+    await openRef("thumbnail.py")
+    expect(findButton().nextElementSibling ?? findButton().parentElement!.nextElementSibling).toBeTruthy()
+    const wrap = header()!.querySelector("[data-preview-wrap]")!
+    expect(findButton().compareDocumentPosition(wrap) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(findButton().getAttribute("aria-label")).toBe("Find")
+    expect(await tipOf(findButton())).toBe("Find")
+    fireEvent.click(findButton())
+    await advance(50)
+    expect(document.activeElement).toBe(box()!.input)
+    await type("def")
+    expect(box()!.count()).toBe(`1 of ${occurrences(code(), "def")}`)
+    // The key from the field itself: the field again, the browser's find left alone.
+    const event = pressFindKey(box()!.input)
+    await advance(50)
+    expect(event).toBe(false)
+    expect(document.activeElement).toBe(box()!.input)
+    // The close button: focus goes to the tab's content (it was on the header's button).
+    fireEvent.click(box()!.button("Close search"))
+    await advance(50)
+    expect(box()).toBeNull()
+    expect(document.activeElement).toBe(content())
+    expect(highlights.marked("find-match")).toEqual([])
+  })
+
+  it("has Find disabled while Markdown shows rendered, and leaves the browser's find alone there; Source searches", async () => {
+    await renderPanel()
+    await openRef("notes.md")
+    expect(findButton().disabled).toBe(true)
+    expect(findButton().dataset.previewFind).toBe("disabled")
+    const before = findButton().getBoundingClientRect()
+    content()!.focus()
+    const event = pressFindKey(content()!)
+    await advance(50)
+    // Not taken: the browser's own find opens.
+    expect(event).toBe(true)
+    expect(box()).toBeNull()
+    fireEvent.click(within(header()!).getByRole("button", { name: "Source" }))
+    await advance(50)
+    expect(findButton().disabled).toBe(false)
+    expect(findButton().getBoundingClientRect()).toEqual(before)
+    pressFindKey(content()!)
+    await advance(50)
+    await type("the")
+    expect(box()!.count()).toBe(`1 of ${occurrences(code(), "the")}`)
+    // Rendered again: the box closes and takes its marks with it.
+    fireEvent.click(within(header()!).getByRole("button", { name: "Preview" }))
+    await advance(50)
+    expect(box()).toBeNull()
+    expect(highlights.marked("find-match")).toEqual([])
+  })
+
+  it("in a narrow box, keeps the field at least 7rem: the count gives way first, compact, in a room that doesn't change as it steps", async () => {
+    // The field 150px and the count 60px share 210px; the whole count needs 112px, the compact one 62px:
+    // the field gives way to 148px, and the count is compact.
+    const rect = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      const inCount = this.parentElement?.hasAttribute("data-find-count")
+      const width = this.hasAttribute("data-find-count")
+        ? 60
+        : this.tagName === "INPUT" && this.closest("[data-find-box]")
+          ? 150
+          : inCount && this.classList.contains("absolute")
+            ? 50
+            : inCount && this.getAttribute("role") !== "status"
+              ? 100
+              : 0
+      return { top: 0, bottom: 0, left: 0, right: width, width, height: 0, x: 0, y: 0, toJSON: () => ({}) } as DOMRect
+    })
+    try {
+      await renderPanel()
+      await openRef("thumbnail.py")
+      fireEvent.click(findButton())
+      await advance(50)
+      expect(box()!.input.className).toContain("min-w-28")
+      const room = box()!.box.querySelector<HTMLElement>("[data-find-count]")!
+      expect(room.style.width).toBe("62px")
+      await type("thumb")
+      const total = occurrences(code(), "thumb")
+      expect(room.dataset.form).toBe("compact")
+      expect(box()!.count()).toBe(`1/${total}`)
+      await key({ key: "Enter" })
+      expect(box()!.count()).toBe(`2/${total}`)
+      expect(room.dataset.form).toBe("compact")
+    } finally {
+      rect.mockRestore()
+    }
+  })
+
+  it("leaves the find key to the page while focus is outside the tab's content: in the conversation's composer", async () => {
+    await renderPanel()
+    await openRef("thumbnail.py")
+    const composer = screen.getByRole("textbox", { name: "Message" })
+    composer.focus()
+    const event = pressFindKey(composer)
+    await advance(50)
+    expect(event).toBe(true)
+    expect(box()).toBeNull()
+    expect(document.activeElement).toBe(composer)
+  })
+
+  it("leaves Enter and Escape to the input method while it composes", async () => {
+    await renderPanel()
+    await openRef("thumbnail.py")
+    fireEvent.click(findButton())
+    await advance(50)
+    await type("thumb")
+    expect(box()!.count()).toMatch(/^1 of /)
+    await key({ key: "Enter", isComposing: true })
+    expect(box()!.count()).toMatch(/^1 of /)
+    await key({ key: "Escape", isComposing: true })
+    expect(box()).not.toBeNull()
+    await key({ key: "Enter" })
+    expect(box()!.count()).toMatch(/^2 of /)
+  })
+
+  it("gives the text room above its first line as high as the box while it is open, the scroll moved by as much", async () => {
+    // The box's bottom stands 46px below the body's top.
+    const rect = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      const bottom = this.hasAttribute("data-find-box") ? 46 : 0
+      return { top: 0, bottom, left: 0, right: 0, width: 0, height: bottom, x: 0, y: 0, toJSON: () => ({}) } as DOMRect
+    })
+    const height = vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(function (this: HTMLElement) {
+      return this.hasAttribute("data-find-room") ? parseFloat(this.style.height || "0") : 0
+    })
+    try {
+      await renderPanel()
+      await openRef("thumbnail.py")
+      const body = content()!.querySelector<HTMLElement>("[data-panel-body]")!
+      const room = body.querySelector<HTMLElement>("[data-find-room]")!
+      expect(room.style.height).toBe("")
+      body.scrollTop = 30
+      fireEvent.click(findButton())
+      await advance(50)
+      expect(room.style.height).toBe("46px")
+      expect(body.scrollTop).toBe(76)
+      // Opened again with the key: nothing more.
+      pressFindKey(box()!.input)
+      await advance(50)
+      expect(room.style.height).toBe("46px")
+      expect(body.scrollTop).toBe(76)
+      // Scrolled into the room, then closed: what shows stays as far as the top allows.
+      body.scrollTop = 20
+      await key({ key: "Escape" })
+      expect(room.style.height).toBe("0px")
+      expect(body.scrollTop).toBe(0)
+      fireEvent.click(findButton())
+      await advance(50)
+      body.scrollTop = 146
+      await key({ key: "Escape" })
+      expect(body.scrollTop).toBe(100)
+    } finally {
+      rect.mockRestore()
+      height.mockRestore()
+    }
+  })
+
+  it.each([
+    ["short", 300, 100],
+    ["long", 2000, 0],
+  ])("keeps a %s text's first line in place as the box opens and closes: room under it as the scroll needs", async (_kind, textHeight, tailHeight) => {
+    // The box's bottom stands 46px below the body's top; the body is 400px high, the text as given.
+    const px = (el: Element | null) => parseFloat((el as HTMLElement | null)?.style.height || "0")
+    const rect = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      const scroller = this.closest<HTMLElement>("[data-panel-body]")
+      // The room under the text starts at the text's end, as scrolled.
+      const top = this.hasAttribute("data-find-tail") ? px(scroller!.querySelector("[data-find-room]")) + textHeight - scroller!.scrollTop : 0
+      const bottom = this.hasAttribute("data-find-box") ? 46 : top
+      return { top, bottom, left: 0, right: 0, width: 0, height: bottom - top, x: 0, y: top, toJSON: () => ({}) } as DOMRect
+    })
+    const height = vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(function (this: HTMLElement) {
+      return this.hasAttribute("data-find-room") ? px(this) : 0
+    })
+    const client = vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockImplementation(function (this: HTMLElement) {
+      return this.hasAttribute("data-panel-body") ? 400 : 0
+    })
+    const scroll = vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockImplementation(function (this: HTMLElement) {
+      if (!this.hasAttribute("data-panel-body")) return 0
+      return Math.max(400, textHeight + px(this.querySelector("[data-find-room]")) + px(this.querySelector("[data-find-tail]")))
+    })
+    try {
+      await renderPanel()
+      await openRef("thumbnail.py")
+      const body = content()!.querySelector<HTMLElement>("[data-panel-body]")!
+      // What the scroll can reach, as a browser clamps it.
+      const reach = () => Math.min(body.scrollTop, body.scrollHeight - body.clientHeight)
+      // The first line's place on screen: the room above it, less the scroll.
+      const firstLine = () => px(body.querySelector("[data-find-room]")) - reach()
+      expect(firstLine()).toBe(0)
+      fireEvent.click(findButton())
+      await advance(50)
+      expect(px(body.querySelector("[data-find-tail]"))).toBe(tailHeight)
+      expect(reach()).toBe(46)
+      expect(firstLine()).toBe(0)
+      // A match under the box can be scrolled clear of it: the room is there to scroll into.
+      body.scrollTop = 0
+      expect(firstLine()).toBe(46)
+      body.scrollTop = 46
+      await key({ key: "Escape" })
+      expect(px(body.querySelector("[data-find-tail]"))).toBe(0)
+      expect(reach()).toBe(0)
+      expect(firstLine()).toBe(0)
+    } finally {
+      rect.mockRestore()
+      height.mockRestore()
+      client.mockRestore()
+      scroll.mockRestore()
+    }
+  })
+
+  it("searches an attachment's text", async () => {
+    await renderPanel({ attachments: true })
+    fireEvent.click(toggle()!)
+    await advance(50)
+    fireEvent.click(within(content()!).getByRole("button", { name: "Attachments" }))
+    await advance(50)
+    fireEvent.click(within(content()!).getByRole("button", { name: "Open report.md" }))
+    await advance(50)
+    expect(heading()).toBe("report.md")
+    fireEvent.click(within(header()!).getByRole("button", { name: "Source" }))
+    await advance(50)
+    fireEvent.click(findButton())
+    await advance(50)
+    await type(" MS")
+    const total = occurrences(code(), " ms")
+    expect(total).toBe(4)
+    expect(box()!.count()).toBe(`1 of ${total}`)
+    expect(highlights.marked("find-match")).toEqual([" ms", " ms", " ms", " ms"])
+    await key({ key: "Enter", shiftKey: true })
+    expect(box()!.count()).toBe(`4 of ${total}`)
+  })
+
+  it("closes, emptied, when the tab shows another file", async () => {
+    await renderPanel()
+    await openRef("project-archive")
+    fireEvent.click(within(content()!).getByRole("button", { name: /^src/ }))
+    await advance(50)
+    fireEvent.click(within(content()!).getByRole("button", { name: /^api/ }))
+    await advance(50)
+    fireEvent.click(within(content()!).getByRole("button", { name: /^auth\.ts/ }))
+    await advance(50)
+    fireEvent.click(findButton())
+    await advance(50)
+    await type("input")
+    expect(box()!.count()).toMatch(/^1 of \d+$/)
+    fireEvent.click(within(header()!).getByRole("button", { name: "Back" }))
+    await advance(50)
+    fireEvent.click(within(content()!).getByRole("button", { name: /^hooks\.ts/ }))
+    await advance(50)
+    expect(box()).toBeNull()
+    fireEvent.click(findButton())
+    await advance(50)
+    expect(box()!.input.value).toBe("")
   })
 })

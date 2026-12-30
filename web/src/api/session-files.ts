@@ -32,7 +32,33 @@ export const SESSION_FILE_REASONS = {
   deviceOffline: "FILES_DEVICE_OFFLINE",
   /** UNAVAILABLE: the device didn't answer in time. */
   timeout: "FILES_TIMEOUT",
+  /** FAILED_PRECONDITION: the device has no ripgrep, so it can't search. */
+  searchUnavailable: "FILES_SEARCH_UNAVAILABLE",
+  /**
+   * INVALID_ARGUMENT: a search's query or pattern isn't one the device takes
+   * (too long, a line break or NUL); for a contents search, a pattern
+   * ripgrep can't compile, its message ripgrep's own words, meant for the user.
+   */
+  invalidQuery: "FILES_INVALID_QUERY",
+  /** ABORTED: a newer search of the same session replaced this one. */
+  searchSuperseded: "FILES_SEARCH_SUPERSEDED",
+  /** RESOURCE_EXHAUSTED (HTTP 413 for a download): larger than an attachment may be (2 GiB). */
+  tooLarge: "FILES_TOO_LARGE",
+  /** ABORTED: the file changed while it was read (a save). */
+  changed: "FILES_CHANGED",
 } as const
+
+/** The longest query a search by name takes, in UTF-8 bytes. */
+export const MAX_SEARCH_QUERY_BYTES = 256
+/** The longest pattern a contents search takes, in UTF-8 bytes. */
+export const MAX_SEARCH_PATTERN_BYTES = 1024
+/** The most files a search by name answers. */
+export const MAX_SEARCH_FILES = 200
+/** The most files, and lines in all, a contents search answers. */
+export const MAX_SEARCH_CONTENT_FILES = 200
+export const MAX_SEARCH_CONTENT_LINES = 2000
+/** The longest part of a line a contents search answers, in UTF-8 bytes. */
+export const MAX_SEARCH_LINE_BYTES = 512
 
 /** The most bytes a path has. */
 export const MAX_PATH_BYTES = 4096

@@ -10,35 +10,23 @@ import { useTranslation } from "react-i18next"
 
 import { Button } from "@/components/ui/button"
 import { startFailureText } from "@/lib/terminal-availability"
-import { cellsFor } from "@/lib/terminal-size"
 import { cn } from "@/lib/utils"
-import { randomUuid } from "@/lib/uuid"
 import { useTerminalManager, useTerminals } from "@/state/use-terminals"
 
 import { BLOCKED_LINE_ID } from "@/components/library/tab-panel-context"
 
+import { sizeIn, useStartTerminal } from "./start-terminal"
 import { useTerminalBlocker } from "./terminal-blocker"
 import { useTerminalSession } from "./terminal-context"
-
-/** The cells a terminal would have in the tab area around `element`. */
-function sizeIn(element: Element | null, font: { fontFamily: string; fontSize: number }) {
-  const area = element?.closest("[role=tabpanel]") ?? element
-  const box = area?.getBoundingClientRect()
-  return cellsFor(box?.width ?? 0, box?.height ?? 0, font)
-}
 
 /** The new tab's "Terminal" card: starts a terminal in the session, and the tab becomes it. */
 export function TerminalCard({ className, onChoose }: { className: string; onChoose: (request: string) => void }) {
   const { t } = useTranslation()
-  const manager = useTerminalManager()
-  const session = useTerminalSession()
+  const startTerminal = useStartTerminal()
   const blocker = useTerminalBlocker()
-  const enabled = session !== null && blocker === null
+  const enabled = startTerminal !== null && blocker === null
   const choose = (event: MouseEvent<HTMLButtonElement>) => {
-    if (!session) return
-    const request = `term-${randomUuid()}`
-    manager.create(session.sessionId, request, sizeIn(event.currentTarget, manager.currentStyle))
-    onChoose(request)
+    if (startTerminal) onChoose(startTerminal(event.currentTarget))
   }
   return (
     <button
@@ -56,12 +44,13 @@ export function TerminalCard({ className, onChoose }: { className: string; onCho
 }
 
 /**
- * A new tab waiting for its terminal (`request`): "Starting" while it is
- * created, why it didn't start (with "Try again") when it failed. After a
- * reload the request is made again, which finds the terminal the first
- * one made. Once the terminal is there the panel turns this tab into it.
+ * A new tab waiting for its terminal (`request`, in `directory` when it
+ * was asked for one): "Starting" while it is created, why it didn't start
+ * (with "Try again") when it failed. After a reload the request is made
+ * again, which finds the terminal the first one made. Once the terminal
+ * is there the panel turns this tab into it.
  */
-export function TerminalStarting({ request }: { request: string }) {
+export function TerminalStarting({ request, directory }: { request: string; directory?: string }) {
   const { t } = useTranslation()
   const manager = useTerminalManager()
   const session = useTerminalSession()
@@ -74,12 +63,12 @@ export function TerminalStarting({ request }: { request: string }) {
   const ended = done !== null && snapshot.channel === "open" && manager.terminal(done) === null
 
   const start = () => {
-    if (sessionId !== null) manager.create(sessionId, request, sizeIn(box.current, manager.currentStyle))
+    if (sessionId !== null) manager.create(sessionId, request, sizeIn(box.current, manager.currentStyle), directory)
   }
   const missing = creation === undefined
   useEffect(() => {
-    if (missing && sessionId !== null) manager.create(sessionId, request, sizeIn(box.current, manager.currentStyle))
-  }, [missing, sessionId, manager, request])
+    if (missing && sessionId !== null) manager.create(sessionId, request, sizeIn(box.current, manager.currentStyle), directory)
+  }, [missing, sessionId, manager, request, directory])
 
   const failed = creation?.status === "failed" || ended
   return (

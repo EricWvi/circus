@@ -23,7 +23,14 @@ Web UI does with them is in [Terminals](../design/terminal.md).
 - A channel may be subscribed to 16 terminals at once; a seventeenth
   subscription closes it.
 - A session has at most 8 terminals. A repeated `clientRequestId` returns
-  the terminal the first request created while it lives.
+  the terminal the first request created while it lives, whatever
+  `directory` it names.
+- `directory` is resolved on the session's device as a preview's path is
+  (see [Files](files.md)): the shell starts there, so its prompt and `pwd`
+  show it (`eric@devbox:~/src/circus/src/lib$`). A malformed one is
+  refused (`FILES_INVALID_PATH`); one that isn't a directory the shell
+  can enter fails to start with the shell's words (`TERMINAL_START_FAILED`,
+  `cd: not a directory: README.md`). Empty: the session's directory.
 - CreateTerminal refuses an agent's session, an archived one, one whose
   folder isn't ready, one with 8 terminals and one whose device is offline,
   with the server's reasons. CloseTerminal refuses a terminal with a program
@@ -61,7 +68,7 @@ line), and these commands:
 
 | Preset | What it adds |
 | --- | --- |
-| `terminal` | One terminal with some output in circus's `web-vite`, and one in toolbox's `dotfiles-go`, whose device (eric-win) is offline |
+| `terminal` | One terminal with some output in circus's `web-vite` (`ls`, a compiler's warning naming `src/lib/deep/…/innermost_module_with_a_long_name.rs:4:13`, long enough to wrap in a narrow panel, and `seq 40`), and one in toolbox's `dotfiles-go`, whose device (eric-win) is offline |
 | `terminals` | Three terminals in `web-vite`, one with a long title |
 | `terminalsfull` | Eight terminals in `web-vite`: the most a session may have |
 | `terminalbusy` | One terminal in `web-vite` running `sleep`: closing it asks first |

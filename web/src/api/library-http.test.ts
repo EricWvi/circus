@@ -22,6 +22,7 @@ import {
   TOO_MANY_UPLOADS,
   uploadFile,
   uploadFolderFile,
+  sessionFileDownloadPath,
 } from "./library-http"
 import { onUnauthenticated } from "./unauthenticated"
 
@@ -85,6 +86,18 @@ describe("download links", () => {
       "/v1/library/items/lib_a/files?path=docs%2Fa%20b%26c.md",
     )
     expect(libraryDownloadPath({ itemId: "lib_a", zip: true })).toBe("/v1/library/items/lib_a/zip")
+  })
+
+  it("point a session file's download at its route, the path whole in the query whatever it holds", () => {
+    for (const path of ["docs/a #1?x=1&y=%20 é 漢.md", "/etc/hosts", "100%.txt", "a+b c.ts"]) {
+      const link = sessionFileDownloadPath("s 1/#", path)
+      const url = new URL(link, "https://circus.example")
+      expect(url.pathname).toBe("/v1/sessions/s%201%2F%23/files/download")
+      expect(url.hash).toBe("")
+      expect([...url.searchParams.keys()]).toEqual(["path"])
+      expect(url.searchParams.get("path")).toBe(path)
+    }
+    expect(sessionFileDownloadPath("s1", "a b#c?.md")).toBe("/v1/sessions/s1/files/download?path=a%20b%23c%3F.md")
   })
 })
 

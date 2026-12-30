@@ -37,6 +37,25 @@ export const LONG_DIRECTORY_COUNT = 5040
 /** A name long enough to truncate in the tree and in a tab. */
 export const LONG_FILE_NAME = "a-file-whose-name-goes-on-long-enough-to-be-cut-off-in-the-tree-and-in-its-tab.md"
 
+/**
+ * What the searches find in the demo (`SearchSessionFiles`,
+ * `SearchSessionFileContents`): a file found by name in a folder of its
+ * own (`docs claude`); more icons than a search by name answers (`icon`);
+ * a line longer than a contents search answers whole, the match in its
+ * middle (`thumbnail` in the minified script); a text longer than a
+ * preview shows, with a line found only past its first 1 MiB (`checksum`),
+ * and more lines with `thumbnail` than a contents search answers.
+ */
+export const SEARCH_DEMO = {
+  agentsFile: "docs/agents/claude-code.md",
+  iconsDirectory: "assets/icons",
+  iconCount: 240,
+  minified: "assets/app.min.js",
+  table: "assets/thumbnails.csv",
+  /** The table's last line holds it, past the first 1 MiB. */
+  pastWord: "checksum",
+} as const
+
 /** The deepest file, under eight levels. */
 export const DEEP_PATH = "src/lib/deep/a/b/c/d/e/f/innermost_module_with_a_long_name.rs"
 
@@ -157,6 +176,52 @@ const dir = (children: Record<string, DemoNode>, unreadable = false): DemoNode &
   ...(unreadable ? { unreadable } : {}),
 })
 const file = (content: () => Uint8Array<ArrayBuffer>): DemoNode => ({ kind: "file", content })
+
+/** A content made once, the first time it is read (a long one is read by every contents search). */
+function once(make: () => Uint8Array<ArrayBuffer>): () => Uint8Array<ArrayBuffer> {
+  let made: Uint8Array<ArrayBuffer> | null = null
+  return () => (made ??= make())
+}
+
+const CLAUDE_CODE = `# Claude Code
+
+How the thumbnailer runs Claude Code for its sessions.
+
+- Sessions start in the repository's root.
+- Claude Code reads \`CLAUDE.md\` first.
+`
+
+const CODEX = `# Codex
+
+Codex runs with the same working directory as Claude Code.
+`
+
+function icons(): Record<string, DemoNode> {
+  const out: Record<string, DemoNode> = {}
+  for (let i = 0; i < SEARCH_DEMO.iconCount; i++) {
+    out[`icon-${String(i).padStart(3, "0")}.svg`] = file(text(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><title>icon ${i}</title></svg>\n`))
+  }
+  return out
+}
+
+/** One line far longer than a contents search answers, `thumbnail` in its middle. */
+function minified(): Uint8Array<ArrayBuffer> {
+  const half = Array.from({ length: 80 }, (_, i) => `function f${i}(a){return a+${i}}`).join(";")
+  return encoder.encode(`${half};var thumbnail=function(w,h){return [w,h]};${half}\n`)
+}
+
+/** A table longer than a preview shows (1 MiB), its last line the only one with the past word. */
+function table(): Uint8Array<ArrayBuffer> {
+  const lines = ["name,width,height,ms"]
+  let bytes = lines[0]!.length + 1
+  for (let i = 0; bytes < 1.2 * 1024 * 1024; i++) {
+    const line = `thumbnail-${String(i).padStart(6, "0")}.webp,1280,720,${(i * 37) % 400}`
+    lines.push(line)
+    bytes += line.length + 1
+  }
+  lines.push(`${SEARCH_DEMO.pastWord},${lines.length - 1} rows`)
+  return encoder.encode(`${lines.join("\n")}\n`)
+}
 
 function packages(): Record<string, DemoNode> {
   const out: Record<string, DemoNode> = {}
@@ -307,8 +372,12 @@ export function demoTree(): DemoNode & { kind: "directory" } {
     assets: dir({
       "logo.png": file(seeded("logo.png")),
       "Inter.woff2": file(fontBytes),
+      icons: dir(icons()),
+      "thumbnails.csv": file(once(table)),
+      "app.min.js": file(once(minified)),
     }),
     docs: dir({
+      agents: dir({ "claude-code.md": file(text(CLAUDE_CODE)), "codex.md": file(text(CODEX)) }),
       "architecture.md": file(seeded("architecture.md")),
       "design.md": file(text(README.replace("# thumbnailer", "# Design notes"))),
       [LONG_FILE_NAME]: file(seeded(LONG_FILE_NAME)),

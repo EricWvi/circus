@@ -9,7 +9,9 @@ import type { CircusClient } from "@/api/types"
 import { i18n } from "@/i18n/i18n"
 import { advance, renderWithBackend } from "@/test/render"
 
-import { useShowNotice } from "./notice-context"
+import { Dialog, DialogContent, DialogTitle } from "./ui/dialog"
+import { Sheet, SheetContent, SheetTitle } from "./ui/sheet"
+import { useShowNotice, type NoticeContent } from "./notice-context"
 import { NOTICE_FOLD_MS, NOTICE_VISIBLE_MS, NOTIFICATIONS_POLL_MS } from "./notices"
 
 beforeEach(() => {
@@ -28,6 +30,16 @@ function Raise({ text, details }: { text: string; details?: string[] }) {
   return (
     <button type="button" onClick={() => show({ content: () => ({ text, details: details?.map((d) => ({ text: d })) }) })}>
       Raise {text}
+    </button>
+  )
+}
+
+/** A button that raises a local notice of any content. */
+function RaiseContent({ label, content }: { label: string; content: NoticeContent }) {
+  const show = useShowNotice()
+  return (
+    <button type="button" onClick={() => show({ content: () => content })}>
+      {label}
     </button>
   )
 }
@@ -494,5 +506,147 @@ describe("the notification center", () => {
     await advance(NOTIFICATIONS_POLL_MS)
     expect(floatingCount()).toBe(0)
     expect(hasDot()).toBe(false)
+  })
+})
+
+describe("a notice's server words and action", () => {
+  const failed: NoticeContent = { text: "Couldn't save a.md as an attachment", details: [{ code: "the device said no", devOnly: true }] }
+
+  it.each([
+    [false, null],
+    [true, "Details"],
+  ])("shows a detail that is only the server's words in developer mode only (developer mode %s)", async (developerMode, button) => {
+    const state = seedState()
+    state.users.find((u) => u.userId === SEED_OWNER_ID)!.developerMode = developerMode
+    await renderWithBackend(<RaiseContent label="Fail" content={failed} />, { state, bell: true })
+    await advance(10)
+    fireEvent.click(screen.getByRole("button", { name: "Fail" }))
+    // The signed-in user (developer mode or not) comes with the page's first read of it.
+    await advance(50)
+    const notice = floating(failed.text)!
+    expect(within(notice).queryByRole("button", { name: "Details" })?.textContent ?? null).toBe(button)
+    const c = await openCenter()
+    expect(c.queryByRole("button", { name: "Show details" }) !== null).toBe(developerMode)
+  })
+
+  it("runs a row's action in the center, which clears the row and closes the center", async () => {
+    const ran: string[] = []
+    await renderWithBackend(<RaiseContent label="Save" content={{ text: "Saved a.md", done: true, action: { label: "Show attachments", run: () => ran.push("run") } }} />, { bell: true })
+    await advance(10)
+    fireEvent.click(screen.getByRole("button", { name: "Save" }))
+    await advance(0)
+    const c = await openCenter()
+    fireEvent.click(c.getByRole("button", { name: "Show attachments" }))
+    await advance(NOTICE_FOLD_MS)
+    expect(ran).toEqual(["run"])
+    expect(center()).toBeNull()
+    expect(rows.length).toBe(0)
+    fireEvent.click(bell())
+    await advance(0)
+    expect(within(center()!).getByText("No notifications")).toBeTruthy()
+  })
+})
+
+describe("a notice over an open dialog", () => {
+  /** A dialog open on the page, with a field, and a button in it that raises a notice. */
+  function DialogPage({ onClose }: { onClose: () => void }) {
+    return (
+      <Dialog open onOpenChange={(open) => !open && onClose()}>
+        <DialogContent>
+          <DialogTitle>New project</DialogTitle>
+          <input aria-label="Name" />
+          <RaiseContent label="Raise" content={{ text: "Saved a.md", done: true, action: { label: "Show", run: () => {} } }} />
+        </DialogContent>
+      </Dialog>
+    )
+  }
+
+  it("stands above it, takes a press without closing it, and gives focus back into it as it goes", async () => {
+    const closed: string[] = []
+    await renderWithBackend(<DialogPage onClose={() => closed.push("closed")} />)
+    await advance(10)
+    fireEvent.click(screen.getByRole("button", { name: "Raise" }))
+    await advance(0)
+    const field = screen.getByRole("textbox", { name: "Name" })
+    field.focus()
+    const strip = document.querySelector<HTMLElement>("[data-notice-strip]")!
+    // Above the dialog's z-50.
+    expect(strip.className).toContain("z-[60]")
+    const close = within(floating("Saved a.md")!).getByRole("button", { name: "Close" })
+    // Pressed: not a press outside the dialog.
+    fireEvent.pointerDown(close, { button: 0, pointerType: "mouse" })
+    close.focus()
+    fireEvent.click(close)
+    await advance(NOTICE_FOLD_MS)
+    expect(floating("Saved a.md")).toBeNull()
+    expect(closed).toEqual([])
+    expect(screen.getByRole("dialog")).toBeTruthy()
+    expect(document.activeElement).toBe(field)
+  })
+
+  it("gives focus back where it was in a dialog when it goes, as a browser's focus trap lets it into the notice", async () => {
+    // A dialog that lets focus out (in a browser, Radix's trap lets a layer branch take it): as it was there.
+    await renderWithBackend(
+      <main>
+        <div role="dialog" aria-label="New project">
+          <input aria-label="Name" />
+        </div>
+        <RaiseContent label="Raise" content={{ text: "Saved a.md", done: true }} />
+      </main>,
+    )
+    await advance(10)
+    fireEvent.click(screen.getByRole("button", { name: "Raise" }))
+    await advance(0)
+    const field = screen.getByRole("textbox", { name: "Name" })
+    field.focus()
+    const close = within(floating("Saved a.md")!).getByRole("button", { name: "Close" })
+    close.focus()
+    expect(document.activeElement).toBe(close)
+    fireEvent.click(close)
+    await advance(NOTICE_FOLD_MS)
+    expect(document.activeElement).toBe(field)
+  })
+})
+
+describe("where the floating notices sit", () => {
+  /** A page where a test opens a dialog, a sheet or the navigation drawer. */
+  function Layers({ open }: { open: "dialog" | "sheet" | "drawer" | null }) {
+    return (
+      <>
+        <Dialog open={open === "dialog"}>
+          <DialogContent>
+            <DialogTitle>New project</DialogTitle>
+          </DialogContent>
+        </Dialog>
+        <Sheet open={open === "sheet" || open === "drawer"}>
+          <SheetContent {...(open === "drawer" ? { "data-nav-drawer": "" } : {})}>
+            <SheetTitle>Tabs</SheetTitle>
+          </SheetContent>
+        </Sheet>
+      </>
+    )
+  }
+  const strip = () => document.querySelector<HTMLElement>("[data-notice-strip]")!
+
+  it("is under the title row, but at the bottom on a narrow screen while a sheet or a dialog is open, right of the drawer's rail in the drawer", async () => {
+    const { rerender } = await renderWithBackend(<Layers open={null} />)
+    await advance(10)
+    const place = () => [strip().getAttribute("data-place"), strip().hasAttribute("data-beside-rail")]
+    expect(place()).toEqual([null, false])
+    for (const [open, expected] of [
+      ["dialog", ["bottom", false]],
+      [null, [null, false]],
+      ["sheet", ["bottom", false]],
+      [null, [null, false]],
+      ["drawer", ["bottom", true]],
+      [null, [null, false]],
+    ] as const) {
+      rerender(<Layers open={open} />)
+      await advance(300)
+      expect(place()).toEqual(expected)
+    }
+    // Only on a narrow screen, by its classes: fixed at the bottom above the safe area, at once; right of the rail.
+    const classes = strip().className.split(" ")
+    expect(classes).toEqual(expect.arrayContaining(["top-12", "max-md:data-[place=bottom]:fixed", "max-md:data-[place=bottom]:top-auto", "max-md:data-[place=bottom]:bottom-[calc(env(safe-area-inset-bottom)+0.5rem)]", "max-md:data-[place=bottom]:transition-none", "max-md:data-beside-rail:left-[calc(var(--sidebar-left)+0.5rem)]"]))
   })
 })

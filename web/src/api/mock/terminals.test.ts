@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { ApiError } from "../errors"
-import type { TerminalServerMessage, TerminalService } from "../terminals"
+import { SESSION_FILE_REASONS } from "../session-files"
+import { TERMINAL_REASONS, type TerminalServerMessage, type TerminalService } from "../terminals"
 import { SEED_OWNER_ID, seedState, type MockState } from "./state"
 import { createMockTerminals, OutputRing } from "./terminals"
 
@@ -80,6 +81,43 @@ describe("the mock's terminals", () => {
     await vi.advanceTimersByTimeAsync(10)
     await closed
     expect(received.at(-1)).toMatchObject({ kind: "closed", reason: "closed" })
+  })
+
+  it("starts the shell in the directory asked for, its prompt and pwd showing it; one that isn't a directory doesn't start", async () => {
+    const { ch, received } = await channel()
+    const session = state.sessions.find((x) => x.sessionId === "web-vite")!
+    const created = service.createTerminal({ sessionId: "web-vite", cols: 80, rows: 24, clientRequestId: "in-lib", directory: "src/lib" })
+    await vi.advanceTimersByTimeAsync(400)
+    const terminal = await created
+    ch.send({ kind: "subscribe", terminalId: terminal.terminalId })
+    ch.send({ kind: "input", terminalId: terminal.terminalId, data: new TextEncoder().encode("pwd\r") })
+    await vi.advanceTimersByTimeAsync(50)
+    const text = outputs(received)
+      .map((m) => (m.kind === "output" ? new TextDecoder().decode(m.data) : ""))
+      .join("")
+      // Without the colors.
+      // eslint-disable-next-line no-control-regex
+      .replace(/\x1b\[[0-9;?]*[A-Za-z]/g, "")
+    expect(text).toContain(`${session.cwd}/src/lib\r\n`)
+    expect(text).toMatch(/:~?[^$]*src\/lib\$ /)
+    // Asked again with the same id and another directory: the first terminal.
+    const again = service.createTerminal({ sessionId: "web-vite", cols: 80, rows: 24, clientRequestId: "in-lib", directory: "docs" })
+    await vi.advanceTimersByTimeAsync(400)
+    expect((await again).terminalId).toBe(terminal.terminalId)
+
+    const file = expect(service.createTerminal({ sessionId: "web-vite", cols: 80, rows: 24, clientRequestId: "in-readme", directory: "README.md" })).rejects.toMatchObject({
+      code: "unavailable",
+      reason: TERMINAL_REASONS.startFailed,
+      message: "cd: not a directory: README.md",
+    })
+    await vi.advanceTimersByTimeAsync(400)
+    await file
+    const malformed = expect(service.createTerminal({ sessionId: "web-vite", cols: 80, rows: 24, clientRequestId: "bad", directory: "src/../.." })).rejects.toMatchObject({
+      code: "invalid_argument",
+      reason: SESSION_FILE_REASONS.invalidPath,
+    })
+    await vi.advanceTimersByTimeAsync(400)
+    await malformed
   })
 
   it("returns the same terminal for a repeated request, and refuses a ninth", async () => {

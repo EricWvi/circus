@@ -400,7 +400,7 @@ describe("output and flow control", () => {
     h.show("t1")
     h.channel().receive({ kind: "output", terminalId: "t1", offset: 0, data: bytes("early "), reset: true })
     h.channel().receive({ kind: "output", terminalId: "t1", offset: 6, data: bytes("bytes"), reset: false })
-    const view = new FakeView(info("t1", "s1"), { onData: () => {}, onKey: () => {}, onFocusChange: () => {} })
+    const view = new FakeView(info("t1", "s1"), { onData: () => {}, onKey: () => {}, onFocusChange: () => {}, onOpenPath: () => {} })
     make(view)
     await settle()
     expect(view.resets).toBe(1)

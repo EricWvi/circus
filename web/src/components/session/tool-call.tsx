@@ -15,6 +15,7 @@ import {
 import { taskOf, type BgTask } from "@/lib/session-events/bgtasks"
 import { workingDirectoryChange } from "@/lib/session-events/tool-result"
 import { NO_RESULT_TOOL_ERROR } from "@/lib/settle"
+import { OUTPUT_PATHS } from "@/lib/text-path-links"
 import { agentToolOf } from "@/lib/agent-sessions"
 import { speedLabel } from "@/lib/agent-speed"
 import { isKnownEffort } from "@/lib/models"
@@ -32,7 +33,7 @@ import { TOOL_CALL_ATTRIBUTE, toolCallTrigger } from "./tool-anchors"
 import { SessionName } from "./agent-note"
 import { PeerMarkdown } from "./peer-note"
 import { useFileTitle } from "./tool-file-title"
-import { agentToolLabel, agentToolTarget, fileToolPath, toolCallSummary } from "./tool-labels"
+import { agentToolLabel, agentToolTarget, fileToolLine, fileToolPath, toolCallSummary } from "./tool-labels"
 import { Section } from "./tool-section"
 import { toToolPartState } from "./tool-state"
 
@@ -449,6 +450,9 @@ const interruptionKeys = {
   cut_off: "session.tool.cutOff",
 } as const satisfies Record<NonNullable<ToolCallEvent["interruption"]>, string>
 
+/** The cards whose command, output and results have paths that open on ⌘/Ctrl+click. */
+const TEXT_PATH_TOOLS: ReadonlySet<string> = new Set(["Bash", "Grep", "Glob"])
+
 /**
  * A tool call's card. Open by default, or as `open` says (with
  * `onOpenChange`); a card that isn't `collapsible` is always open.
@@ -480,7 +484,7 @@ export function ToolCall({
   const title = agentLabel ?? (target ? `${event.tool}  ${target}` : event.tool)
   // The file it names opens in the tab panel from its path in the title.
   const file = knownFromApproval(event) ? "" : fileToolPath(event)
-  const richTitle = useFileTitle(title, file, file)
+  const richTitle = useFileTitle(title, file, file, fileToolLine(event))
 
   return (
     <Tool
@@ -500,7 +504,7 @@ export function ToolCall({
         className="whitespace-pre"
         badge={task && <BgTaskBadge task={task} />}
       />
-      <ToolContent className="space-y-3 border-t p-3">
+      <ToolContent className="space-y-3 border-t p-3" {...(TEXT_PATH_TOOLS.has(event.tool) ? { "data-text-paths": OUTPUT_PATHS } : {})}>
         {interruption && <p className="text-xs text-muted-foreground">{t(interruptionKeys[interruption])}</p>}
         <Body
           event={

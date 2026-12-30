@@ -6,6 +6,10 @@ export type FilesBlocker = "archived" | "folder" | "offline"
 /** What a main session's page tells its Files and file tabs (see `files-context.tsx`). */
 export interface SessionFilesInfo {
   sessionId: string
+  /** The session's title as it has it (empty: untitled), for what is said of it elsewhere (a save's notice). */
+  title: string
+  /** The session's device's name: one file at a time is taken from it (see `file-take.ts`). */
+  device: string
   /** The working directory's absolute path on the device, as the session has it. */
   cwd: string
   blocker: FilesBlocker | null

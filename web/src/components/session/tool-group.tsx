@@ -60,7 +60,7 @@ export function ToolGroup({
     bgtasks !== null &&
     items.some((item) => item.kind === "tool_call" && taskOf(bgtasks.tasks, item)?.status === "running")
   // A single call's file opens in the tab panel from its name in the row.
-  const richLabel = useFileTitle(label?.text ?? "", label?.file?.name ?? "", label?.file?.path ?? "")
+  const richLabel = useFileTitle(label?.text ?? "", label?.file?.name ?? "", label?.file?.path ?? "", label?.file?.line)
   const rowClass = "flex w-full items-center gap-2 text-sm text-muted-foreground transition-colors hover:text-foreground"
   const labelId = useId()
   const badgesId = useId()

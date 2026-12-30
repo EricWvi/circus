@@ -1,0 +1,59 @@
+// The session page's composer as a place other parts of the page put text
+// in: the Files tab's "Insert path in message". The page provides a target
+// (`ComposerTargetProvider`) and says why the composer can't be typed in
+// (a read-only session, a broken one, one that is gone: the composer's own
+// words); the composer, while it is there, gives the target its way of
+// inserting text at the caret (`ComposerTargetBridge`). An agent's page has
+// no target.
+
+import { useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react"
+
+import { usePromptInputController } from "@/components/ai-elements/prompt-input"
+
+import { ComposerTarget, ComposerTargetContext, insertAt, type ComposerInsert } from "./composer-target-context"
+
+/** Around a main session's page: `reason` says why its composer can't be typed in, null when it can. */
+export function ComposerTargetProvider({ reason, children }: { reason: string | null; children: ReactNode }) {
+  const [target] = useState(() => new ComposerTarget())
+  useEffect(() => target.set({ reason }), [target, reason])
+  return <ComposerTargetContext.Provider value={target}>{children}</ComposerTargetContext.Provider>
+}
+
+/**
+ * Inside the composer's input provider: gives the page's target the way to
+ * insert text, as long as the composer is there and can be typed in.
+ * `textarea` finds the composer's field; `changed` is told the new text
+ * (the draft keeps it, as typing does).
+ */
+export function ComposerTargetBridge({ textarea, changed, enabled }: { textarea: () => HTMLTextAreaElement | null; changed: (value: string) => void; enabled: boolean }) {
+  const target = useContext(ComposerTargetContext)
+  const controller = usePromptInputController()
+  // The latest of each, read when a path goes in: the target's insert stays the same while the text changes.
+  const latest = useRef({ input: controller.textInput, textarea, changed })
+  useLayoutEffect(() => {
+    latest.current = { input: controller.textInput, textarea, changed }
+  })
+  useEffect(() => {
+    if (!target || !enabled) return
+    const insert: ComposerInsert = (text) => {
+      const now = latest.current
+      const field = now.textarea()
+      const value = now.input.value
+      const start = field?.selectionStart ?? value.length
+      const end = field?.selectionEnd ?? start
+      const next = insertAt(value, start, end, text)
+      now.input.setInput(next.value)
+      now.changed(next.value)
+      // Once the field shows the new text: focus and the caret after what went in.
+      requestAnimationFrame(() => {
+        const at = latest.current.textarea()
+        if (!at) return
+        at.focus({ preventScroll: true })
+        at.setSelectionRange(next.caret, next.caret)
+      })
+    }
+    target.set({ insert })
+    return () => target.set({ insert: null })
+  }, [target, enabled])
+  return null
+}

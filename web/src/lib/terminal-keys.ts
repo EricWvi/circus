@@ -32,7 +32,7 @@ export interface KeyLike {
 }
 
 /** The letter a key stands for: what it types when that is a Latin letter, else its place on a US keyboard. */
-function letterOf(event: KeyLike): string {
+export function letterOf(event: Pick<KeyLike, "key" | "code">): string {
   if (/^[a-z]$/i.test(event.key)) return event.key.toLowerCase()
   return /^Key[A-Z]$/.test(event.code) ? event.code.slice(3).toLowerCase() : ""
 }

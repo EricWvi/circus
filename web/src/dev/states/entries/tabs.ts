@@ -2,7 +2,7 @@
 // terminals and its files.
 
 import { MAX_LISTED, setMockFilesOffline } from "@/api/mock/session-files"
-import { DEEP_PATH, ETC_FILE, LINKS_OUT, LONG_DIRECTORY, LONG_FILE_NAME, SHARED_LINK } from "@/api/mock/session-files-demo"
+import { DEEP_PATH, ETC_FILE, LINKS_OUT, LONG_DIRECTORY, LONG_FILE_NAME, SEARCH_DEMO, SHARED_LINK } from "@/api/mock/session-files-demo"
 import { LONG_TERMINAL_TITLE } from "@/api/mock/terminals-demo"
 import { isMacPlatform } from "@/lib/terminal-keys"
 
@@ -99,6 +99,85 @@ async function openSearch(p: Play) {
 async function filesTab(p: Play) {
   await p.click("button", p.t("tabPanel.files"), { within: await newTab(p) })
   await p.find("treeitem", "src")
+}
+
+/** Opens the Files tab and turns its search on. */
+async function searchOn(p: Play) {
+  await filesTab(p)
+  await p.click("button", p.t("files.search"))
+  return p.find("combobox", p.t("files.find.placeholderFiles"))
+}
+
+/** Searches the files by name for `query`. */
+async function searchFiles(p: Play, query: string) {
+  const field = await searchOn(p)
+  await p.fill(field, query)
+}
+
+/** Searches the files' contents for `pattern`, with the options named on. */
+async function searchContent(p: Play, pattern: string, options: ("files.find.matchCase" | "files.find.wholeWord" | "files.find.regex")[] = []) {
+  await searchOn(p)
+  await p.click("button", p.t("files.find.content"))
+  for (const option of options) await p.click("button", p.t(option))
+  const field = await p.find("combobox", p.t("files.find.placeholderContent"))
+  await p.fill(field, pattern)
+}
+
+/** Waits until the search shows what it found and no newer one runs. */
+async function searched(p: Play, check: () => boolean) {
+  await p.until("the search's results", () => !document.querySelector("[data-files-search-spinner]") && check())
+}
+
+/** Opens a contents search's line of `path` from the results. */
+async function openLine(p: Play, path: string) {
+  await searched(p, () => !!document.querySelector(`[data-search-file="${CSS.escape(path)}"]`))
+  const file = document.querySelector(`[data-search-file="${CSS.escape(path)}"]`)!
+  let line = file.nextElementSibling
+  while (line && !line.hasAttribute("data-search-line")) line = line.nextElementSibling
+  await p.clickOn(line!, `a line of ${path}`)
+  await p.find("tab", path.slice(path.lastIndexOf("/") + 1))
+}
+
+/**
+ * Holds the platform's key for links (⌘ on macOS, Ctrl elsewhere) over the
+ * text `needle` in `scope` (its middle) and clicks there: a path in the
+ * conversation opens.
+ */
+async function clickPath(p: Play, needle: string, scope: string) {
+  const at = () => {
+    for (const element of document.querySelectorAll(scope)) {
+      const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT)
+      for (let node = walker.nextNode() as Text | null; node; node = walker.nextNode() as Text | null) {
+        const i = node.data.indexOf(needle)
+        if (i < 0) continue
+        const range = document.createRange()
+        range.setStart(node, i + Math.floor(needle.length / 2))
+        range.setEnd(node, i + Math.floor(needle.length / 2) + 1)
+        return { range, element: node.parentElement! }
+      }
+    }
+    return null
+  }
+  await p.until(`the text ${needle}`, () => at() !== null)
+  await p.step(`hold the key over ${needle}`, async () => {
+    at()!.element.scrollIntoView({ block: "center" })
+    await new Promise((resolve) => setTimeout(resolve, 300))
+    const { range, element } = at()!
+    const box = range.getBoundingClientRect()
+    const mac = isMacPlatform()
+    const init = { bubbles: true, cancelable: true, clientX: box.left + box.width / 2, clientY: box.top + box.height / 2, ctrlKey: !mac, metaKey: mac }
+    element.dispatchEvent(new PointerEvent("pointermove", init))
+  })
+  await p.until("the path's hint", () => document.querySelector("[data-text-path-hint]") !== null)
+  await p.step(`click ${needle}`, async () => {
+    const { range, element } = at()!
+    const box = range.getBoundingClientRect()
+    const mac = isMacPlatform()
+    const init = { bubbles: true, cancelable: true, button: 0, clientX: box.left + box.width / 2, clientY: box.top + box.height / 2, ctrlKey: !mac, metaKey: mac }
+    element.dispatchEvent(new MouseEvent("mousedown", init))
+    element.dispatchEvent(new MouseEvent("mouseup", init))
+    element.dispatchEvent(new MouseEvent("click", init))
+  })
 }
 
 /** Chooses Refresh in the menu of the tab titled `title` (a Files or a file tab). */
@@ -311,10 +390,10 @@ export const tabsEntries: Entry[] = [
       "terminal.closeBusy.description",
       "terminal.closeBusy.confirm",
       "terminal.search.label",
-      "terminal.search.placeholder",
-      "terminal.search.previous",
-      "terminal.search.next",
-      "terminal.search.close",
+      "find.placeholder",
+      "find.previous",
+      "find.next",
+      "find.close",
     ],
     subStates: [
       {
@@ -364,6 +443,41 @@ export const tabsEntries: Entry[] = [
         presets: ["terminal"],
         play: async (p) => {
           await showTerminal(p)
+        },
+      },
+      {
+        id: "pathClick",
+        title: { en: "A file's path in the output, opened by ⌘/Ctrl+click", zh: "输出里的文件路径，用 ⌘/Ctrl+点击打开" },
+        presets: ["terminal"],
+        play: async (p) => {
+          await showTerminal(p)
+          await p.until("the terminal's output", () => !!document.querySelector("[data-terminal-host] .xterm-screen"))
+          await p.wait(1000)
+          // Ctrl (⌘) held, the pointer goes along the first rows until it is over a path (`ls` printed some).
+          const found = await p.step("find a path with the key held", async () => {
+            const screen = document.querySelector<HTMLElement>("[data-terminal-host] .xterm-screen")!
+            const box = screen.getBoundingClientRect()
+            const mac = isMacPlatform()
+            const hint = () => document.querySelector<HTMLElement>("[data-terminal-hint]")
+            for (let y = box.top + 6; y < box.top + 160; y += 6) {
+              for (let x = box.left + 2; x < box.right - 2; x += 4) {
+                screen.dispatchEvent(new MouseEvent("mousemove", { bubbles: true, clientX: x, clientY: y, ctrlKey: !mac, metaKey: mac }))
+                const shown = hint()
+                if (shown && !shown.classList.contains("hidden") && shown.textContent === p.t(mac ? "files.pathHintMac" : "files.pathHint")) return { x, y }
+              }
+            }
+            return null
+          })
+          if (!found) throw new Error("no path found in the terminal's output")
+          await p.step("click the path with the key held", async () => {
+            const screen = document.querySelector<HTMLElement>("[data-terminal-host] .xterm-screen")!
+            const mac = isMacPlatform()
+            const init = { bubbles: true, cancelable: true, button: 0, clientX: found.x, clientY: found.y, ctrlKey: !mac, metaKey: mac }
+            screen.dispatchEvent(new MouseEvent("mousedown", init))
+            screen.dispatchEvent(new MouseEvent("mouseup", init))
+            screen.dispatchEvent(new MouseEvent("click", init))
+          })
+          await p.until("a file's tab", () => !!document.querySelector("[data-file-tab]"))
         },
       },
       {
@@ -499,7 +613,37 @@ export const tabsEntries: Entry[] = [
       "files.reasons.timeout",
       "files.state.offline",
       "files.file.notFound",
+      "files.file.showInFiles",
+      "files.file.outsideFiles",
       "library.panel.truncated",
+      "library.panel.find",
+      "library.panel.findIn",
+      "find.count",
+      "find.countCompact",
+      "find.none",
+      "files.find.placeholderFiles",
+      "files.find.placeholderContent",
+      "files.find.mode",
+      "files.find.files",
+      "files.find.content",
+      "files.find.matchCase",
+      "files.find.wholeWord",
+      "files.find.regex",
+      "files.find.more",
+      "files.find.summary",
+      "files.find.incomplete",
+      "files.find.noFiles",
+      "files.find.noResults",
+      "files.find.unavailable",
+      "files.find.timeout",
+      "files.find.tooLongFiles",
+      "files.find.tooLongContent",
+      "library.panel.pastLine",
+      "files.menu.label",
+      "files.menu.copyPath",
+      "files.menu.copyRelativePath",
+      "files.menu.insertPath",
+      "files.pathHint",
     ],
     subStates: [
       {
@@ -600,6 +744,235 @@ export const tabsEntries: Entry[] = [
           await openFile(p, "logs/thumbnails.log")
           await p.click("button", p.t("library.panel.wrap"))
           await p.until("the lines to wrap", () => document.querySelector("[data-code-preview]")?.getAttribute("data-wrap") === "true")
+        },
+      },
+      {
+        id: "find",
+        title: { en: "File: finding text, matches marked", zh: "文件：查找文本，标出匹配" },
+        play: async (p) => {
+          await openFile(p, "src/server/handler.go")
+          await p.until("the file's text", () => !!document.querySelector("[data-code-preview]"))
+          await p.click("button", p.t("library.panel.find"))
+          await p.type("textbox", p.t("library.panel.findIn"), "err")
+          await p.press("Enter")
+          const count = p.t("find.count", { current: 2, total: 6 })
+          await p.until("the matches counted", () => document.querySelector("[data-find-count] [role=status]")?.textContent === count)
+        },
+      },
+      {
+        id: "showInFiles",
+        title: { en: "Show in Files: a file's row, from its tab", zh: "在文件中定位：从文件标签页定位到它的行" },
+        play: async (p) => {
+          // A Read card names the file by its absolute path, inside the working directory.
+          await p.send("file cards")
+          await p.click("button", p.t("session.tool.group", { count: 3 }))
+          const open = () => p.all("button", p.tp("session.tool.openFile")).find((button) => button.getAttribute("aria-label")?.includes("/src/server/handler.go"))
+          await p.until("the Read card's file", () => open() !== undefined)
+          await p.clickOn(open()!, "handler.go")
+          await p.find("tab", "handler.go")
+          await p.click("button", p.t("files.file.showInFiles"))
+          await p.until("the file's row with focus", () => document.activeElement?.getAttribute("data-tree-path") === "src/server/handler.go")
+        },
+      },
+      {
+        id: "rowMenu",
+        title: { en: "A file's menu", zh: "文件的菜单" },
+        play: async (p) => {
+          await filesTab(p)
+          await expand(p, "src")
+          await p.rightClick("treeitem", "main.ts")
+          await p.find("menuitem", p.t("files.menu.save"))
+        },
+      },
+      {
+        id: "rowMenuDirectory",
+        title: { en: "A folder's menu", zh: "文件夹的菜单" },
+        play: async (p) => {
+          await filesTab(p)
+          await p.rightClick("treeitem", "src")
+          await p.find("menuitem", p.t("files.menu.openInTerminal"))
+        },
+      },
+      {
+        id: "openInTerminal",
+        title: { en: "A terminal opened in a folder", zh: "在文件夹中打开的终端" },
+        play: async (p) => {
+          await filesTab(p)
+          await expand(p, "src")
+          await p.rightClick("treeitem", "lib")
+          await p.click("menuitem", p.t("files.menu.openInTerminal"))
+          await p.find("tab", "zsh")
+          await p.find("group", p.t("terminal.region", { name: "zsh" }))
+        },
+      },
+      {
+        id: "take",
+        title: { en: "File: Save as attachment and Download, no preview", zh: "文件：另存为附件和下载，无法预览" },
+        play: async (p) => {
+          await openFile(p, "assets/Inter.woff2")
+          await p.findText(p.t("library.panel.noPreview"))
+          await p.find("link", p.t("files.take.download"))
+        },
+      },
+      {
+        id: "saving",
+        title: { en: "File: saving as an attachment", zh: "文件：正在另存为附件" },
+        presets: ["saveslow"],
+        play: async (p) => {
+          await openFile(p, "Cargo.toml")
+          await p.click("button", p.t("files.take.save"))
+          await p.until("the save running", () => document.querySelector("[data-file-save=saving]") !== null)
+        },
+      },
+      {
+        id: "saved",
+        title: { en: "File: saved as an attachment", zh: "文件：已另存为附件" },
+        play: async (p) => {
+          await openFile(p, "Cargo.toml")
+          await p.click("button", p.t("files.take.save"))
+          await p.findText(p.tp("files.take.saved", { name: "Cargo.toml" }), { timeout: 10_000 })
+          await p.find("button", p.t("files.take.showAttachments"))
+        },
+      },
+      {
+        id: "saveFailed",
+        title: { en: "File: a save failed, the file changed", zh: "文件：另存失败，文件发生了变化" },
+        presets: ["savechanged"],
+        play: async (p) => {
+          await openFile(p, "Cargo.toml")
+          await p.click("button", p.t("files.take.save"))
+          await p.findText(p.t("files.take.saveFailed", { name: "Cargo.toml" }), { timeout: 10_000 })
+        },
+      },
+      {
+        id: "pathClick",
+        title: { en: "Paths in the conversation, one opened by ⌘/Ctrl+click", zh: "对话里的路径，用 ⌘/Ctrl+点击打开一个" },
+        play: async (p) => {
+          await p.send("file paths")
+          await clickPath(p, "src/server/handler_test.go:12", "[data-assistant-text] code")
+          await p.find("tab", "handler_test.go")
+          await p.until("the line marked", () => !!document.querySelector("[data-line-mark]"))
+        },
+      },
+      {
+        id: "findNarrow",
+        title: { en: "File: finding text in the narrowest panel", zh: "文件：在最窄的面板里查找文本" },
+        play: async (p) => {
+          await openFile(p, "logs/thumbnails.log")
+          await p.until("the file's text", () => !!document.querySelector("[data-code-preview]"))
+          const edge = await p.find("separator", p.t("library.panel.resize"))
+          for (let i = 0; i < 12; i++) await p.press("ArrowRight", edge)
+          await p.click("button", p.t("library.panel.find"))
+          await p.type("textbox", p.t("library.panel.findIn"), "1")
+          await p.until("the count, compact", () => document.querySelector("[data-find-count]")?.getAttribute("data-form") === "compact")
+        },
+      },
+      {
+        id: "search",
+        title: { en: "Search: on, nothing typed", zh: "查找：已打开，未输入" },
+        play: async (p) => {
+          await searchOn(p)
+        },
+      },
+      {
+        id: "searchFiles",
+        title: { en: "Search: files by name", zh: "查找：按名字查找文件" },
+        play: async (p) => {
+          await searchFiles(p, "docs claude")
+          await searched(p, () => !!document.querySelector(`[data-search-path="${SEARCH_DEMO.agentsFile}"]`))
+        },
+      },
+      {
+        id: "searchFilesMore",
+        title: { en: "Search: more files than shown", zh: "查找：匹配的文件比显示的多" },
+        play: async (p) => {
+          await searchFiles(p, "icon")
+          await searched(p, () => !!document.querySelector("[data-files-search-more]"))
+        },
+      },
+      {
+        id: "searchContent",
+        title: { en: "Search: in the contents, with options, a file collapsed", zh: "查找：在内容中查找，带选项，折叠一个文件" },
+        play: async (p) => {
+          await searchContent(p, "Handler", ["files.find.matchCase", "files.find.wholeWord"])
+          await searched(p, () => !!document.querySelector("[data-search-file='src/server/handler_test.go']"))
+          await p.clickOn(document.querySelector("[data-search-file='src/server/handler_test.go'] [data-search-toggle]")!, "collapse handler_test.go")
+        },
+      },
+      {
+        id: "searchContentCut",
+        title: { en: "Search: incomplete, long lines, a cut line", zh: "查找：结果不完整、长行、被截取的行" },
+        play: async (p) => {
+          await searchContent(p, "thumbnail")
+          await searched(p, () => !!document.querySelector("[data-search-lead]") && (document.querySelector("[data-files-search-summary]")?.textContent ?? "").includes(p.t("files.find.incomplete")))
+        },
+      },
+      {
+        id: "searchNone",
+        title: { en: "Search: nothing found", zh: "查找：没有结果" },
+        play: async (p) => {
+          await searchFiles(p, "zzzz")
+          await p.findText(p.t("files.find.noFiles"))
+          await p.click("button", p.t("files.find.content"))
+          await searched(p, () => document.querySelector("[data-files-search-summary]")?.textContent === p.t("files.find.noResults"))
+        },
+      },
+      {
+        id: "searchInvalid",
+        title: { en: "Search: a pattern that isn't valid", zh: "查找：无效的模式" },
+        play: async (p) => {
+          await searchContent(p, "(thumb", ["files.find.regex"])
+          await searched(p, () => !!document.querySelector("[data-files-search-invalid]"))
+        },
+      },
+      {
+        id: "searchTooLong",
+        title: { en: "Search: too long to send", zh: "查找：太长，无法发送" },
+        play: async (p) => {
+          // By name, past 256 bytes; then in the contents, past 1,024.
+          await searchFiles(p, "thumbnail ".repeat(30))
+          await p.findText(p.t("files.find.tooLongFiles"))
+          await p.click("button", p.t("files.find.content"))
+          await p.fill(await p.find("combobox", p.t("files.find.placeholderContent")), "thumbnail ".repeat(110))
+          await p.findText(p.t("files.find.tooLongContent"))
+        },
+      },
+      {
+        id: "searchUnavailable",
+        title: { en: "Search: the device has no search", zh: "查找：设备无法查找" },
+        presets: ["nosearch"],
+        play: async (p) => {
+          await searchFiles(p, "docs")
+          await p.findText(p.t("files.find.unavailable"))
+        },
+      },
+      {
+        id: "searchTimeout",
+        title: { en: "Search: timed out", zh: "查找：超时" },
+        presets: ["searchtimeout"],
+        play: async (p) => {
+          await searchFiles(p, "docs")
+          await p.findText(p.t("files.find.timeout"), { timeout: 10_000 })
+        },
+      },
+      {
+        id: "searchLine",
+        title: { en: "Search: a file opened at a line", zh: "查找：在某一行打开文件" },
+        play: async (p) => {
+          await searchContent(p, "ServeHTTP")
+          await openLine(p, "src/server/handler.go")
+          await p.until("the line marked", () => !!document.querySelector("[data-line-mark]"))
+        },
+      },
+      {
+        id: "searchLinePast",
+        title: { en: "Search: a line past what is shown", zh: "查找：超出显示范围的行" },
+        play: async (p) => {
+          await searchContent(p, SEARCH_DEMO.pastWord)
+          await openLine(p, SEARCH_DEMO.table)
+          await p.until("the tip after the name", () => !!document.querySelector("[data-file-tab] [data-preview-tip]"))
+          await p.clickOn(document.querySelector("[data-file-tab] [data-preview-tip]")!, "the tip after the name")
+          await p.until("the tip about the line", () => !!document.querySelector("[data-past-line]"))
         },
       },
       {

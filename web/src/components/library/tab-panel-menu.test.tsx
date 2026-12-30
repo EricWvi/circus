@@ -95,6 +95,7 @@ async function renderWithFiles() {
   const wrapClient = (c: CircusClient): CircusClient => ({
     ...c,
     sessionFiles: {
+      ...c.sessionFiles,
       list: (req) => {
         calls.push(`list:${req.path}`)
         return c.sessionFiles.list(req)
@@ -107,7 +108,7 @@ async function renderWithFiles() {
   })
   await renderWithBackend(
     <MemoryRouter>
-      <SessionFiles sessionId="web-vite" cwd="/home/eric/src/circus" enabled blocker={null} busy={false}>
+      <SessionFiles sessionId="web-vite" title="Vite" device="mac" cwd="/home/eric/src/circus" enabled blocker={null} busy={false}>
         <TabPanelLayout sessionId="web-vite">
           <TabPanelToggle />
         </TabPanelLayout>

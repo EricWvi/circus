@@ -1415,6 +1415,73 @@ export interface SessionFilesService {
   list(req: { sessionId: string; path: string; signal?: AbortSignal }): Promise<SessionFileListing>
   /** LibraryPreview plus the file's whole size. */
   preview(req: { sessionId: string; path: string; signal?: AbortSignal }): Promise<LibraryPreview & { sizeBytes: number }>
+  /** Finds files of the working directory by name (SearchSessionFiles). */
+  search(req: { sessionId: string; query: string; signal?: AbortSignal }): Promise<SessionFileSearch>
+  /** Searches the contents of the working directory's files (SearchSessionFileContents). */
+  searchContents(req: { sessionId: string; signal?: AbortSignal } & ContentSearchOptions): Promise<SessionFileContentSearch>
+  /**
+   * Where the browser downloads a whole file of the device (as a preview's
+   * path): `GET /v1/sessions/{session}/files/download`, a link's `href`.
+   */
+  downloadUrl(sessionId: string, path: string): string
+  /** Saves a regular file of the device as a new attachment of the session (SaveSessionFileAsAttachment). */
+  saveAsAttachment(req: { sessionId: string; path: string; signal?: AbortSignal }): Promise<SavedSessionFile>
+}
+
+/** A file of a session's device saved as an attachment: the attachment's id, its name (the file's), its size. */
+export interface SavedSessionFile {
+  attachmentId: string
+  name: string
+  sizeBytes: number
+}
+
+/**
+ * Files of a session's working directory found by name: `paths` relative
+ * to it, best first, at most 200 (regular files only); `truncated` when
+ * more matched, or the device stopped listing. `root` is the working
+ * directory's absolute path on the device (for display).
+ */
+export interface SessionFileSearch {
+  root: string
+  paths: string[]
+  truncated: boolean
+}
+
+/** What a contents search looks for: a literal string unless `regex`. */
+export interface ContentSearchOptions {
+  pattern: string
+  caseSensitive: boolean
+  wholeWord: boolean
+  regex: boolean
+}
+
+/**
+ * A contents search's matches, by file (sorted by path; at most 200 files
+ * and 2000 lines in all); `truncated` when a limit or the device's time
+ * limit cut it short.
+ */
+export interface SessionFileContentSearch {
+  root: string
+  files: SessionFileContentMatches[]
+  truncated: boolean
+}
+
+export interface SessionFileContentMatches {
+  /** Relative to the working directory. */
+  path: string
+  lines: SessionFileLineMatch[]
+}
+
+/**
+ * A matching line: its 1-based number, its text without the line ending
+ * (or, `cut`, a part of at most 512 bytes holding the first match), and
+ * the matches in it as UTF-16 offsets into `text`.
+ */
+export interface SessionFileLineMatch {
+  line: number
+  text: string
+  ranges: { start: number; end: number }[]
+  cut: boolean
 }
 
 /** An upload's body, with its progress and cancellation. */

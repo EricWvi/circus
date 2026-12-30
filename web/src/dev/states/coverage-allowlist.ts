@@ -26,6 +26,12 @@ export const COVERAGE_ALLOWLIST: AllowGroup[] = [
   {
     group: "manual",
     reason:
+      "Why saving a device's file as an attachment failed, in a failure notice's details: tabs.files' saveFailed shows one (the file changed); the presets savetoolarge and savebusy give these two for a person to open, and only a race (the file turned into a folder between the listing and the save) the third.",
+    keys: ["files.take.reasons.tooLarge", "files.take.reasons.busy", "files.take.reasons.notRegular"],
+  },
+  {
+    group: "manual",
+    reason:
       "The snapshot errors of the session's Ledger panel: the entry session.ledger's \"errors\" variant lists one session per error for a person to open; its play opens none (opening each in turn showed each for a moment only).",
     keys: [
       "unspecified",
@@ -45,6 +51,12 @@ export const COVERAGE_ALLOWLIST: AllowGroup[] = [
     ].map((code) => `sessionLedger.error.${code}`),
   },
   // Only the server says it.
+  {
+    group: "server",
+    reason:
+      "A Files tab search the server refuses past the page's own checks: a query by name the device doesn't take (the field holds no line break or NUL, and a long one is said before it is sent), and the user's allowance of searches taken (the mock has none).",
+    keys: ["files.find.invalid", "files.find.busy"],
+  },
   {
     group: "server",
     reason: "A field the server refuses although the form's own checks passed; the mock's checks are the form's.",
@@ -222,6 +234,11 @@ export const COVERAGE_ALLOWLIST: AllowGroup[] = [
     keys: ["session.tool.states.approvalRequested", "session.tool.states.approvalResponded"],
   },
   // The browser decides.
+  {
+    group: "browser",
+    reason: "The hint by a file's path for macOS's ⌘ key: the scan's browser isn't a Mac's.",
+    keys: ["files.pathHintMac"],
+  },
   {
     group: "browser",
     reason: "The browser's own state: offline, the Local Font Access API (missing or denied), files dropped or pasted, a clipboard that refuses.",

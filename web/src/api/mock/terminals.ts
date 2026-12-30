@@ -11,6 +11,7 @@
 // is archived or deleted ends.
 
 import { ApiError } from "../errors"
+import { SESSION_FILE_REASONS } from "../session-files"
 import {
   MAX_INPUT_BYTES,
   MAX_TERMINALS_PER_SESSION,
@@ -25,6 +26,7 @@ import {
   type TerminalServerMessage,
   type TerminalService,
 } from "../terminals"
+import { terminalDirectory } from "./session-files"
 import type { MockSession } from "./sessions"
 import { FakeShell } from "./terminal-shell"
 import type { MockState } from "./state"
@@ -238,7 +240,7 @@ export function createMockTerminals(options: MockTerminalsOptions): TerminalServ
     stopTickIfIdle()
   }
 
-  function open(session: MockSession, owner: string, size: { cols: number; rows: number }, requestId: string, id?: string): MockTerminal {
+  function open(session: MockSession, owner: string, size: { cols: number; rows: number }, requestId: string, id?: string, cwd = session.cwd): MockTerminal {
     const terminalId = id ?? `term_${(++ids).toString(36)}${Math.random().toString(36).slice(2, 8)}`
     const user = state.users.find((u) => u.userId === owner)?.email.split("@")[0] ?? "user"
     const terminal: MockTerminal = {
@@ -270,7 +272,7 @@ export function createMockTerminals(options: MockTerminalsOptions): TerminalServ
         // The shell exits after its last words have gone out.
         exit: (code) => setTimeout(() => end(terminal, "exited", code), 0),
       },
-      { user, device: session.device, cwd: session.cwd, name: "zsh" },
+      { user, device: session.device, cwd, name: "zsh" },
     )
     terminals.set(terminalId, terminal)
     terminal.shell.start()
@@ -416,14 +418,17 @@ export function createMockTerminals(options: MockTerminalsOptions): TerminalServ
       if (!deviceOnline(owner, session.device)) {
         throw new ApiError("unavailable", "The device is offline.", undefined, { reason: TERMINAL_REASONS.deviceOffline })
       }
+      const where = terminalDirectory(session, req.directory ?? "")
+      if (where === null) throw new ApiError("invalid_argument", "Invalid directory.", "directory", { reason: SESSION_FILE_REASONS.invalidPath })
       const how = start()
       if (how === "hang") await new Promise<never>(() => {})
-      // The device starts the shell.
+      // The device starts the shell, in the directory asked for.
       await sleep(300)
       if (how === "fail") {
         throw new ApiError("unavailable", MOCK_START_FAILURE, undefined, { reason: TERMINAL_REASONS.startFailed })
       }
-      const terminal = open(session, owner, { cols: req.cols, rows: req.rows }, req.clientRequestId)
+      if ("refused" in where) throw new ApiError("unavailable", where.refused, undefined, { reason: TERMINAL_REASONS.startFailed })
+      const terminal = open(session, owner, { cols: req.cols, rows: req.rows }, req.clientRequestId, undefined, where.at)
       broadcast(owner, { kind: "opened", terminal: copy(terminal) })
       return copy(terminal)
     },

@@ -112,8 +112,12 @@ export interface TerminalService {
    * Starts a terminal in a main session; resolves once the device started
    * its shell. Refusals carry a reason of `TERMINAL_REASONS`; a repeated
    * `clientRequestId` returns the terminal the first request created.
+   * `directory`: where the shell starts, a path as a session file listing
+   * takes it or a clean absolute one; unset or empty for the session's
+   * directory. One the shell can't enter fails as a shell that didn't
+   * start (`TERMINAL_START_FAILED`, the device's words).
    */
-  createTerminal(req: { sessionId: string; cols: number; rows: number; clientRequestId: string }): Promise<TerminalInfo>
+  createTerminal(req: { sessionId: string; cols: number; rows: number; clientRequestId: string; directory?: string }): Promise<TerminalInfo>
   /**
    * Which of a main session's terminals run a program in the foreground
    * (`busy`: a close without `force` would be refused) and which couldn't

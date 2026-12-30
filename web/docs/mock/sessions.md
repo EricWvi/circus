@@ -205,6 +205,11 @@ These words in a message play the cards of Claude Code's own tools
   `/etc/hosts`), then an Edit of `README.md` and a Write of
   `docs/design.md`, each alone between texts; each card's file name opens
   the file in a tab;
+- `file paths`: files' paths written in text, which open on ⌘/Ctrl+click
+  ([Files](../design/files.md#paths-in-text)): in prose, inline code (with
+  a `:12` line) and a fence, then a Bash card listing `src/lib` and
+  `src/server`, a Grep card with `path:line:` lines and a Glob card of
+  `docs`, all of files the mock's device has;
 - `tool running`: a Bash call that runs for ten minutes (until stopped);
 - `tool output`: a Bash call (`npm run build`) that writes a line at a
   time, published live (`tool_output`) as it runs, then runs on for ten

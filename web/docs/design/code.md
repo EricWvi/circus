@@ -24,6 +24,7 @@ which is `CodeBlock` in `src/components/ai-elements/code-block.tsx`:
 | `languages.ts`, `languages/` | The languages, their aliases and file names, and how each loads |
 | `use-code-lines.ts` | `useCodeLines`: a code block's text as colored lines, plain until they are |
 | `static-highlight.ts` | What colors code without an editor, loaded on demand |
+| `find-text.ts` | What searches a preview's text (`SearchCursor` of `@codemirror/search`), loaded on demand |
 
 ## Colors
 
@@ -279,6 +280,71 @@ sideways, the line numbers going with their lines; wrapped, a line goes on
 under its own text, not under its number. Switching keeps the first line
 in view first in view.
 
+### Search
+
+A preview's text can be searched: the find box (`components/find-box.tsx`,
+the terminal's too) floats in the top right corner of the preview's body,
+over the text, opened by the header's Find or the find key (Ctrl+F, ⌘F on
+macOS) while focus is in the tab's content (see [A preview's
+header](tab-panel.md#a-previews-header)). The search is
+`components/library/text-find.ts`, given the text, the `CodeBlockBody`'s
+`<code>` (its children are the lines) and the box it scrolls in
+(`usePreviewTextFind` of `preview-find-context.ts`, in `CodePreview`).
+
+- **Matching**: plain text, case aside, no regular expressions and no
+  options, by `SearchCursor` of `@codemirror/search` over a `Text` made of
+  the preview's lines (`find-text.ts`, loaded with `import()` the first
+  time something is searched for, as the rest of CodeMirror is). Only what
+  the preview shows is searched: the first 1 MiB of a cut file. A match
+  never crosses a line: the field has one line.
+- **Off the critical path**: the search runs a slice at a time, 8 ms each
+  (64 Ki characters a step, a match cut by a step's end found once), and
+  the page is free between slices. The first slice runs as the key is
+  typed, so a short file's count comes with the keystroke; a typed key
+  cancels the search under way. On the mock's 1 MiB log, a search with
+  17,000 to 123,000 matches takes 70 to 110 ms to its count, and no task
+  holds the page past 50 ms: a keystroke's event lasts 16 to 32 ms. There
+  is no debounce.
+- **Where it starts**: at the first match at or after the first line in
+  view; as the query grows, at the current match (typing on keeps near
+  it). Enter (or the box's down arrow button) goes to the next match,
+  Shift+Enter (or its up arrow button) to the previous one, around the
+  ends. While a composition is in progress (an input method), Enter and
+  Escape are the input method's.
+- **The marks** are ranges over the lines' text in the page's CSS Custom
+  Highlight registry, `find-match` for the matches and `find-current` for
+  the current one, drawn over the others (`::highlight()` in `index.css`,
+  `--find-match` and `--find-current`, the terminal's colors). No line is
+  rendered again for them, and stepping touches nothing of the lines'
+  DOM: a step is a range moved and a scroll. At most 1,000 matches are
+  marked, the first ones; the count still says them all, and past them
+  only the current match is marked as the box steps to it. The marks are
+  drawn again when the lines' elements change (colors come, Wrap lines
+  switches), and go with the box. A browser without the API marks
+  nothing, and the rest works.
+- **Scrolling**: the current match scrolls into view as little as it takes,
+  sideways too when lines don't wrap (as `block: "nearest", inline:
+  "nearest"` would; a range has no `scrollIntoView`), and out from under the
+  box when it would end there. While the box is open the text has room
+  above its first line as high as the box, and the scroll moves by as much
+  in the same frame, so nothing moves on screen as the box opens; a match
+  in the first lines can then be scrolled out from under it. Closing takes
+  both away, keeping what shows in place as far as the top allows.
+- **The count** says "3 of 12", or "No results" (the field red). Its room
+  is as wide as the longest count the text allows (its length's digits)
+  or "No results", whichever is wider, so it never changes as the numbers
+  do. In a narrow box (an 18rem panel, a phone) the count gives way
+  first, down to its compact form ("3/12"); then the field, from 11rem
+  down to 7rem; then the count again, cut off, down to nothing
+  (`countRoom` in `components/find-count.ts`, from the room the field and
+  the count share). Its room then depends on the box's width and the
+  longest count only, so it still doesn't change as the user types or
+  steps.
+- **State**: the box's open state and its query are the preview's while it
+  shows one file: another file (a folder's, Back, another version) closes
+  and empties it, Markdown shown rendered closes it, and switching tabs or
+  a reload forgets it.
+
 ### A command's output
 
 A command's output on a tool card, a Codex command's or a Claude Code Bash
@@ -341,3 +407,7 @@ Elsewhere it shows as code.
   use the helpers of `src/test/code-editor.ts` to read and change the text.
   A code block's colors come on the real clock: `waitFor` a class
   (`.code-keyword`).
+- A preview's search in a DOM test: call `preloadTextFind` before all tests
+  and `stubHighlights` around each (`src/test/find.ts`): happy-dom has no
+  Custom Highlight API, and the stand-in records the ranges marked.
+  `text-find.test.ts` checks the matching, the slices and the marks' cap.

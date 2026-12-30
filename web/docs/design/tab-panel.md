@@ -154,8 +154,11 @@ with one tab, "Close tabs to the right" on the last tab).
   by its name. A file has one tab however it was reached: a file of the
   working directory by its relative path, any other by its absolute path.
   Pressing the same file again selects its tab. It is a preview with the
-  header below, read only: no Download, no Library action and no Refresh
-  button (Refresh is in the tab's menu).
+  header below, read only: no Library action and no Refresh button
+  (Refresh is in the tab's menu); Save as attachment and Download take the
+  file off the device (see [Files](files.md#taking-a-file)); Show in Files
+  at the header's end shows its row in the Files tab (see
+  [Files](files.md#show-in-files)).
 - **New tab**: opened by "+", titled "New tab". It shows a group titled
   "Open" with cards: "Terminal", "Files" and "Attachments". There is no
   search box. Choosing a card turns that same tab into what it opens; where
@@ -185,7 +188,7 @@ Every preview (a Library file or folder, an attachment, a file of the
 session's device) starts with one row
 ([src/components/library/preview-parts.tsx](../../src/components/library/preview-parts.tsx)):
 
-`[Back] icon  name · folder (· version) · size (i)      [state] [Rendered|Source] [actions]`
+`[Back] icon  name · folder (· version) · size (i)      [state] [Rendered|Source] [Find] [Wrap] [actions]`
 
 - **One height in every state**: loading, failed, gone, cleared, a
   folder's listing, a file. The content under it never moves when the
@@ -197,7 +200,10 @@ session's device) starts with one row
   there and pushes nothing. When it doesn't fit, the folder gives way
   first (with its dot), then the version's text (its chevron stays), the
   size, and last the name, which keeps 4rem when it is longer than that;
-  each has its whole text in a tooltip. The line is clipped: nothing of it
+  each has its whole text in a tooltip. Where the line is narrower than
+  the name still (a phone's device file with Markdown's switch and five
+  buttons), the name truncates to the line's width with an ellipsis,
+  short or long, rather than being cut. The line is clipped: nothing of it
   is ever drawn under the switch or the buttons.
 - **Notes about what is shown** ("Only the first 1 MB is shown"; "too long to render") are an info
   tip at the end of the name's line, not rows of their own. A tip holds
@@ -221,9 +227,39 @@ session's device) starts with one row
   switching tabs), kept while the preview navigates inside the tab (a
   folder's file, Back, another version), and unwrapped in every new tab.
   Switching keeps the first line in view first in view.
+- **Find** stands left of Wrap lines: an icon button (a magnifier) with
+  the app's tooltip ("Find"), which opens the find box over the text (see
+  [Search](code.md#search)). It has Wrap lines' room and states: its room
+  kept, unseen, wherever Wrap lines' is, so nothing moves when it comes;
+  gone where Wrap lines goes; disabled, in its place, while Markdown shows
+  rendered. The find key (Ctrl+F, ⌘F on macOS) opens the box too while
+  focus is anywhere in the tab's content (the header, the text, the box),
+  and focuses its field again while it is open; where there is no text to
+  search (rendered Markdown, an image, a file still loading) the browser's
+  own find is left alone. The box floats in the body's top right corner,
+  over the text, and takes no room: the header and the text don't move as
+  it opens and closes. While it is open the text has room above its first
+  line as high as the box, the scroll moved by as much in the same frame,
+  so a match under the box can be scrolled clear of it; a text too short
+  to scroll gets room under it too, as much as the scroll needs to take
+  the room above up (none for a long one), so its first line stays where
+  it was. Escape or its close button closes it and gives
+  focus back to where it was in the preview (the tab's content when the
+  header's Find opened it). Its open state and query are the preview's
+  while it shows one file; they aren't kept.
 - **The actions**: an attachment's Save to Library, which comes with the
   attachment, stands left of Download, which is there from the start; a
-  Library item's Show in Library stands right of Download.
+  Library item's Show in Library stands right of Download; a device
+  file's actions are Save as attachment, Download and Show in Files, in
+  that order after Find and Wrap lines, all three there from the start
+  for every kind of file (Show in Files disabled for a file outside the
+  working directory; Save and Download disabled, saying why in their
+  tooltips, while the files are out of reach, the file isn't there or a
+  save from the device runs; a running save's spinner takes Save's icon's
+  place). On a phone (390 wide) a device file's header holds five buttons
+  at its end (Find, Wrap lines, Save, Download, Show in Files; six with
+  Markdown's switch): they keep their size, and the name's line gives way
+  as always, the folder first, then the size, the name last.
 - **What comes after the file has loaded moves nothing that was there**:
   the tip comes at the end of the name's line (after the version menu and
   the size, so they don't move), the switch in the room it had, left of
@@ -301,9 +337,12 @@ was. This browser keeps it (`localStorage`, under `circus.tabPanel`) for the
 recently is dropped. A panel with nothing in it is not kept. A kept preview
 whose item is gone shows the failure that the preview shows for it. A Files
 tab keeps which directories are expanded (the 200 expanded last), the row
-that has its focus and its scroll; a file's tab keeps its path (relative,
-or absolute for a file outside the working directory) and the size the
-tree listed (shown until the file is read).
+that has its focus, its scroll and its search (whether it is on, the
+query of at most 1024 characters, the mode and the three options; not
+the results, see [Search](files.md#search)); a file's tab keeps its path
+(relative, or absolute for a file outside the working directory) and the
+size the tree listed (shown until the file is read), but not a line asked
+for (see [Opening at a line](files.md#opening-at-a-line)).
 
 The mock (a scenario of the states panel, or `?mock=reset`) clears the kept
 panels when it rebuilds its data, and the tests clear them after each test.
@@ -393,8 +432,11 @@ confirm-before-closing paths with a made-up kind.
 
 ## Checking it
 
-- The tests: `src/components/library/tab-panel.test.tsx` (the panel and
-  the preview's header row in each state),
+- The tests: `src/components/library/tab-panel.test.tsx` (the panel, the
+  preview's header row in each state, and finding text in a Library file,
+  an attachment and Markdown's source: the key and the button, around the
+  ends, the count, none found, Escape, Find disabled while Markdown shows
+  rendered), `text-find.test.ts` (the search and its marks),
   `tab-panel-menu.test.tsx` (a tab's menu: its items, disabled ones, the
   keyboard, Refresh on a Files and a file's tab only, shown or not, what
   timed out included, and focus after it, each way to close with kept and supplied tabs, asked once,
@@ -402,20 +444,26 @@ confirm-before-closing paths with a made-up kind.
   `tab-panel-kinds.test.tsx` (the room for new kinds),
   `src/lib/tab-panel.test.ts` (the state and its storage), for
   terminals `src/components/terminal/terminal-tabs.test.tsx`, and for
-  files `src/components/files/files-tab.test.tsx`.
+  files `src/components/files/files-tab.test.tsx` (a file's text found in,
+  and Show in Files).
 - The states panel's entry `tabs.panel`: a new tab, one preview,
   several tabs, many tabs (scrolling), a tab's menu open, the sidebar
   collapsed by the panel and kept open for the session, maximized,
   attachments, and a phone (open it 390px wide); terminals have the entry
   `tabs.terminal` (closing several while a program runs: `busySeveral`),
-  files `tabs.files` (a Files tab's menu with Refresh: `menu`).
+  files `tabs.files` (a Files tab's menu with Refresh: `menu`; a file's
+  text with the find box open and its matches marked: `find`; Show in
+  Files: `showInFiles`), and `library.preview` a Library file with the
+  find box open (`find`).
 - Nothing jumps: at 1280 and 390 wide, measure with `boundingBox()` the
   title row's buttons before and after showing the panel (they may move
   left by the panel's width, never up or down), and the tab row's buttons
   and height while switching tabs and while a preview loads (with the slow
   network switch). The panel's hide button stands where the title row's
-  toggle was. A preview's header row: its height, its actions and the top
-  of its content before and after the file loads (with the slow network
-  switch). The new tab's cards and the line under them with each reason
+  toggle was. A preview's header row: its height, each of its buttons
+  (Find, Wrap lines, the actions, Show in Files) and the top of its
+  content before and after the file loads (with the slow network switch),
+  and before and after the find box opens and closes, with the first line
+  of the text. The new tab's cards and the line under them with each reason
   and with none. The tab row's tabs before and after a tab's menu opens
 (a Files tab's too, with Refresh in it).

@@ -87,3 +87,31 @@ export function filesErrorText(error: unknown): string {
 
 /** A file that is no longer there. */
 export const isPathGone = (error: unknown) => isApiError(error, "not_found") && error.reason === R.pathNotFound
+
+/** A search answer that says nothing: a newer search of the session replaced it, or the call was canceled. */
+export const isSearchSilent = (error: unknown) =>
+  isApiError(error) && (error.code === "canceled" || error.reason === R.searchSuperseded)
+
+/**
+ * What a failed search says in the results' place, and whether "Try again"
+ * goes with it (`retry`); `pattern`: the server's own words for a pattern
+ * the device can't compile, meant for the user (a contents search's).
+ * Null where it says nothing there: the files out of reach (the top row
+ * says why), or a search that says nothing at all (`isSearchSilent`).
+ */
+export function searchFailure(error: unknown, mode: "files" | "content"): { text: string; retry: boolean; pattern?: true } | null {
+  if (isSearchSilent(error) || unavailableBy(error) !== null) return null
+  if (isApiError(error)) {
+    switch (error.reason) {
+      case R.invalidQuery:
+        return mode === "content" && error.message ? { text: error.message, retry: false, pattern: true } : { text: i18n.t("files.find.invalid"), retry: false }
+      case R.searchUnavailable:
+        return { text: i18n.t("files.find.unavailable"), retry: false }
+      case R.timeout:
+        return { text: i18n.t("files.find.timeout"), retry: true }
+      case R.busy:
+        return { text: i18n.t("files.find.busy"), retry: true }
+    }
+  }
+  return { text: filesErrorText(error), retry: true }
+}

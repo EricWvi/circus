@@ -2,15 +2,27 @@ import { BellIcon, ChevronDownIcon, XIcon } from "lucide-react"
 import { useEffect, useRef, useState, type ReactNode } from "react"
 import { useTranslation } from "react-i18next"
 
+import { DevOnly } from "@/components/dev-only"
 import { railItem } from "@/components/nav/styles"
 import { Button } from "@/components/ui/button"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
+import { useDeveloperMode } from "@/hooks/use-developer-mode"
 import { formatDateTime, formatTimeAgo } from "@/lib/time"
 import { cn } from "@/lib/utils"
 
-import { useNotices, type NoticeEntry } from "./notice-context"
+import { useNotices, type NoticeEntry, type NoticeLine } from "./notice-context"
+
+/** A detail's sentence and its code-font words. */
+function DetailLine({ line }: { line: NoticeLine }) {
+  return (
+    <>
+      {line.text && <p className="text-pretty">{line.text}</p>}
+      {line.code && <p className="font-mono whitespace-pre-wrap">{line.code}</p>}
+    </>
+  )
+}
 
 /**
  * Where focus goes as the center opens: on the expand button of the row it
@@ -214,7 +226,11 @@ function NotificationRow({
   onClear: () => void
 }) {
   const { t } = useTranslation()
-  const { text, details = [] } = entry.content()
+  const developer = useDeveloperMode()
+  const { closeCenter } = useNotices()
+  const { text, details: all = [], action } = entry.content()
+  // The server's own words only in developer mode.
+  const details = all.filter((line) => developer || !line.devOnly)
   const [expanded, setExpanded] = useState(expandedAtFirst)
   const row = useRef<HTMLLIElement>(null)
   useEffect(() => {
@@ -251,6 +267,22 @@ function NotificationRow({
             <ChevronDownIcon className={cn("transition-transform motion-reduce:transition-none", expanded && "rotate-180")} />
           </Button>
         )}
+        {action && (
+          <Button
+            variant="ghost"
+            size="xs"
+            className="h-6 shrink-0 px-1.5 text-muted-foreground"
+            onClick={() => {
+              // As a floating notice's: done, it goes; the center gives way to what it opened.
+              action.run()
+              onClear()
+              closeCenter()
+            }}
+            data-notification-action
+          >
+            {action.label}
+          </Button>
+        )}
         <Button variant="ghost" size="icon-xs" aria-label={t("notifications.clear")} data-notification-clear onClick={onClear}>
           <XIcon />
         </Button>
@@ -259,8 +291,13 @@ function NotificationRow({
         <ul id={detailsId} className="flex flex-col gap-1.5 text-xs text-muted-foreground select-text" data-notification-details>
           {details.map((line, i) => (
             <li key={i} className="flex flex-col gap-1 [overflow-wrap:anywhere]">
-              {line.text && <p className="text-pretty">{line.text}</p>}
-              {line.code && <p className="font-mono whitespace-pre-wrap">{line.code}</p>}
+              {line.devOnly ? (
+                <DevOnly block className="flex flex-col gap-1">
+                  <DetailLine line={line} />
+                </DevOnly>
+              ) : (
+                <DetailLine line={line} />
+              )}
             </li>
           ))}
         </ul>

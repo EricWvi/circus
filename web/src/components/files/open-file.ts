@@ -9,16 +9,36 @@ import { useSessionFilesInfo } from "./files-info"
 /**
  * Opens the file at `path` (as a tool names it: absolute, or relative to
  * the session's working directory) in its tab, or selects the tab it has,
- * and shows the panel. Null where it doesn't open: an agent's page (no
- * file tabs), or a path that names no file a tab keeps. Whether the
- * device's files can be read now doesn't count: the tab says why not.
+ * and shows the panel; `line` (1-based) is a line the tab shows and marks.
+ * Null where it doesn't open: an agent's page (no file tabs), or a path
+ * that names no file a tab keeps. Whether the device's files can be read
+ * now doesn't count: the tab says why not.
  */
-export function useOpenFile(path: string): (() => void) | null {
+export function useOpenFile(path: string, line?: number): (() => void) | null {
+  const opener = useFileOpener()
+  if (!opener) return null
+  const tabPath = opener.tabPath(path)
+  if (tabPath === null) return null
+  return () => opener.open(tabPath, line)
+}
+
+/**
+ * How the page opens files by paths as text names them (a path written in a
+ * message, a terminal's output): `tabPath` gives the path a file's tab knows
+ * a file by (relative to the session's working directory, or absolute), or
+ * null for one that names no file; `open` opens it, at a line. Null where
+ * the page has no file tabs (an agent's).
+ */
+export function useFileOpener(): { tabPath: (path: string) => string | null; open: (tabPath: string, line?: number) => void } | null {
   const panel = useTabPanel()
   const info = useSessionFilesInfo()
   const open = panel?.openFile
   if (!open || !info) return null
-  const tabPath = fileTabPath(info.cwd, path)
-  if (tabPath === null || !isFilePath(tabPath)) return null
-  return () => open(tabPath)
+  return {
+    tabPath: (path) => {
+      const tabPath = fileTabPath(info.cwd, path)
+      return tabPath !== null && isFilePath(tabPath) ? tabPath : null
+    },
+    open,
+  }
 }

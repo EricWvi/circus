@@ -4,9 +4,12 @@ English | [中文](files.zh.md)
 
 Part of [The Web UI's API mock](../mock.md).
 
-The mock serves a session's working directory (`ListSessionFiles` and the
-file preview) behind the same client interface as the server
-(`src/api/mock/session-files.ts`), from one made-up project that every
+The mock serves a session's working directory (`ListSessionFiles`, the
+file preview, the two searches `SearchSessionFiles` and
+`SearchSessionFileContents`, the download and
+`SaveSessionFileAsAttachment`) behind the same client interface as the
+server (`src/api/mock/session-files.ts`, the searches in
+`src/api/mock/session-files-search.ts`), from one made-up project that every
 main session has under its own directory
 (`src/api/mock/session-files-demo.ts`), and a few files and directories
 of the device outside it, which its links out lead to. What the Web UI does with it is in
@@ -60,12 +63,70 @@ server build.
   with their reason in `Circus-Error-Reason`.
 - The states panel's slow network switch delays its calls, as every call.
 
+## The searches
+
+- Both walk the working directory as ripgrep does: recursively, without
+  following links, skipping `.git` directories and what its `.gitignore`
+  and `.ignore` skip (a name at any depth; a trailing slash for
+  directories only; a path with a slash from the top): `node_modules/`,
+  `logs/` and `.env` here. Hidden files are searched; directories its user
+  can't read are skipped; a file listed but gone isn't there.
+- By name: every whitespace-separated term a case-insensitive substring of
+  the relative path; ranked as the device ranks (more terms in the file's
+  name, then the terms in the order typed, then shorter, then byte order);
+  at most 200, `truncated` past them. `docs claude` finds
+  `docs/agents/claude-code.md` first.
+- In the contents: text files only (no NUL byte, valid UTF-8), sorted by
+  path, each matching line with its matches as UTF-16 offsets; Match case,
+  Whole word (`\b` around the pattern) and a regular expression
+  (JavaScript's, near enough to ripgrep's); at most 200 files and 2,000
+  lines, `truncated` past them. A line over 512 bytes comes as the device
+  sends it: 512 bytes centered on its first match, moved in to stay within
+  the line, `cut`. A regular expression JavaScript can't compile is
+  refused (`FILES_INVALID_QUERY`) with a message in ripgrep's form
+  (`regex parse error: …`).
+- The session's checks come first, in the listing's order; then an empty
+  query, one longer than the device takes (256 bytes by name, 1,024 in
+  the contents) or one with a line break or NUL (`FILES_INVALID_QUERY`).
+- Each search waits twice the mock's latency first (none in tests); a
+  canceled call stops (`canceled`); a newer search of the same session, of
+  either kind, supersedes the one waiting (`FILES_SEARCH_SUPERSEDED`).
+  Searches don't count among the device reads.
+- Presets: `nosearch` takes ripgrep off the devices
+  (`FILES_SEARCH_UNAVAILABLE`); `searchtimeout` makes every search time
+  out after two seconds (`FILES_TIMEOUT`).
+
+## Taking a file
+
+- **The download** is a `data:` URL of the file's whole content (the mock
+  serves no HTTP), made once per file and kept (the last 16); a path it
+  can't read downloads empty.
+- **The save** takes the path a preview takes and refuses as a preview
+  does (the session's checks, a malformed path, gone, not allowed), and a
+  path that isn't a regular file (`FILES_NOT_REGULAR`). Then the device
+  "reads" the file for eight times the mock's latency (none in tests) and
+  the file becomes a new user attachment of the session, named after the
+  file, every time, even for the same name (the mock Library's
+  `addDeviceFile`, which checks the attachments' room as an upload does:
+  `TOO_MANY_ATTACHMENTS`, `STORAGE_FULL`). A device sends one file at a
+  time: a second save while one runs is refused (`FILES_BUSY`).
+- Presets: `saveslow` makes the device read for a minute (the save's
+  pending state); `savetoolarge` refuses every save as too large
+  (`FILES_TOO_LARGE`), `savechanged` as changed while read
+  (`FILES_CHANGED`), `savebusy` as busy (`FILES_BUSY`).
+- **A terminal in a directory**: the mock's CreateTerminal resolves
+  `directory` on the same device (see [Terminals](terminals.md)).
+
 ## The working directory
 
 | Path | What it shows |
 | --- | --- |
 | `.git/`, `.github/workflows/ci.yml`, `.vscode/`, `.env`, `.gitignore` | Hidden entries |
 | `README.md`, `docs/design.md`, `docs/architecture.md` | Markdown |
+| `docs/agents/claude-code.md`, `docs/agents/codex.md` | Found by name in a folder of their own (`docs claude`) |
+| `assets/icons/icon-000.svg` … `icon-239.svg` | More files than a search by name answers (`icon`) |
+| `assets/app.min.js` | One line far longer than a contents search answers whole, `thumbnail` in its middle: a cut line |
+| `assets/thumbnails.csv` | Text longer than a preview (1.2 MB), with more `thumbnail` lines than a contents search answers, and `checksum` only on its last line, past the first 1 MiB |
 | `src/main.ts`, `src/lib/hooks.ts`, `src/lib/thumbnail.py`, `src/server/handler.go`, `Cargo.toml`, `ci.yml` | Code in a few languages |
 | `src/lib/deep/a/b/c/d/e/f/innermost_module_with_a_long_name.rs` | A deep tree |
 | `docs/a-file-whose-name-goes-on-…-in-its-tab.md` | A long name |
@@ -124,6 +185,17 @@ and one outside the working directory (`outside`), links out of the
 working directory not found out yet (`linkOut`), `shared` opened as a
 folder with its `latest` (`linkDirectory`), `hosts` opened as a file
 (`linkFile`), `old-build`, `ssl-private` and `nfs` failing (`linkFailed`),
-long names, and a phone.
-Both of those send `file cards` (see [Sessions](sessions.md)), whose Read,
+long names, and a phone; and the search: on (`search`), by name
+(`searchFiles`, `searchFilesMore`), in the contents (`searchContent`,
+`searchContentCut`), nothing found (`searchNone`), an invalid pattern
+(`searchInvalid`), too long (`searchTooLong`), without ripgrep
+(`searchUnavailable`, the `nosearch` preset), timed out (`searchTimeout`,
+the `searchtimeout` preset), a file opened at a line (`searchLine`) and a
+line past what is shown (`searchLinePast`); and taking a file: a file's
+and a folder's menu (`rowMenu`, `rowMenuDirectory`), a terminal opened in
+`src/lib` (`openInTerminal`), Save as attachment and Download on a file
+without a preview (`take`), a save running (`saving`, the `saveslow`
+preset), done (`saved`) and failed (`saveFailed`, the `savechanged`
+preset).
+`fromCard` and `outside` send `file cards` (see [Sessions](sessions.md)), whose Read,
 Edit and Write cards name files the mock has.

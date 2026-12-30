@@ -1,6 +1,7 @@
 // The Files tab: the session's working directory on its device as a tree,
 // read only. A top row with the directory's name (its whole path in the
-// tooltip), Search (not built yet) and Collapse all; under it the tree,
+// tooltip), Search (which turns the search row on and off, see
+// `files-search.tsx`) and Collapse all; under it the tree,
 // directories first, hidden
 // entries shown, a directory read when it is first expanded (its spinner
 // in its own row, so nothing above it moves). A directory that failed says
@@ -17,6 +18,10 @@
 // the links pressed turned out to be, which reads timed out (left out of
 // the automatic reads), the row with focus and the scroll are kept with
 // the tab. Refresh is in the tab's menu (`refreshes`); no read again spins.
+// Show in Files (a file's tab) opens it with the directories on the way
+// expanded and a row to show (`reveal`): once their reads have come, that
+// row, or the deepest one on the way there is, scrolls into view and takes
+// focus.
 
 import { ChevronRightIcon, CopyMinusIcon, FolderIcon, FolderOpenIcon, FolderTreeIcon, Link2Icon, LinkIcon, SearchIcon } from "lucide-react"
 import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react"
@@ -30,16 +35,22 @@ import { LibraryIcon } from "@/components/library/library-chip"
 import { HeaderTip, Message, PREVIEW_HEADER_HEIGHT, previewActionClass } from "@/components/library/preview-parts"
 import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
-import { boundTree, type FilesTreeLink, type FilesTreeState } from "@/lib/tab-panel"
+import { boundTree, EMPTY_SEARCH, type FilesSearchState, type FilesTreeLink, type FilesTreeState } from "@/lib/tab-panel"
 import { cn } from "@/lib/utils"
 
 import { useSessionFilesInfo } from "./files-info"
+import { FileMenu } from "./file-menu"
+import { isMenuKey, openFileMenu } from "./file-menu-paths"
+import { FilesSearch } from "./files-search"
+import { useFilesSearch } from "./use-files-search"
 import { filesErrorText, lineBy, transientBy, unavailableBy, type FilesLine } from "./files-text"
 import { UnavailableLine } from "./unavailable-line"
 import { isTimedOut, useDirectories, useListLink, useMenuRefresh, useRefreshDirectories, useRereads } from "./use-session-files"
 
 /** How long the tree's focus and scroll wait before they are kept with the tab. */
 const KEEP_AFTER_MS = 300
+/** How long after a row was shown (Show in Files) Collapse all ignores a pointer's click. */
+export const COLLAPSE_GUARD_MS = 500
 /** The indentation of one level, in rem. */
 const INDENT_REM = 0.75
 
@@ -165,7 +176,7 @@ export function FilesTabContent({
 }: {
   tab: FilesTab
   setTree: (tree: FilesTreeState) => void
-  openFile: (path: string, sizeBytes?: number) => void
+  openFile: (path: string, sizeBytes?: number, line?: number) => void
   refreshes: number
 }) {
   const info = useSessionFilesInfo()
@@ -187,7 +198,7 @@ function FilesTree({
   cwd: string
   tab: FilesTab
   setTree: (tree: FilesTreeState) => void
-  openFile: (path: string, sizeBytes?: number) => void
+  openFile: (path: string, sizeBytes?: number, line?: number) => void
   /** Its tab's menu's Refresh, counted: each one reads every shown directory again, those that timed out too. */
   refreshes: number
 }) {
@@ -203,6 +214,9 @@ function FilesTree({
   // The directories and links whose last read timed out: no automatic read reads them again (`heldBack`).
   const [timedOut, setTimedOut] = useState<string[]>(() => tab.tree.timedOut ?? [])
   const [active, setActive] = useState<string | undefined>(tab.tree.active)
+  // The search: kept with the tab once it has been turned on.
+  const [kept, setSearch] = useState<FilesSearchState | undefined>(tab.tree.search)
+  const search = kept ?? EMPTY_SEARCH
   const scrollTop = useRef(tab.tree.scrollTop)
   const keep = useRef(setTree)
   useEffect(() => {
@@ -210,7 +224,9 @@ function FilesTree({
   })
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const latest = useRef<FilesTreeState>(tab.tree)
-  const dirty = useRef(false)
+  // A row to show is kept as done (left out) even if the tab goes first.
+  const dirty = useRef(tab.tree.reveal !== undefined)
+  const [reveal, setReveal] = useState(tab.tree.reveal)
   const schedule = useCallback(() => {
     dirty.current = true
     if (timer.current) clearTimeout(timer.current)
@@ -223,11 +239,18 @@ function FilesTree({
   // What changed as the tree rendered (a link found out by a re-read) is kept too.
   const shown = useRef({ expanded, links, timedOut })
   useEffect(() => {
-    latest.current = boundTree({ expanded, links, timedOut, ...(active === undefined ? {} : { active }), scrollTop: scrollTop.current })
+    latest.current = boundTree({
+      expanded,
+      links,
+      timedOut,
+      ...(active === undefined ? {} : { active }),
+      scrollTop: scrollTop.current,
+      ...(kept === undefined ? {} : { search: kept }),
+    })
     if (shown.current.expanded === expanded && shown.current.links === links && shown.current.timedOut === timedOut) return
     shown.current = { expanded, links, timedOut }
     schedule()
-  }, [expanded, links, timedOut, active, schedule])
+  }, [expanded, links, timedOut, active, kept, schedule])
   useEffect(
     () => () => {
       if (timer.current) clearTimeout(timer.current)
@@ -326,6 +349,20 @@ function FilesTree({
   }
   const entries = rows.filter((row): row is Extract<Row, { type: "entry" }> => row.type === "entry")
   const top = byPath.get("")!
+  // Show in Files: once the reads on the way have come (the top's, each
+  // directory's, a link's finding out), the row asked for, or the deepest
+  // on the way there is (a directory that can't be read says why under it),
+  // becomes the current row (see below for the rest).
+  const [revealed, setRevealed] = useState<{ path: string | null } | null>(null)
+  if (reveal !== undefined) {
+    const way = pathsTo(reveal)
+    if (!top.loading && !way.slice(0, -1).some((dir) => byPath.get(dir)?.loading)) {
+      const reached = way.findLast((path) => entries.some((row) => row.path === path))
+      setReveal(undefined)
+      setRevealed({ path: reached ?? null })
+      if (reached !== undefined) setActive(reached)
+    }
+  }
   const listing = top.value
   const root = listing?.root || cwd
   const name = rootName(root)
@@ -336,9 +373,39 @@ function FilesTree({
   // whose listing stays shown. Out of reach first.
   const lines = queries.map(lineBy)
   const failedBy = lines.find((line) => line !== null && line !== "timeout" && line !== "busy") ?? lines.find((line) => line !== null) ?? null
-  const line: FilesLine | null = info?.blocker ?? failedBy
+  // Turning search on focuses its field; off, focus goes back to the tree's current row.
+  const [focusSearch, setFocusSearch] = useState(0)
+  const focusTree = useRef(false)
+  const changeSearch = (next: FilesSearchState) => {
+    if (next.on && !search.on) setFocusSearch((n) => n + 1)
+    if (!next.on && search.on) focusTree.current = true
+    setSearch(next)
+    schedule()
+  }
+  useLayoutEffect(() => {
+    if (!focusTree.current || search.on) return
+    focusTree.current = false
+    const row = tree.current?.querySelector<HTMLElement>("[data-tab-autofocus]")
+    ;(row ?? tree.current?.closest<HTMLElement>("[role=tabpanel]"))?.focus({ preventScroll: true })
+  })
+
+  // The search's answer: the files out of reach go to the same line, first.
+  const run = useFilesSearch(sessionId, search)
+  const searched = run.outcome && "error" in run.outcome && run.outcome.key === run.key && !run.pending ? unavailableBy(run.outcome.error) : null
+  const line: FilesLine | null = info?.blocker ?? searched ?? failedBy
   const { refresh, automatic } = useRefreshDirectories(sessionId, heldBack)
   useRereads(automatic, failedBy)
+  // A search that failed with the files out of reach runs again on the same
+  // occasions (the reason gone, a turn's end, the poll while it lasts); while it
+  // runs, its old failure says nothing more.
+  const runLatest = useRef(run)
+  useEffect(() => {
+    runLatest.current = run
+  })
+  useRereads(() => {
+    const now = runLatest.current
+    if (now.outcome && "error" in now.outcome && now.outcome.key === now.key && unavailableBy(now.outcome.error) !== null) now.runNow()
+  }, searched)
   useMenuRefresh(refreshes, refresh)
 
   // The row in the Tab order: the active one while it shows, else the first.
@@ -347,31 +414,50 @@ function FilesTree({
   const tree = useRef<HTMLDivElement>(null)
   // Focus given to the tab's panel before the rows came goes on to the row.
   const hasRows = entries.length > 0
+  // Not while a row to show is on its way: that row takes it once it is there.
+  const revealing = reveal !== undefined
   useEffect(() => {
     const panel = tree.current?.closest("[role=tabpanel]")
-    if (hasRows && panel && document.activeElement === panel) tree.current?.querySelector<HTMLElement>("[data-tab-autofocus]")?.focus({ preventScroll: true })
-  }, [hasRows])
+    if (hasRows && !revealing && panel && document.activeElement === panel) {
+      tree.current?.querySelector<HTMLElement>("[data-tab-autofocus]")?.focus({ preventScroll: true })
+    }
+  }, [hasRows, revealing])
 
   // The scroll kept with the tab comes back once there are rows enough to take it.
   const scroller = useRef<HTMLDivElement>(null)
-  const restore = useRef<number | null>(tab.tree.scrollTop > 0 ? tab.tree.scrollTop : null)
+  const restore = useRef<number | null>(tab.tree.scrollTop > 0 && tab.tree.reveal === undefined ? tab.tree.scrollTop : null)
   const settled = queries.every((q) => !q.loading)
   useLayoutEffect(() => {
     const box = scroller.current
     if (!box || !collapsed.current) return
     collapsed.current = false
     const row = focusable === undefined ? null : document.getElementById(rowId(focusable))
-    if (row) {
-      const at = row.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop
-      if (at < box.scrollTop) box.scrollTop = at
-      else if (at + row.offsetHeight > box.scrollTop + box.clientHeight) box.scrollTop = at + row.offsetHeight - box.clientHeight
-    }
+    if (row) scrollToRow(box, row)
     // The button disables itself: focus goes on to the tree's current row.
     const focused = document.activeElement
     if (row && (!focused || focused === document.body || (focused instanceof HTMLElement && focused.hasAttribute("data-files-collapse")))) {
       row.focus({ preventScroll: true })
     }
     // What the browser took off a scroll past the shorter tree's end is kept too.
+    scrollTop.current = box.scrollTop
+    latest.current = { ...latest.current, scrollTop: Math.round(box.scrollTop) }
+  })
+  // Then it scrolls into view, as little as it takes, and the tree is kept
+  // without the request. Focus goes on to it from the tab's content as it
+  // does to the current row (above), now that nothing is on its way.
+  const handledReveal = useRef<{ path: string | null } | null>(null)
+  // When the last row to show was shown: Collapse all, at the very place of
+  // a file tab's Show in Files, ignores a click that follows it closely.
+  const revealedAt = useRef(Number.NEGATIVE_INFINITY)
+  useLayoutEffect(() => {
+    if (revealed === null || handledReveal.current === revealed) return
+    handledReveal.current = revealed
+    revealedAt.current = Date.now()
+    schedule()
+    const box = scroller.current
+    const row = revealed.path === null ? null : document.getElementById(rowId(revealed.path))
+    if (!box || !row) return
+    scrollToRow(box, row)
     scrollTop.current = box.scrollTop
     latest.current = { ...latest.current, scrollTop: Math.round(box.scrollTop) }
   })
@@ -387,6 +473,12 @@ function FilesTree({
   const onKeyDown = (event: KeyboardEvent) => {
     const at = entries.findIndex((row) => row.path === (event.target as HTMLElement).closest<HTMLElement>("[data-tree-path]")?.dataset.treePath)
     if (at < 0) return
+    // The context-menu key or Shift+F10: the row's menu, under it.
+    if (isMenuKey(event)) {
+      event.preventDefault()
+      openFileMenu((event.target as HTMLElement).closest<HTMLElement>("[data-tree-path]")!)
+      return
+    }
     const row = entries[at]!
     const dir = row.kind === "directory"
     // A link not found out yet: Right presses it; Left collapses it while its path is listed (its failure under it).
@@ -458,13 +550,24 @@ function FilesTree({
         <span className="flex size-4 shrink-0 items-center justify-center text-muted-foreground" data-files-root-icon>
           {top.loading ? <Spinner className="size-4" aria-hidden /> : <FolderTreeIcon className="size-4" aria-hidden />}
         </span>
-        <h2 className="min-w-0 flex-1 truncate text-sm font-medium" title={root} data-files-root>
-          {name}
-        </h2>
+        {/* The working directory's menu: its paths, and `.`. */}
+        <FileMenu root={root}>
+          <h2 className="min-w-0 flex-1 truncate text-sm font-medium" title={root} data-files-root data-file-menu="." data-kind="directory">
+            {name}
+          </h2>
+        </FileMenu>
         {line && <UnavailableLine cause={line} />}
-        {/* Not built yet: it looks like any button, and pressing it does nothing. */}
+        {/* Pressed while search is on. */}
         <HeaderTip label={t("files.search")}>
-          <Button variant="ghost" size="icon-sm" className={previewActionClass} aria-label={t("files.search")} data-files-search>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            className={cn(previewActionClass, "aria-pressed:bg-foreground/10 aria-pressed:text-foreground")}
+            aria-label={t("files.search")}
+            aria-pressed={search.on}
+            onClick={() => changeSearch({ ...search, on: !search.on })}
+            data-files-search
+          >
             <SearchIcon />
           </Button>
         </HeaderTip>
@@ -476,62 +579,95 @@ function FilesTree({
             className={previewActionClass}
             aria-label={t("files.collapseAll")}
             disabled={expanded.length === 0}
-            onClick={collapseAll}
+            onClick={(event) => {
+              // A pointer's click that belongs to a double click, or comes right after a row was shown
+              // (Show in Files stands where this button stands): not meant for it. A key's press always is.
+              if (event.detail > 0 && (event.detail > 1 || Date.now() - revealedAt.current < COLLAPSE_GUARD_MS)) {
+                // Its press took focus from the row just shown: back to it.
+                tree.current?.querySelector<HTMLElement>("[data-tab-autofocus]")?.focus({ preventScroll: true })
+                return
+              }
+              collapseAll()
+            }}
             data-files-collapse
           >
             <CopyMinusIcon />
           </Button>
         </HeaderTip>
       </header>
-      <div
-        ref={scroller}
-        className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto"
-        onScroll={(e) => {
-          scrollTop.current = e.currentTarget.scrollTop
-          latest.current = { ...latest.current, scrollTop: Math.round(scrollTop.current) }
-          schedule()
-        }}
-        data-files-scroller
+      <FilesSearch
+        search={search}
+        onChange={changeSearch}
+        run={run}
+        onOpen={(path, at) => openFile(path, undefined, at)}
+        root={root}
+        onClose={() => changeSearch({ ...search, on: false })}
+        focusRequest={focusSearch}
       >
-        {body}
         <div
-          ref={tree}
-          role="tree"
-          aria-label={t("files.tree", { name })}
-          aria-busy={top.loading || undefined}
-          className="flex flex-col py-1"
-          onKeyDown={onKeyDown}
-          onClick={(event) => {
-            const row = rowOf(event)
-            if (row) activate(row)
+          ref={scroller}
+          className="h-full overflow-x-hidden overflow-y-auto"
+          onScroll={(e) => {
+            scrollTop.current = e.currentTarget.scrollTop
+            latest.current = { ...latest.current, scrollTop: Math.round(scrollTop.current) }
+            schedule()
           }}
-          onFocus={(event) => {
-            const row = rowOf(event)
-            if (row && row.path !== active) changeActive(row.path)
-          }}
+          data-files-scroller
         >
-          {rows.map((row) =>
-            row.type === "entry" ? (
-              <EntryRow
-                key={row.path}
-                id={rowId(row.path)}
-                path={row.path}
-                entry={row.entry}
-                kind={row.kind}
-                depth={row.depth}
-                expanded={row.open}
-                loading={row.loading}
-                note={row.note}
-                active={row.path === focusable}
-              />
-            ) : (
-              <NoteRow key={row.id} row={row} />
-            ),
-          )}
+          {body}
+          {/* One menu for every row: the row under the pointer (or with focus) is what it acts on. */}
+          <FileMenu root={root}>
+            <div
+              ref={tree}
+              role="tree"
+              aria-label={t("files.tree", { name })}
+              aria-busy={top.loading || undefined}
+              className="flex flex-col py-1"
+              onKeyDown={onKeyDown}
+              onClick={(event) => {
+                const row = rowOf(event)
+                if (row) activate(row)
+              }}
+              onFocus={(event) => {
+                const row = rowOf(event)
+                if (row && row.path !== active) changeActive(row.path)
+              }}
+            >
+              {rows.map((row) =>
+                row.type === "entry" ? (
+                  <EntryRow
+                    key={row.path}
+                    id={rowId(row.path)}
+                    path={row.path}
+                    entry={row.entry}
+                    kind={row.kind}
+                    depth={row.depth}
+                    expanded={row.open}
+                    loading={row.loading}
+                    note={row.note}
+                    active={row.path === focusable}
+                    autofocus={row.path === focusable && !revealing}
+                  />
+                ) : (
+                  <NoteRow key={row.id} row={row} />
+                ),
+              )}
+            </div>
+          </FileMenu>
         </div>
-      </div>
+      </FilesSearch>
     </div>
   )
+}
+
+/** `path` and the directories on the way to it, from the top: `a`, `a/b`, `a/b/c`. */
+const pathsTo = (path: string) => path.split("/").map((_, i, parts) => parts.slice(0, i + 1).join("/"))
+
+/** Scrolls the tree as little as it takes to show `row`. */
+function scrollToRow(box: HTMLElement, row: HTMLElement) {
+  const at = row.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop
+  if (at < box.scrollTop) box.scrollTop = at
+  else if (at + row.offsetHeight > box.scrollTop + box.clientHeight) box.scrollTop = at + row.offsetHeight - box.clientHeight
 }
 
 const rowClass = "flex h-7 shrink-0 items-center gap-1.5 pr-3 text-sm"
@@ -547,6 +683,7 @@ const EntryRow = memo(function EntryRow({
   loading,
   note,
   active,
+  autofocus,
 }: {
   id: string
   path: string
@@ -557,6 +694,8 @@ const EntryRow = memo(function EntryRow({
   loading: boolean
   note?: string
   active: boolean
+  /** It takes focus when the tab's content is given it (not while a row to show is on its way). */
+  autofocus: boolean
 }) {
   const { t } = useTranslation()
   const dir = kind === "directory"
@@ -585,11 +724,12 @@ const EntryRow = memo(function EntryRow({
       tabIndex={active ? 0 : -1}
       title={title}
       data-tree-path={path}
+      data-file-menu={path}
       data-kind={kind}
-      data-tab-autofocus={active ? true : undefined}
+      data-tab-autofocus={autofocus ? true : undefined}
       className={cn(
         rowClass,
-        "cursor-pointer rounded-sm outline-none select-none hover:bg-foreground/5 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset",
+        "cursor-pointer rounded-sm outline-none select-none hover:bg-foreground/5 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset data-menu-open:bg-foreground/5",
         other && "cursor-default text-muted-foreground",
         active && "bg-muted",
       )}

@@ -93,6 +93,19 @@ const KIND_TEXTS = {
 
 const hasText = (kind: FailureKind): kind is keyof typeof KIND_TEXTS => kind in KIND_TEXTS
 
+/** The kinds that are an attachment's limits, as an upload meets them. */
+const LIMITS = new Set<FailureKind>(["storage_full", "too_many_attachments", "disk_full", "file_too_large", "busy"])
+
+/**
+ * The upload's words for an attachment limit the server named (the
+ * storage quota, the session's attachments, the server's disk, a file's
+ * size, the server busy); null for any other failure.
+ */
+export function attachmentLimitText(error: unknown): string | null {
+  const kind = failureKind(error)
+  return LIMITS.has(kind) && hasText(kind) ? i18n.t(KIND_TEXTS[kind]) : null
+}
+
 /**
  * The text of a failure: by its reason when the server named one, else the
  * server's own message when it sent one (an HTTP endpoint's plain-text

@@ -6,7 +6,7 @@ import type { TFunction } from "i18next"
 import { agentToolOf } from "@/lib/agent-sessions"
 import { peerSendOutcome } from "@/lib/peer-sessions"
 import type { ToolGroupItem } from "@/lib/session-events/tool-groups"
-import { circusToolCall } from "@/lib/session-events/codex"
+import { circusToolCall, firstChangedLine } from "@/lib/session-events/codex"
 import type { CodexItem, ToolCallEvent } from "@/lib/types"
 
 const str = (v: unknown): string => (typeof v === "string" ? v : "")
@@ -29,14 +29,25 @@ export function fileToolPath(event: Pick<ToolCallEvent, "tool" | "input">): stri
 }
 
 /**
+ * The line a file tool's call names, which its card opens the file at: a
+ * Read's `offset` (where it started reading). An Edit's input has no line
+ * (its card shows the strings it replaced), nor a Write's or a notebook's.
+ */
+export function fileToolLine(event: Pick<ToolCallEvent, "tool" | "input">): number | undefined {
+  if (event.tool !== "Read") return undefined
+  const offset = Number(event.input.offset)
+  return Number.isSafeInteger(offset) && offset >= 1 ? offset : undefined
+}
+
+/**
  * A group's row for one call: its text, the full text for its tooltip, and
- * the file it names (`name` as the text has it, `path` as the call does),
- * which the row offers to open.
+ * the file it names (`name` as the text has it, `path` as the call does,
+ * `line` the line the call names), which the row offers to open.
  */
 export interface SingleCallLabel {
   text: string
   full: string
-  file?: { name: string; path: string }
+  file?: { name: string; path: string; line?: number }
 }
 
 /**
@@ -54,7 +65,9 @@ export function singleCallLabel(item: ToolGroupItem, t: TFunction): SingleCallLa
     const text = codexItemTitle(item.item, t)
     const full = item.item.type === "commandExecution" && item.item.command ? item.item.command : text
     const change = item.item.type === "fileChange" && item.item.changes.length === 1 ? item.item.changes[0] : undefined
-    return change ? { text, full, file: { name: change.path, path: change.path } } : { text, full }
+    if (!change) return { text, full }
+    const line = firstChangedLine(change)
+    return { text, full, file: { name: change.path, path: change.path, ...(line === undefined ? {} : { line }) } }
   }
   if (item.kind !== "tool_call") return null
   const { tool, input } = item
@@ -69,7 +82,8 @@ export function singleCallLabel(item: ToolGroupItem, t: TFunction): SingleCallLa
   if (tool === "Read" || tool === "Edit" || tool === "Write") {
     const path = str(input.file_path)
     const name = path.split(/[\\/]/).filter(Boolean).at(-1)
-    if (name) return { text: t(verb[tool], { file: name }), full: path, file: { name, path } }
+    const line = fileToolLine(item)
+    if (name) return { text: t(verb[tool], { file: name }), full: path, file: { name, path, ...(line === undefined ? {} : { line }) } }
     return { text: tool, full: tool }
   }
   if (tool === "NotebookEdit") {

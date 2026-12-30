@@ -49,6 +49,19 @@ export const en = {
     untitled: "Code",
   },
 
+  // The find box, of a terminal and of a text preview.
+  find: {
+    placeholder: "Find",
+    previous: "Previous match",
+    next: "Next match",
+    close: "Close search",
+    // Which match is current, of how many.
+    count: "{{current}} of {{total}}",
+    // The same in a narrow box.
+    countCompact: "{{current}}/{{total}}",
+    none: "No results",
+  },
+
   // Compact relative times; longer spans show a date.
   time: {
     now: "now",
@@ -1902,10 +1915,15 @@ export const en = {
       truncated: "Only the first 1 MB is shown.",
       // The same, for a file that can't be downloaded (one on a session's device).
       markdownTooLong: "This Markdown is too long to render here, so its source is shown.",
+      // A line asked for (a search's result) that isn't in what the preview shows.
+      pastLine: "Line {{line}} is past what is shown.",
       view: "View",
       rendered: "Preview",
       // A text preview's toggle: long lines wrap, or scroll sideways.
       wrap: "Wrap lines",
+      // A text preview's find: its button, and its box.
+      find: "Find",
+      findIn: "Find in file",
       source: "Source",
       fit: "Fit",
       actualSize: "Actual size",
@@ -2129,8 +2147,90 @@ export const en = {
   files: {
     // The tree, for screen readers: the working directory's name.
     tree: "Files in {{name}}",
-    // The top row's search button: not built yet, pressing it does nothing.
+    // The top row's search button: turns the search row on and off.
     search: "Search files",
+    // A file's path in text (a message, a card's output, a terminal), pointed at with Ctrl (⌘) held.
+    pathHint: "Ctrl+click to open the file",
+    pathHintMac: "⌘+click to open the file",
+    // An entry's menu (a row of the tree, the top row's name, a search result).
+    menu: {
+      label: "Menu of {{name}}",
+      // The absolute path on the device.
+      copyPath: "Copy path",
+      // Relative to the working directory.
+      copyRelativePath: "Copy relative path",
+      // Into the session's composer, at the caret.
+      insertPath: "Insert path in message",
+      // A folder's (the top row's too): a new terminal tab whose shell starts there.
+      openInTerminal: "Open in terminal",
+      // A file's: as the file tab's header buttons.
+      download: "Download",
+      save: "Save as attachment",
+    },
+    // Taking a file off the device: a file tab's header buttons and a file's menu.
+    take: {
+      download: "Download",
+      save: "Save as attachment",
+      // The Save button's tooltip while it runs.
+      saving: "Saving as an attachment",
+      // Why Download or Save is disabled (and why a save failed, by the same reasons).
+      blocked: {
+        archived: "This session is archived, so its files can't be read.",
+        folder: "The session's folder isn't ready, so its files can't be read.",
+        offline: "The session's device is offline, so its files can't be read.",
+      },
+      gone: "This file isn't there.",
+      busy: "This device is sending a file now. Try again once it's saved.",
+      // The notice once a save is done, and its button.
+      // The session by its title, cut short: the notice may show on another session's page.
+      saved: "Saved {{name}} to the attachments of {{session}}",
+      showAttachments: "Show attachments",
+      saveFailed: "Couldn't save {{name}} as an attachment",
+      // Why a save failed, by the server's reason (the attachment limits use the upload's words).
+      reasons: {
+        tooLarge: "It is larger than 2 GB.",
+        changed: "The file changed while it was read. Try again once it has stopped changing.",
+        busy: "The device is already sending a file. Try again when it has finished.",
+        notRegular: "It isn't a regular file.",
+      },
+    },
+    // The search row under the top row, and its results in the tree's place.
+    find: {
+      placeholderFiles: "Search files by name",
+      placeholderContent: "Search in the files",
+      // The switch between searching by name and in the files' contents.
+      mode: "Search by",
+      files: "Files",
+      content: "Content",
+      matchCase: "Match case",
+      wholeWord: "Whole word",
+      regex: "Regular expression",
+      searching: "Searching",
+      results: "Search results",
+      // The last row when more files match than a search answers (200).
+      more: "More files match. Type more to narrow them down.",
+      // The line above a contents search's results: "38 results in 12 files".
+      summary: "{{results}} in {{files}}.",
+      resultCount_one: "{{count}} result",
+      resultCount_other: "{{count}} results",
+      fileCount_one: "{{count}} file",
+      fileCount_other: "{{count}} files",
+      incomplete: "The results are incomplete. Narrow the search.",
+      // A file row's count of matching lines, for screen readers.
+      lines_one: "{{count}} matching line",
+      lines_other: "{{count}} matching lines",
+      collapse: "Collapse {{name}}",
+      expand: "Expand {{name}}",
+      noFiles: "No files match.",
+      noResults: "No results.",
+      // Why a search couldn't be run, by the server's reason.
+      unavailable: "This device can't search files.",
+      tooLongFiles: "The search is too long: a search by name takes at most 256 bytes.",
+      tooLongContent: "The search is too long: it takes at most 1,024 bytes.",
+      invalid: "This search isn't one the device takes.",
+      timeout: "The search took too long.",
+      busy: "Too many searches at once. Try again in a moment.",
+    },
     // Collapses every expanded folder of the tree.
     collapseAll: "Collapse all",
     empty: "Empty",
@@ -2176,6 +2276,10 @@ export const en = {
       notFound: "This file isn't there.",
       loadFailed: "Couldn't read the file.",
       unreadable: "The file can't be read now.",
+      // A file's tab's button: its row in the Files tab.
+      showInFiles: "Show in Files",
+      // The same, disabled for a file opened by an absolute path.
+      outsideFiles: "This file is outside the working directory, so it isn't in Files",
     },
   },
   // Terminals in a session page's tabs: shells on the session's device.
@@ -2228,10 +2332,6 @@ export const en = {
     closeFailed: "Couldn't close the terminal",
     search: {
       label: "Find in terminal",
-      placeholder: "Find",
-      previous: "Previous match",
-      next: "Next match",
-      close: "Close search",
     },
     linkHint: "Ctrl+click to open the link",
     linkHintMac: "⌘+click to open the link",

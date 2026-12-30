@@ -15,13 +15,28 @@
 // what is left without it. A
 // preview takes an absolute path too. A listing holds at most
 // `MAX_LISTED` entries; a preview of anything but a regular file is 415.
+// The two searches (`session-files-search.ts`) take the session's checks
+// in the same order, then refuse a query or pattern the device doesn't
+// take; one search runs per session at a time (a newer one supersedes the
+// one running), not counted among the device reads. A preset takes
+// ripgrep off the devices (`nosearch`) or makes searches time out
+// (`searchtimeout`).
 
 import { ApiError } from "../errors"
 import { httpError, readSessionFilePreviewResponse } from "../library-http"
-import { FILE_SIZE_HEADER, MAX_LISTED_ENTRIES, MAX_LISTED_LINK_TARGET_BYTES, MAX_PATH_BYTES, SESSION_FILE_REASONS as R } from "../session-files"
+import {
+  FILE_SIZE_HEADER,
+  MAX_LISTED_ENTRIES,
+  MAX_LISTED_LINK_TARGET_BYTES,
+  MAX_PATH_BYTES,
+  MAX_SEARCH_PATTERN_BYTES,
+  MAX_SEARCH_QUERY_BYTES,
+  SESSION_FILE_REASONS as R,
+} from "../session-files"
 import type { LibraryPreview, SessionFileEntry, SessionFilesService } from "../types"
 import { previewResponse } from "./library-content"
 import { deviceCwd, deviceTree, type DemoNode } from "./session-files-demo"
+import { InvalidPattern, searchContents, searchNames } from "./session-files-search"
 import type { MockSession } from "./sessions"
 import type { MockState } from "./state"
 
@@ -40,8 +55,25 @@ export function setMockFilesOffline(offline: boolean) {
 /** How long a read of a mount that doesn't answer takes before it is refused (`FILES_TIMEOUT`). */
 export const HANG_MS = 2_000
 
+/** How the devices search: as they should, without ripgrep (`FILES_SEARCH_UNAVAILABLE`), or never in time (`FILES_TIMEOUT`). */
+export type MockFileSearch = "ok" | "unavailable" | "timeout"
+
+/**
+ * How a device saves a file as an attachment: as it should, slowly (a
+ * minute, for the save's pending state), or refused as too large
+ * (`FILES_TOO_LARGE`), changed while it was read (`FILES_CHANGED`), or
+ * busy with another transfer (`FILES_BUSY`).
+ */
+export type MockFileSave = "ok" | "slow" | "tooLarge" | "changed" | "busy"
+
 export interface MockSessionFilesOptions {
   state: MockState
+  /** How the devices search (default "ok"). */
+  search?: MockFileSearch
+  /** How the devices save a file as an attachment (default "ok"). */
+  save?: MockFileSave
+  /** Stores a device's file as a new attachment of the session (the mock Library's `addDeviceFile`). */
+  addAttachment?: (sessionId: string, name: string, content: Uint8Array<ArrayBuffer>) => { attachmentId: string; name: string; sizeBytes: number }
   /** One of the signed-in user's sessions (throws not_found). */
   ownSession: (sessionId: string) => MockSession
   latency: () => number
@@ -225,13 +257,36 @@ function withinTargetBudget(entries: SessionFileEntry[]): SessionFileEntry[] {
 
 const bytesOrder = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0)
 
+/**
+ * Where a terminal of `session` starts for `directory` (a path as a
+ * preview takes it; empty for the working directory): its real path on
+ * the device, or the shell's words for why it can't go there; null for a
+ * malformed path.
+ */
+export function terminalDirectory(session: MockSession, directory: string): { at: string } | { refused: string } | null {
+  if (directory === "") return { at: session.cwd }
+  if (!wellFormedPreview(directory) || encoder.encode(directory).length > MAX_PATH_BYTES) return null
+  try {
+    const { node, at } = lookup(deviceTree(session.cwd), deviceCwd(session.cwd), directory, true)
+    if (node.kind !== "directory") return { refused: `cd: not a directory: ${directory}` }
+    if (node.unreadable) return { refused: `cd: permission denied: ${directory}` }
+    return { at }
+  } catch (error) {
+    if (!(error instanceof PathFault)) throw error
+    if (error.fault === "notFound") return { refused: `cd: no such file or directory: ${directory}` }
+    if (error.fault === "notDirectory") return { refused: `cd: not a directory: ${directory}` }
+    if (error.fault === "loop") return { refused: `cd: too many levels of symbolic links: ${directory}` }
+    return { refused: `cd: permission denied: ${directory}` }
+  }
+}
+
 export interface MockSessionFiles {
   service: SessionFilesService
   /** Takes every device's file service offline, or brings it back (the states panel's "offline while open"). */
   setOffline(offline: boolean): void
 }
 
-export function createMockSessionFiles({ state, ownSession, latency, onRead }: MockSessionFilesOptions): MockSessionFiles {
+export function createMockSessionFiles({ state, ownSession, latency, onRead, search = "ok", save = "ok", addAttachment }: MockSessionFilesOptions): MockSessionFiles {
   let offline = false
   const ownerOf = (s: MockSession) => state.projects.find((p) => p.projectId === s.projectId)?.owner
   const deviceOnline = (s: MockSession) => !offline && state.devices.some((d) => d.owner === ownerOf(s) && d.name === s.device && d.online)
@@ -275,6 +330,63 @@ export function createMockSessionFiles({ state, ownSession, latency, onRead }: M
       inFlight--
     }
   }
+
+  /** The search running for each session: a newer one supersedes it. */
+  const running = new Map<string, { superseded: boolean }>()
+
+  /**
+   * Runs a search of the session's working directory as the device does:
+   * the session's checks, the query's, then (after a while) `find` over the
+   * working directory, unless a newer search of the session came meanwhile
+   * or the call was canceled.
+   */
+  async function searchSession<T>(sessionId: string, input: string, maxBytes: number, signal: AbortSignal | undefined, find: (top: Directory) => T): Promise<T> {
+    const mine = { superseded: false }
+    const before = running.get(sessionId)
+    if (before) before.superseded = true
+    running.set(sessionId, mine)
+    try {
+      await sleep(latency() * 2, signal)
+      if (signal?.aborted) throw new ApiError("canceled", "The search was canceled.")
+      const session = readable(sessionId, "")
+      if (input === "" || encoder.encode(input).length > maxBytes || /[\n\r\0]/.test(input)) {
+        throw refusal("invalid_argument", "the query isn't one the device takes", R.invalidQuery)
+      }
+      if (search === "unavailable") throw refusal("failed_precondition", "ripgrep isn't installed on the device", R.searchUnavailable)
+      if (search === "timeout") {
+        await sleep(HANG_MS, signal)
+        if (signal?.aborted) throw new ApiError("canceled", "The search was canceled.")
+        throw refusal("unavailable", "the device didn't answer in time", R.timeout)
+      }
+      if (mine.superseded) throw refusal("aborted", "a newer search of the session replaced this one", R.searchSuperseded)
+      const top = lookup(deviceTree(session.cwd), deviceCwd(session.cwd), "", true).node as Directory
+      return find(top)
+    } finally {
+      if (running.get(sessionId) === mine) running.delete(sessionId)
+    }
+  }
+
+  /** The file at `path` (a preview's), as a save or a download reads it: its node, or the refusal. */
+  function fileAt(sessionId: string, path: string): { session: MockSession; node: DemoNode & { kind: "file" } } {
+    const session = readable(sessionId, path, true)
+    let node: Node
+    try {
+      node = lookup(deviceTree(session.cwd), deviceCwd(session.cwd), path, true, onRead).node as Node
+    } catch (error) {
+      if (!(error instanceof PathFault)) throw error
+      throw previewRefusal(error)
+    }
+    if (node.kind !== "file") throw refusal("invalid_argument", `${path} is not a regular file`, R.notRegular)
+    if (node.gone) throw notFound(path)
+    if (node.unreadable) throw refusal("permission_denied", `open ${path}: permission denied`, R.permissionDenied)
+    return { session, node }
+  }
+
+  /** The download URLs made, by session and path (the last 16). */
+  const downloads = new Map<string, string>()
+
+  /** The devices sending a file to the browser now: one transfer each, a second is busy. */
+  const transferring = new Set<string>()
 
   const service: SessionFilesService = {
     list: ({ sessionId, path, signal }) => deviceRead(async () => {
@@ -337,6 +449,61 @@ export function createMockSessionFiles({ state, ownSession, latency, onRead }: M
       headers.set(FILE_SIZE_HEADER, String(bytes.length))
       return readSessionFilePreviewResponse(new Response(res.body, { status: res.status, headers }))
     }, true),
+
+    search: async ({ sessionId, query, signal }) => {
+      const found = await searchSession(sessionId, query, MAX_SEARCH_QUERY_BYTES, signal, (top) => searchNames(top, query))
+      return { root: ownSession(sessionId).cwd, ...found }
+    },
+
+    downloadUrl: (sessionId, path) => {
+      // A data: URL of the whole file (the mock serves no HTTP), made once per file
+      // (a header renders it often); one it can't read downloads empty.
+      const key = `${sessionId}\n${path}`
+      const kept = downloads.get(key)
+      if (kept !== undefined) return kept
+      let content = new Uint8Array(0)
+      try {
+        content = fileAt(sessionId, path).node.content()
+      } catch {
+        // Refused: the browser's download is empty.
+      }
+      let binary = ""
+      for (let i = 0; i < content.length; i += 0x8000) binary += String.fromCharCode(...content.subarray(i, i + 0x8000))
+      const url = `data:application/octet-stream;base64,${btoa(binary)}`
+      if (downloads.size >= 16) downloads.delete(downloads.keys().next().value!)
+      downloads.set(key, url)
+      return url
+    },
+
+    saveAsAttachment: async ({ sessionId, path, signal }) => {
+      const { session, node } = fileAt(sessionId, path)
+      if (save === "busy" || transferring.has(session.device)) throw refusal("resource_exhausted", "the device is sending another file", R.busy)
+      transferring.add(session.device)
+      try {
+        // Read in chunks on the device, a while.
+        await sleep(save === "slow" ? 60_000 : latency() * 8, signal)
+        if (signal?.aborted) throw new ApiError("canceled", "The save was canceled.")
+        if (save === "tooLarge") throw refusal("resource_exhausted", "the file is larger than 2 GiB", R.tooLarge)
+        if (save === "changed") throw refusal("aborted", "the file changed while it was read", R.changed)
+        if (!addAttachment) throw new ApiError("internal", "no attachments here")
+        const name = path.slice(path.lastIndexOf("/") + 1)
+        return addAttachment(sessionId, name, node.content())
+      } finally {
+        transferring.delete(session.device)
+      }
+    },
+
+    searchContents: async ({ sessionId, signal, ...options }) => {
+      const found = await searchSession(sessionId, options.pattern, MAX_SEARCH_PATTERN_BYTES, signal, (top) => {
+        try {
+          return searchContents(top, options)
+        } catch (error) {
+          if (error instanceof InvalidPattern) throw refusal("invalid_argument", error.message, R.invalidQuery)
+          throw error
+        }
+      })
+      return { root: ownSession(sessionId).cwd, ...found }
+    },
   }
 
   if (typeof window !== "undefined") {

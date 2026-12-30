@@ -3,7 +3,7 @@
 // one row of one height in every state (loading, failed, gone, cleared, a
 // folder, a file):
 //
-//   [Back] icon  name · size · folder (· version) (i)   [state] [Rendered|Source] [Wrap] [actions]
+//   [Back] icon  name · size · folder (· version) (i)   [state] [Rendered|Source] [Find] [Wrap] [actions]
 //
 // The folder gives way first when the row is short, then the name; the
 // notes about what is shown ("only the first part", "too long to render")
@@ -15,7 +15,7 @@
 // (only ever through <img> from a blob: URL), a file without a preview,
 // loading, failures.
 
-import { ArrowLeftIcon, DownloadIcon, InfoIcon, TextWrapIcon, TriangleAlertIcon } from "lucide-react"
+import { ArrowLeftIcon, DownloadIcon, InfoIcon, SearchIcon, TextWrapIcon, TriangleAlertIcon } from "lucide-react"
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react"
 import { useTranslation } from "react-i18next"
 
@@ -23,11 +23,14 @@ import { CodeBlockBody, CodeBlockContainer } from "@/components/ai-elements/code
 import { fileLanguage } from "@/components/code/languages"
 import { useCodeLines } from "@/components/code/use-code-lines"
 import { InfoTip } from "@/components/info-tip"
+import { SegmentedSwitch } from "@/components/segmented-switch"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
+import type { FileLineRequest } from "@/lib/tab-panel"
 import { cn } from "@/lib/utils"
 
+import { useFindOpener, usePreviewTextFind } from "./preview-find-context"
 import { PreviewMarkdown } from "./preview-markdown"
 import type { TextView } from "./preview-read"
 import { usePreviewWrap, type WrapControl } from "./preview-wrap"
@@ -41,7 +44,8 @@ export const PREVIEW_HEADER_HEIGHT = "h-11"
  * The one row at a preview's top. `size`, `folder` and `extra` (an
  * attachment's version menu) follow the name, muted; `tip` ends that line;
  * `state` (why the file can't be read again now), `view` (the Markdown
- * switch), `wrap` (Wrap lines, see `WrapControl`) and `actions` stand at
+ * switch), `wrap` (Find and Wrap lines, which share one control, see
+ * `WrapControl`; Find only inside a `PreviewFind`) and `actions` stand at
  * the row's end.
  */
 export function PreviewHeader({
@@ -96,10 +100,13 @@ export function PreviewHeader({
         nothing. Short of room, the folder gives way first, then the
         version's text (its chevron stays), the size, and last the name,
         which keeps 4rem when it is longer. Each part's dot goes with it.
-        Clipped: nothing is ever drawn under the switch or the buttons.
+        Narrower still (a phone's header with the switch and five
+        buttons), the name truncates with an ellipsis to the line's width,
+        short or long, rather than being cut. Clipped: nothing is ever
+        drawn under the switch or the buttons.
       */}
       <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden" data-preview-title data-panel-meta>
-        <h2 className={cn("truncate text-sm font-medium", longName(name) ? "min-w-16" : "shrink-0")} title={name}>
+        <h2 className={cn("truncate text-sm font-medium", longName(name) ? "min-w-[min(4rem,100%)]" : "max-w-full shrink-0")} title={name}>
           {name}
         </h2>
         {folder !== undefined && (
@@ -131,16 +138,13 @@ export function PreviewHeader({
       ) : (
         view && <ViewSwitch source={view.source} onChange={view.onChange} />
       )}
+      {wrap && <FindButton control={wrap} />}
       {wrap && <WrapButton control={wrap} />}
       {actions && <div className="flex shrink-0 items-center gap-0.5">{actions}</div>}
     </header>
   )
 }
 
-/**
- * Wrap lines: an icon toggle, pressed while long lines wrap (the tab's
- * setting). Reserved: its room only, unseen and out of reach.
- */
 /**
  * An icon button of a preview's header row with the app's tooltip saying
  * what it does. `disabled`: the button takes no pointer, so its tooltip
@@ -155,6 +159,44 @@ export function HeaderTip({ label, disabled = false, children }: { label: string
   )
 }
 
+/**
+ * Find: opens the find box over the text. Its control is Wrap lines' (its
+ * room kept from the start, disabled while Markdown shows rendered).
+ * Reserved: its room only, unseen and out of reach.
+ */
+function FindButton({ control }: { control: Exclude<WrapControl, null> }) {
+  const { t } = useTranslation()
+  const open = useFindOpener()
+  if (!open) return null
+  const label = t("library.panel.find")
+  const reserved = control === "reserved"
+  const button = (
+    <Button
+      variant="ghost"
+      size="icon-sm"
+      className={cn(previewActionClass, reserved && "invisible")}
+      aria-label={reserved ? undefined : label}
+      aria-hidden={reserved || undefined}
+      inert={reserved}
+      disabled={control === "disabled"}
+      onClick={open}
+      data-preview-find={control}
+    >
+      <SearchIcon />
+    </Button>
+  )
+  if (reserved) return button
+  return (
+    <HeaderTip label={label} disabled={control === "disabled"}>
+      {button}
+    </HeaderTip>
+  )
+}
+
+/**
+ * Wrap lines: an icon toggle, pressed while long lines wrap (the tab's
+ * setting). Reserved: its room only, unseen and out of reach.
+ */
 function WrapButton({ control }: { control: Exclude<WrapControl, null> }) {
   const { t } = useTranslation()
   const { wrap, setWrap } = usePreviewWrap()
@@ -193,49 +235,40 @@ const longName = (name: string) => [...name].length > 8
 function ViewSwitch({ source, onChange, reserved = false }: { source: boolean; onChange: (source: boolean) => void; reserved?: boolean }) {
   const { t } = useTranslation()
   return (
-    // Reserved: its room only, unseen and out of reach.
-    <div
-      className={cn("flex shrink-0 rounded-md border p-0.5 text-xs text-muted-foreground", reserved && "invisible")}
-      role={reserved ? undefined : "group"}
-      aria-label={reserved ? undefined : t("library.panel.view")}
-      aria-hidden={reserved || undefined}
-      inert={reserved}
+    <SegmentedSwitch
+      label={t("library.panel.view")}
+      value={source ? "source" : "rendered"}
+      options={[
+        { value: "rendered", label: t("library.panel.rendered") },
+        { value: "source", label: t("library.panel.source") },
+      ]}
+      onChange={(value) => onChange(value === "source")}
+      reserved={reserved}
       data-preview-view={reserved ? undefined : true}
       data-preview-view-reserved={reserved || undefined}
-    >
-      {[false, true].map((showSource) => (
-        <button
-          key={String(showSource)}
-          type="button"
-          aria-pressed={source === showSource}
-          className={cn(
-            "rounded-sm px-2 py-0.5 outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
-            source === showSource ? "bg-muted text-foreground" : "hover:text-foreground",
-          )}
-          onClick={() => onChange(showSource)}
-        >
-          {t(showSource ? "library.panel.source" : "library.panel.rendered")}
-        </button>
-      ))}
-    </div>
+    />
   )
 }
 
 /**
  * The tip after the name about what is shown: only the first part of the
- * file, and Markdown too long to render. It holds nothing to press (a tip
- * goes when the pointer leaves its button). Null when there is nothing to say.
+ * file, Markdown too long to render, and a line asked for that isn't in
+ * what is shown (`pastLine`). It holds nothing to press (a tip goes when
+ * the pointer leaves its button). Null when there is nothing to say.
  */
 export function PreviewNotes({
   truncated,
   tooLong,
+  pastLine,
 }: {
   truncated: boolean
   tooLong: boolean
+  pastLine?: number
 }) {
   const { t } = useTranslation()
-  if (!truncated && !tooLong) return null
+  if (!truncated && !tooLong && pastLine === undefined) return null
   const label = [
+    pastLine !== undefined && t("library.panel.pastLine", { line: pastLine }),
     truncated && t("library.panel.truncated"),
     tooLong && t("library.panel.markdownTooLong"),
   ]
@@ -248,6 +281,7 @@ export function PreviewNotes({
       contentClassName="flex max-w-xs flex-col gap-1.5"
       content={
         <>
+          {pastLine !== undefined && <p data-past-line>{t("library.panel.pastLine", { line: pastLine })}</p>}
           {truncated && <p data-truncated>{t("library.panel.truncated")}</p>}
           {tooLong && <p data-markdown-too-long>{t("library.panel.markdownTooLong")}</p>}
         </>
@@ -333,8 +367,27 @@ export function NoPreview({
   )
 }
 
-/** Text: Markdown rendered (or its source, as the header's switch says), anything else colored by its name's language. */
-export function TextPreview({ name, text, view, source }: { name: string; text: string; view: TextView; source: boolean }) {
+/**
+ * Text: Markdown rendered (or its source, as the header's switch says),
+ * anything else colored by its name's language. `goTo`: a line of the
+ * code view to show and mark.
+ */
+export function TextPreview({
+  name,
+  text,
+  view,
+  source,
+  goTo,
+  onLineShown,
+}: {
+  name: string
+  text: string
+  view: TextView
+  source: boolean
+  goTo?: FileLineRequest
+  /** Told once a line request is shown (`goTo.seq`). */
+  onLineShown?: (seq: number) => void
+}) {
   return (
     <div className="flex flex-col" data-text-preview>
       {view.markdown && !source ? (
@@ -342,7 +395,7 @@ export function TextPreview({ name, text, view, source }: { name: string; text: 
           <PreviewMarkdown>{text}</PreviewMarkdown>
         </div>
       ) : (
-        <CodePreview text={text} name={name} />
+        <CodePreview text={text} name={name} goTo={goTo} onLineShown={onLineShown} />
       )}
     </div>
   )
@@ -353,9 +406,12 @@ export function TextPreview({ name, text, view, source }: { name: string; text: 
  * through the shared cache: a preview is seldom shown again as it is, and
  * would stay in memory. Past `HIGHLIGHT_MAX_CHARS`, plain only. Long lines
  * scroll sideways unless the tab wraps them; switching keeps the first line
- * in view first in view.
+ * in view first in view. The find box around searches it (`text-find.ts`).
+ * A line asked for (`goTo`) is marked, as long as it is the one asked for,
+ * and scrolled to about a third from the top: when the text first shows
+ * and each time it is asked for again.
  */
-function CodePreview({ text, name }: { text: string; name: string }) {
+function CodePreview({ text, name, goTo, onLineShown }: { text: string; name: string; goTo?: FileLineRequest; onLineShown?: (seq: number) => void }) {
   const language = fileLanguage(name)
   const lines = useCodeLines(text, language, { cache: false })
   const { wrap } = usePreviewWrap()
@@ -384,6 +440,42 @@ function CodePreview({ text, name }: { text: string; name: string }) {
     if (!scroller || !line) return
     scroller.scrollTop = line.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop
   }, [wrap])
+  // The mark: an attribute on the line's own element (the lines aren't rendered again for it).
+  const markedLine = goTo?.line
+  useLayoutEffect(() => {
+    const code = box.current?.querySelector("code")
+    if (!code) return
+    for (const marked of code.querySelectorAll("[data-line-mark]")) marked.removeAttribute("data-line-mark")
+    // Drawn again with new lines (a refreshed text): the line asked for may be another element.
+    if (markedLine !== undefined && markedLine <= lines.length) code.children[markedLine - 1]?.setAttribute("data-line-mark", "")
+  }, [markedLine, lines])
+  // Moves there once per request: a request handled before (the tab selected again) is left alone.
+  const shownRequest = useRef<number | null>(null)
+  const told = useRef(onLineShown)
+  useLayoutEffect(() => {
+    told.current = onLineShown
+  })
+  useLayoutEffect(() => {
+    if (!goTo || goTo.handled || shownRequest.current === goTo.seq) return
+    shownRequest.current = goTo.seq
+    told.current?.(goTo.seq)
+    const scroller = scrollerOf(box.current)
+    const line = box.current?.querySelector("code")?.children[goTo.line - 1]
+    if (!scroller || !line) return
+    const top = line.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop
+    scroller.scrollTop = Math.max(0, top - scroller.clientHeight / 3)
+    scroller.scrollLeft = 0
+    firstLine.current = firstLineInView(scroller, box.current!.querySelector("code")!)
+  }, [goTo])
+  usePreviewTextFind(
+    text,
+    {
+      code: () => box.current?.querySelector("code") ?? null,
+      scroller: () => scrollerOf(box.current),
+      firstLine: () => firstLine.current,
+    },
+    [lines, wrap],
+  )
   return (
     <div ref={box} className="contents">
       <CodeBlockContainer

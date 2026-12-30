@@ -89,6 +89,8 @@ export interface TerminalViewHooks {
   /** A key the terminal keeps for the page: the search box, or leaving for the tab. */
   onKey(action: "search" | "leave"): void
   onFocusChange(focused: boolean): void
+  /** A file's path in its output, ⌘/Ctrl+clicked: open it (at a line). */
+  onOpenPath(path: string, line?: number): void
 }
 
 /** A terminal's xterm instance, as thin as can be (`lib/terminal-xterm.ts`). */
@@ -243,6 +245,8 @@ export class TerminalManager {
   private readonly creatingIn = new Map<string, number>()
   private readonly abandoned = new Set<string>()
   private searching = new Set<string>()
+  /** Each terminal's way to open a path in its output (`setPathOpener`). */
+  private readonly pathOpeners = new Map<string, (path: string, line?: number) => void>()
   private focused: string | null = null
   /** Terminals to focus once their instance exists. */
   private readonly focusWhenReady = new Set<string>()
@@ -663,6 +667,7 @@ export class TerminalManager {
         if (focused) this.setFocused(id)
         else if (this.focused === id) this.setFocused(null)
       },
+      onOpenPath: (path, line) => this.pathOpeners.get(id)?.(path, line),
     }
     void this.createView(entry.info, hooks, this.style).then(
       (view) => {
@@ -879,6 +884,18 @@ export class TerminalManager {
    * and when the one that had focus is gone. Returns the function that
    * takes them back.
    */
+  /**
+   * How a terminal opens a path ⌘/Ctrl+clicked in its output: its tab's
+   * (the session's tab panel, the session's working directory). Returns the
+   * function that takes it back.
+   */
+  setPathOpener(terminalId: string, open: (path: string, line?: number) => void): () => void {
+    this.pathOpeners.set(terminalId, open)
+    return () => {
+      if (this.pathOpeners.get(terminalId) === open) this.pathOpeners.delete(terminalId)
+    }
+  }
+
   setPageHandlers(handlers: { leave: (terminalId: string) => void; focusLost: () => void }): () => void {
     this.leave = handlers.leave
     this.onFocusLost = handlers.focusLost
@@ -946,9 +963,11 @@ export class TerminalManager {
   /**
    * Starts a terminal in a session for the request `clientRequestId` (a
    * new tab's): the same id again after a failure retries it, and after a
-   * reload finds the terminal the first one made.
+   * reload finds the terminal the first one made. `directory`: where the
+   * shell starts (a path as a session file listing takes it); unset for
+   * the session's directory.
    */
-  create(sessionId: string, clientRequestId: string, size: TerminalSize) {
+  create(sessionId: string, clientRequestId: string, size: TerminalSize, directory?: string) {
     if (this.creations.get(clientRequestId)?.status === "pending") return
     this.creations.set(clientRequestId, { status: "pending" })
     this.creatingIn.set(sessionId, (this.creatingIn.get(sessionId) ?? 0) + 1)
@@ -973,7 +992,7 @@ export class TerminalManager {
       this.review()
       this.emit()
     }
-    this.service.createTerminal({ sessionId, clientRequestId, ...clampSize(size) }).then(
+    this.service.createTerminal({ sessionId, clientRequestId, ...clampSize(size), ...(directory ? { directory } : {}) }).then(
       (info) => settle({ status: "done", terminalId: info.terminalId }, info),
       (error: unknown) => settle({ status: "failed", error: error instanceof Error ? error : new Error(String(error)) }),
     )

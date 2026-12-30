@@ -21,6 +21,7 @@ const createView: CreateTerminalView = (info, hooks, style) =>
   import("@/lib/terminal-xterm").then(({ createXtermView }) =>
     createXtermView(info, hooks, style, {
       linkHint: (mac) => i18n.t(mac ? "terminal.linkHintMac" : "terminal.linkHint"),
+      pathHint: (mac) => i18n.t(mac ? "files.pathHintMac" : "files.pathHint"),
     }),
   )
 

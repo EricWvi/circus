@@ -13,9 +13,10 @@ import { DisabledReason } from "@/components/disabled-reason"
 import type { MessageAttachment } from "@/api/types"
 import { useComposerFiles } from "@/hooks/use-composer-files"
 import { useComposerDraft } from "@/state/composer-drafts"
-import type { ReactNode } from "react"
+import { useCallback, useRef, type ReactNode } from "react"
 
 import { AttachMenu, AttachmentList, DropHint } from "./composer-attachments"
+import { ComposerTargetBridge } from "./composer-target"
 
 /** Pasting keeps only text where there are no attachments: messages carry no inline files. */
 const textOnlyPaste = () => {}
@@ -83,6 +84,8 @@ export function SessionPrompt({
   attachTo?: string | null
 }) {
   const status = pending ? "submitted" : busy ? "streaming" : "ready"
+  const composer = useRef<HTMLDivElement>(null)
+  const composerField = useCallback(() => composer.current?.querySelector("textarea") ?? null, [])
   const draft = useComposerDraft(draftKey)
   // Files dropped or pasted become attachments of the session, which the
   // message carries once they are all uploaded.
@@ -113,7 +116,9 @@ export function SessionPrompt({
   // with another draft.
   return (
     <PromptInputProvider key={draftKey} initialInput={draft.initial}>
-      <div className="relative" {...(files && noFilesReason === null ? files.dropTarget : {})} data-composer>
+      {/* The page's Files tab puts paths in it (a main session's page). */}
+      <ComposerTargetBridge textarea={composerField} changed={draft.change} enabled={disabledReason === null} />
+      <div ref={composer} className="relative" {...(files && noFilesReason === null ? files.dropTarget : {})} data-composer>
       <PromptInput onSubmit={handleSubmit}>
         {files && (files.views.length > 0 || files.note !== null) && (
           <PromptInputHeader className="p-0">

@@ -83,6 +83,8 @@ import { codeScrollMemory, useToolCards } from "@/state/tool-cards"
 import { useModelSelectionOf } from "@/state/model-selections"
 import { useSessionWatch } from "@/state/use-session-watch"
 
+import { ComposerTargetProvider } from "./composer-target"
+import { TextPathLinks } from "./text-path-links"
 import { liveTaskPreview } from "./bgtask-preview"
 import { BgTaskContext, type BgTaskView } from "./bgtask-context"
 import { AgentLinksContext, type AgentLinks } from "./agent-context"
@@ -311,6 +313,7 @@ export function SessionView({
 
   const devices = useDevices()
   const composer = useRef<HTMLDivElement>(null)
+  const conversation = useRef<HTMLDivElement>(null)
   // After an action that hands the turn back to the user: a ring only when
   // the action came from the keyboard, and not at all after a touch, where
   // focusing a text field would pop up the on-screen keyboard.
@@ -597,7 +600,19 @@ export function SessionView({
         {/* A main session's terminals are tabs of the panel. */}
         <TerminalSession sessionId={sessionId} enabled={!agent} blocker={deviceBlocker}>
         {/* And its working directory on the device, as the Files tab. */}
-        <SessionFiles sessionId={sessionId} cwd={session.cwd} enabled={!agent} blocker={deviceBlocker} busy={busy}>
+        <SessionFiles sessionId={sessionId} title={session.title} device={session.device} cwd={session.cwd} enabled={!agent} blocker={deviceBlocker} busy={busy}>
+        {/* Its composer, where the Files tab puts a path; why it can't be typed in, in its own words. */}
+        <ComposerTargetProvider
+          reason={
+            watch.gone
+              ? t("session.gone")
+              : readOnly
+                ? t("session.readOnly.notice")
+                : session.state === "broken"
+                  ? t("session.broken.composerDisabled")
+                  : null
+          }
+        >
         <TabPanelLayout sessionId={sessionId} agent={agent}>
         <div className="relative flex h-full min-h-0 flex-col">
           <PageHeader
@@ -713,6 +728,9 @@ export function SessionView({
 
           <CodeScrollContext.Provider value={codeScroll}>
             <AlwaysShowMessageActions value={developerMode}>
+              {/* Paths written in it open in a file's tab on ⌘/Ctrl+click (a main session's page). */}
+              {!agent && <TextPathLinks target={conversation} />}
+              <div ref={conversation} className="contents" data-conversation>
               <Conversation className="min-h-0">
                 {/* content-size: the content size setting (index.css). The
                     side padding is in rem, the composer's px-4 at any content
@@ -853,6 +871,7 @@ export function SessionView({
                 <ConversationScrollButton aria-label={t("session.scrollToLatest")} />
                 <KeepBottomOnShrink />
               </Conversation>
+              </div>
             </AlwaysShowMessageActions>
           </CodeScrollContext.Provider>
 
@@ -969,6 +988,7 @@ export function SessionView({
           </div>
         </div>
         </TabPanelLayout>
+        </ComposerTargetProvider>
         </SessionFiles>
         </TerminalSession>
       </CodePreviewProvider>

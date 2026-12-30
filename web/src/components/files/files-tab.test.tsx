@@ -7,20 +7,21 @@
 import { act, cleanup, fireEvent, screen, within } from "@testing-library/react"
 import { useSyncExternalStore } from "react"
 import { MemoryRouter } from "react-router"
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { ApiError } from "@/api/errors"
 import { HANG_MS } from "@/api/mock/session-files"
-import { ETC_FILE, LINKS_OUT, LONG_DIRECTORY, MANY_LINKS, MANY_LINKS_COUNT, SHARED_LINK } from "@/api/mock/session-files-demo"
+import { DEEP_PATH, ETC_FILE, LINKS_OUT, LONG_DIRECTORY, MANY_LINKS, MANY_LINKS_COUNT, SHARED_LINK } from "@/api/mock/session-files-demo"
 import { SESSION_FILE_REASONS } from "@/api/session-files"
 import type { CircusClient, SessionFilesService } from "@/api/types"
 import { TabPanelLayout, TabPanelToggle } from "@/components/library/tab-panel"
 import { i18n } from "@/i18n/i18n"
-import { PANEL_WIDTH_KEY, TAB_PANEL_STORAGE_KEY } from "@/lib/tab-panel"
+import { EMPTY_TREE, PANEL_WIDTH_KEY, savePanel, TAB_PANEL_STORAGE_KEY, type StoredTab } from "@/lib/tab-panel"
+import { findBox, occurrences, preloadTextFind, pressFindKey, stubHighlights } from "@/test/find"
 import { advance, renderWithBackend } from "@/test/render"
 
 import { SessionFiles } from "./files-context"
-import { MAX_FILE_READS, readsInFlight } from "./use-session-files"
+import { MAX_FILE_READS, readsInFlight, UNAVAILABLE_RETRY_MS } from "./use-session-files"
 import type { FilesBlocker } from "./files-info"
 
 /** What the page tells the tabs, changed by the tests. */
@@ -38,7 +39,7 @@ const subscribe = (l: () => void) => {
 function Page() {
   const { blocker, busy } = useSyncExternalStore(subscribe, () => page)
   return (
-    <SessionFiles sessionId="web-vite" cwd="/home/eric/src/circus" enabled blocker={blocker} busy={busy}>
+    <SessionFiles sessionId="web-vite" title="Vite" device="mac" cwd="/home/eric/src/circus" enabled blocker={blocker} busy={busy}>
       <TabPanelLayout sessionId="web-vite">
         <TabPanelToggle />
       </TabPanelLayout>
@@ -77,6 +78,19 @@ async function renderPage(change?: (real: SessionFilesService) => Partial<Sessio
         preview: (req) => {
           calls.push(`preview:${req.path}`)
           return changed.preview(req)
+        },
+        search: (req) => {
+          calls.push(`search:${req.query}`)
+          return changed.search(req)
+        },
+        searchContents: (req) => {
+          calls.push(`searchContents:${req.pattern}`)
+          return changed.searchContents(req)
+        },
+        downloadUrl: changed.downloadUrl,
+        saveAsAttachment: (req) => {
+          calls.push(`save:${req.path}`)
+          return changed.saveAsAttachment(req)
         },
       },
     }
@@ -1062,13 +1076,15 @@ describe("Collapse all", () => {
     expect(buttons()).toEqual(["Search files", "Collapse all"])
   })
 
-  it("has a Search placeholder that looks enabled and does nothing when pressed", async () => {
+  it("has Search turn the search row on, the tree and its reads left as they are until something is typed", async () => {
     const { calls } = await renderPage()
     await openFiles()
     const before = { names: names(), tabs: tabTitles(), calls: calls.length }
     expect(search()).toHaveProperty("disabled", false)
     fireEvent.click(search())
     await advance(500)
+    expect(search().getAttribute("aria-pressed")).toBe("true")
+    expect(panel().querySelector("[data-files-search-row]")).not.toBeNull()
     expect({ names: names(), tabs: tabTitles(), calls: calls.length }).toEqual(before)
   })
 
@@ -1137,8 +1153,9 @@ describe("a file's tab", () => {
     const wrapButton = () => header().querySelector<HTMLButtonElement>("[data-preview-wrap]")
     expect(wrapButton()!.getAttribute("aria-pressed")).toBe("false")
     expect(content().querySelector<HTMLElement>("[data-code-preview]")!.dataset.wrap).toBe("false")
-    // At the row's end: the header has no actions after it.
-    expect(header().lastElementChild!.contains(wrapButton())).toBe(true)
+    // At the row's end but for the file's actions after it (Save as attachment, Download, Show in Files).
+    expect(header().lastElementChild!.previousElementSibling!.contains(wrapButton())).toBe(true)
+    expect(header().lastElementChild!.querySelector("[data-show-in-files]")).not.toBeNull()
     fireEvent.click(wrapButton()!)
     await advance(500)
     cleanup()
@@ -1151,7 +1168,7 @@ describe("a file's tab", () => {
     expect(wrapButton()).toBeNull()
   })
 
-  it("opens at the end of the row, titled by its name, with its size and directory, no Refresh and no Download; again, it selects its tab", async () => {
+  it("opens at the end of the row, titled by its name, with its size and directory, Download and no Refresh; again, it selects its tab", async () => {
     await renderPage()
     await openFiles()
     await openFile("src/server/handler.go")
@@ -1160,7 +1177,8 @@ describe("a file's tab", () => {
     expect(header().querySelector("h2")!.textContent).toBe("handler.go")
     expect(header().querySelector("[data-panel-folder]")!.textContent).toBe("src/server")
     expect(header().querySelector("[data-panel-size]")!.textContent).toMatch(/B$/)
-    expect(within(header()).queryByRole("link")).toBeNull()
+    // Download is the only link: the file from the session's download route.
+    expect(within(header()).getAllByRole("link").map((link) => [link.getAttribute("aria-label"), link.getAttribute("download")])).toEqual([["Download", "handler.go"]])
     // Refresh is in the tab's menu.
     expect(within(header()).queryByRole("button", { name: "Refresh" })).toBeNull()
     const code = content().querySelector<HTMLElement>("[data-code-preview]")!
@@ -1323,5 +1341,263 @@ describe("a file's tab", () => {
     release!()
     await advance(50)
     expect(code().textContent).toContain("// v2")
+  })
+})
+
+/** Keeps a panel for the page to find as it renders: `tabs`, shown, with `selected` selected. */
+function storePanel(tabs: StoredTab[], selected: string) {
+  savePanel("web-vite", { shown: true, maximized: false, tabs, order: tabs.map((tab) => tab.id), selected })
+}
+const fileTab = (path: string): StoredTab => ({ id: `file-${path.length}`, kind: "file", path })
+const keptPanel = () => JSON.parse(localStorage.getItem(TAB_PANEL_STORAGE_KEY)!)["web-vite"]
+
+describe("finding text in a file's tab", () => {
+  let highlights: ReturnType<typeof stubHighlights>
+  beforeAll(() => preloadTextFind())
+  beforeEach(() => {
+    highlights = stubHighlights()
+  })
+  afterEach(() => highlights.restore())
+
+  it("opens with the find key, marks and counts the matches, and keeps them as Wrap lines switches", async () => {
+    storePanel([fileTab("src/server/handler.go")], fileTab("src/server/handler.go").id)
+    await renderPage()
+    const code = content().querySelector<HTMLElement>("[data-code-preview]")!
+    content().focus()
+    pressFindKey(content())
+    await advance(50)
+    const box = () => findBox(content())!
+    expect(document.activeElement).toBe(box().input)
+    fireEvent.change(box().input, { target: { value: "ERR" } })
+    await advance(50)
+    const total = occurrences(code, "err")
+    expect(total).toBe(6)
+    expect(box().count()).toBe(`1 of ${total}`)
+    expect(highlights.marked("find-match").map((text) => text.toLowerCase())).toEqual(Array(total).fill("err"))
+    fireEvent.keyDown(box().input, { key: "Enter" })
+    await advance(50)
+    expect(box().count()).toBe(`2 of ${total}`)
+    const current = highlights.marked("find-current")
+    // Wrapped: the box stays, and the marks are drawn again over the same text.
+    fireEvent.click(content().querySelector<HTMLButtonElement>("[data-preview-wrap]")!)
+    await advance(50)
+    expect(code.dataset.wrap).toBe("true")
+    expect(box().count()).toBe(`2 of ${total}`)
+    expect(highlights.marked("find-match")).toHaveLength(total)
+    expect(highlights.marked("find-current")).toEqual(current)
+    fireEvent.keyDown(box().input, { key: "Escape" })
+    await advance(50)
+    expect(findBox(content())).toBeNull()
+    expect(document.activeElement).toBe(content())
+  })
+
+  it("leaves the find key alone where the file isn't text", async () => {
+    storePanel([fileTab("assets/logo.png")], fileTab("assets/logo.png").id)
+    await renderPage()
+    expect(content().querySelector("[data-preview-find]")).toBeNull()
+    content().focus()
+    expect(pressFindKey(content())).toBe(true)
+    await advance(50)
+    expect(findBox(content())).toBeNull()
+  })
+})
+
+describe("Show in Files", () => {
+  const showButton = () => content().querySelector<HTMLButtonElement>("[data-show-in-files]")!
+
+  it("stands at the header's end from the start, and opens a Files tab at the end of the row with every directory on the way expanded and the file's row focused", async () => {
+    storePanel([fileTab(DEEP_PATH)], fileTab(DEEP_PATH).id)
+    // A directory deep on the way comes last: the rows above it are there first.
+    let release: (() => void) | null = null
+    const { calls } = await renderPage((real) => ({
+      list: async (req) => {
+        if (req.path === "src/lib/deep/a/b") await held(new Promise<void>((resolve) => (release = resolve)), req.signal)
+        return real.list(req)
+      },
+    }))
+    const header = content().querySelector<HTMLElement>("[data-preview-header]")!
+    expect(header.lastElementChild!.contains(showButton())).toBe(true)
+    expect(showButton().getAttribute("aria-label")).toBe("Show in Files")
+    expect(showButton().disabled).toBe(false)
+    fireEvent.click(showButton())
+    await advance(50)
+    expect(tabTitles()).toEqual(["innermost_module_with_a_long_name.rs", "Files"])
+    expect(selectedTab()).toBe("Files")
+    // Meanwhile no row takes focus, and the file is still the current row.
+    expect(item("src/lib/deep/a").getAttribute("aria-expanded")).toBe("true")
+    expect(document.activeElement).toBe(content())
+    expect(items().some((row) => row.hasAttribute("data-tab-autofocus"))).toBe(false)
+    release!()
+    await advance(50)
+    const dirs = ["src", "src/lib", "src/lib/deep", "src/lib/deep/a", "src/lib/deep/a/b", "src/lib/deep/a/b/c", "src/lib/deep/a/b/c/d", "src/lib/deep/a/b/c/d/e", "src/lib/deep/a/b/c/d/e/f"]
+    for (const dir of dirs) expect(item(dir).getAttribute("aria-expanded")).toBe("true")
+    // Read as the tree does: each directory once, together.
+    for (const dir of dirs) expect(calls.filter((call) => call === `list:${dir}`)).toHaveLength(1)
+    const row = item(DEEP_PATH)
+    expect(row.getAttribute("aria-selected")).toBe("true")
+    expect(row.tabIndex).toBe(0)
+    expect(document.activeElement).toBe(row)
+    // Kept with the tab, without the request.
+    await advance(500)
+    const keptTree = keptPanel().tabs.find((tab: StoredTab) => tab.kind === "files").tree
+    expect(keptTree).toEqual({ expanded: dirs, active: DEEP_PATH, scrollTop: 0 })
+  })
+
+  it("keeps Collapse all, at the same place, from taking a double click's second click or a click right after the row was shown; a key's press it takes", async () => {
+    storePanel(
+      [{ id: "files-1", kind: "files", tree: { ...EMPTY_TREE, expanded: ["docs"] } }, fileTab("src/server/handler.go")],
+      fileTab("src/server/handler.go").id,
+    )
+    await renderPage()
+    fireEvent.click(showButton(), { detail: 1 })
+    await advance(50)
+    const collapse = () => panel().querySelector<HTMLButtonElement>("[data-files-collapse]")!
+    const expanded = () => ["docs", "src", "src/server"].map((dir) => item(dir).getAttribute("aria-expanded"))
+    expect(expanded()).toEqual(["true", "true", "true"])
+    // The double click's second click lands here: ignored.
+    fireEvent.click(collapse(), { detail: 2 })
+    await advance(50)
+    expect(expanded()).toEqual(["true", "true", "true"])
+    // A single click within 500 ms of the row shown: ignored too.
+    fireEvent.click(collapse(), { detail: 1 })
+    await advance(50)
+    expect(expanded()).toEqual(["true", "true", "true"])
+    // A key's press (a click of no pointer) is never ignored.
+    fireEvent.click(collapse(), { detail: 0 })
+    await advance(50)
+    expect(tree().querySelector("[aria-expanded=true]")).toBeNull()
+    expect(document.activeElement).toBe(item("src"))
+  })
+
+  it("keeps Collapse all from a double click's second click however long after the row was shown", async () => {
+    storePanel([fileTab("src/server/handler.go")], fileTab("src/server/handler.go").id)
+    await renderPage()
+    fireEvent.click(showButton(), { detail: 1 })
+    await advance(50)
+    // Past the half second: only the click's count tells.
+    await advance(1000)
+    const collapse = () => panel().querySelector<HTMLButtonElement>("[data-files-collapse]")!
+    fireEvent.click(collapse(), { detail: 2 })
+    await advance(50)
+    expect(item("src").getAttribute("aria-expanded")).toBe("true")
+    expect(document.activeElement).toBe(item("src/server/handler.go"))
+    fireEvent.click(collapse(), { detail: 1 })
+    await advance(50)
+    expect(tree().querySelector("[aria-expanded=true]")).toBeNull()
+  })
+
+  it("lets Collapse all take a click once the row shown is half a second old", async () => {
+    storePanel([fileTab("src/server/handler.go")], fileTab("src/server/handler.go").id)
+    await renderPage()
+    fireEvent.click(showButton(), { detail: 1 })
+    await advance(50)
+    await advance(500)
+    fireEvent.click(panel().querySelector<HTMLButtonElement>("[data-files-collapse]")!, { detail: 1 })
+    await advance(50)
+    expect(tree().querySelector("[aria-expanded=true]")).toBeNull()
+  })
+
+  it("selects the Files tab there is, keeping what it has expanded", async () => {
+    storePanel(
+      [{ id: "files-1", kind: "files", tree: { ...EMPTY_TREE, expanded: ["docs"], active: "docs" } }, fileTab("src/server/handler.go")],
+      fileTab("src/server/handler.go").id,
+    )
+    await renderPage()
+    fireEvent.click(showButton())
+    await advance(50)
+    expect(tabTitles()).toEqual(["Files", "handler.go"])
+    expect(selectedTab()).toBe("Files")
+    expect(item("docs").getAttribute("aria-expanded")).toBe("true")
+    expect(item("src").getAttribute("aria-expanded")).toBe("true")
+    expect(item("src/server").getAttribute("aria-expanded")).toBe("true")
+    expect(document.activeElement).toBe(item("src/server/handler.go"))
+    expect(item("docs").tabIndex).toBe(-1)
+  })
+
+  it("finds out the links on the way: a link out of the folder, and a link inside it", async () => {
+    const path = `${LINKS_OUT.directory}/${SHARED_LINK.name}/summary.md`
+    storePanel([fileTab(path)], fileTab(path).id)
+    await renderPage()
+    fireEvent.click(showButton())
+    await advance(50)
+    expect(item(LINKS_OUT.directory).dataset.kind).toBe("directory")
+    expect(item(`${LINKS_OUT.directory}/${SHARED_LINK.name}`).dataset.kind).toBe("directory")
+    expect(document.activeElement).toBe(item(path))
+    await advance(500)
+    const keptTree = keptPanel().tabs.find((tab: StoredTab) => tab.kind === "files").tree
+    expect(keptTree.links).toEqual([
+      { path: LINKS_OUT.directory, kind: "directory" },
+      { path: `${LINKS_OUT.directory}/${SHARED_LINK.name}`, kind: "directory" },
+    ])
+  })
+
+  it("stops at a directory on the way that can't be read, which says why", async () => {
+    storePanel([fileTab("private/secrets.env")], fileTab("private/secrets.env").id)
+    await renderPage()
+    fireEvent.click(showButton())
+    await advance(50)
+    const row = item("private")
+    expect(document.activeElement).toBe(row)
+    expect(row.getAttribute("aria-selected")).toBe("true")
+    const note = document.getElementById(row.getAttribute("aria-describedby")!)!
+    expect(note.dataset.filesFailed).toBe("private")
+    expect(note.textContent).toContain(i18n.t("files.reasons.permissionDenied"))
+  })
+
+  it("is disabled for a file outside the working directory, and its tooltip says why", async () => {
+    storePanel([fileTab(ETC_FILE)], fileTab(ETC_FILE).id)
+    await renderPage()
+    expect(showButton().disabled).toBe(true)
+    fireEvent.pointerMove(showButton().parentElement!, { pointerType: "mouse" })
+    await advance(800)
+    expect(screen.getByRole("tooltip").textContent).toBe("This file is outside the working directory, so it isn't in Files")
+    expect(tabTitles()).toEqual(["hosts"])
+  })
+})
+
+describe("a search that failed with the files out of reach", () => {
+  it("runs again when the reason goes, its failure saying nothing more meanwhile", async () => {
+    let offline = true
+    await renderPage((real) => ({
+      search: async (req) => {
+        if (offline) throw new ApiError("unavailable", "offline", undefined, { reason: SESSION_FILE_REASONS.deviceOffline })
+        return real.search(req)
+      },
+    }))
+    await openFiles()
+    setPage({ blocker: "offline" })
+    fireEvent.click(panel().querySelector("[data-files-search]")!)
+    await advance(50)
+    fireEvent.change(panel().querySelector("[data-files-search-input]")!, { target: { value: "handler" } })
+    await advance(400)
+    expect(panel().querySelector("[data-files-unavailable]")!.textContent).toBe("The device is offline. What's shown is read again when it reconnects.")
+    // Back: the search runs again by itself, and its results come.
+    offline = false
+    setPage({ blocker: null })
+    await advance(50)
+    expect(panel().querySelector("[data-files-unavailable]")).toBeNull()
+    expect(panel().querySelector("[data-search-path='src/server/handler.go']")).not.toBeNull()
+  })
+
+  it("runs again while a failure says the device can't be reached and the page doesn't know why", async () => {
+    let offline = true
+    await renderPage((real) => ({
+      search: async (req) => {
+        if (offline) throw new ApiError("unavailable", "offline", undefined, { reason: SESSION_FILE_REASONS.deviceOffline })
+        return real.search(req)
+      },
+    }))
+    await openFiles()
+    fireEvent.click(panel().querySelector("[data-files-search]")!)
+    await advance(50)
+    fireEvent.change(panel().querySelector("[data-files-search-input]")!, { target: { value: "handler" } })
+    await advance(400)
+    expect(panel().querySelector("[data-files-unavailable]")).not.toBeNull()
+    offline = false
+    await advance(UNAVAILABLE_RETRY_MS)
+    // The poll's search, sent at once.
+    await advance(50)
+    expect(panel().querySelector("[data-files-unavailable]")).toBeNull()
+    expect(panel().querySelector("[data-search-path='src/server/handler.go']")).not.toBeNull()
   })
 })

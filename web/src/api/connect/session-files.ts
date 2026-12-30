@@ -1,17 +1,18 @@
-// A session's working directory against the control plane: the listing is
-// SessionFileService.ListSessionFiles over Connect; the preview is plain
-// HTTP (`fetchSessionFilePreview` in `library-http.ts`).
+// A session's working directory against the control plane: the listing
+// and the two searches are SessionFileService over Connect; the preview is
+// plain HTTP (`fetchSessionFilePreview` in `library-http.ts`).
 
 import { createClient, type Transport } from "@connectrpc/connect"
 import {
   SessionFileEntry_Kind,
   SessionFileService as SessionFileServiceDesc,
   type ListSessionFilesResponse,
+  type SearchSessionFileContentsResponse,
   type SessionFileEntry as ProtoEntry,
 } from "@circus/proto/circus/v1/session_file_pb"
 
-import { fetchSessionFilePreview } from "../library-http"
-import type { SessionFileEntry, SessionFileListing, SessionFilesService } from "../types"
+import { fetchSessionFilePreview, sessionFileDownloadPath } from "../library-http"
+import type { SessionFileContentSearch, SessionFileEntry, SessionFileListing, SessionFilesService } from "../types"
 import { call } from "./call"
 
 const KINDS: Record<SessionFileEntry_Kind, SessionFileEntry["kind"]> = {
@@ -40,10 +41,39 @@ export function toListing(res: ListSessionFilesResponse): SessionFileListing {
   return { root: res.root, entries: res.entries.map(toEntry), truncated: res.truncated }
 }
 
+export function toContentSearch(res: SearchSessionFileContentsResponse): SessionFileContentSearch {
+  return {
+    root: res.root,
+    files: res.files.map((file) => ({
+      path: file.path,
+      lines: file.lines.map((line) => ({
+        line: line.line,
+        text: line.text,
+        ranges: line.ranges.map((range) => ({ start: range.start, end: range.end })),
+        cut: line.cut,
+      })),
+    })),
+    truncated: res.truncated,
+  }
+}
+
 export function createConnectSessionFiles(transport: Transport): SessionFilesService {
   const client = createClient(SessionFileServiceDesc, transport)
   return {
     list: ({ sessionId, path, signal }) => call(async () => toListing(await client.listSessionFiles({ sessionId, path }, { signal }))),
     preview: fetchSessionFilePreview,
+    search: ({ sessionId, query, signal }) =>
+      call(async () => {
+        const res = await client.searchSessionFiles({ sessionId, query }, { signal })
+        return { root: res.root, paths: res.paths, truncated: res.truncated }
+      }),
+    searchContents: ({ sessionId, pattern, caseSensitive, wholeWord, regex, signal }) =>
+      call(async () => toContentSearch(await client.searchSessionFileContents({ sessionId, pattern, caseSensitive, wholeWord, regex }, { signal }))),
+    downloadUrl: sessionFileDownloadPath,
+    saveAsAttachment: ({ sessionId, path, signal }) =>
+      call(async () => {
+        const res = await client.saveSessionFileAsAttachment({ sessionId, path }, { signal })
+        return { attachmentId: res.attachmentId, name: res.name, sizeBytes: Number(res.sizeBytes) }
+      }),
   }
 }

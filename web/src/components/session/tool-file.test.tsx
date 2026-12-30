@@ -87,7 +87,7 @@ async function renderOnPage(ui: ReactNode, { agent = false, blocker = null }: { 
   )
   await renderWithBackend(
     <MemoryRouter>
-      {agent ? panel : <SessionFilesInfoProvider info={{ sessionId: SESSION, cwd, blocker, turnsEnded: 0 }}>{panel}</SessionFilesInfoProvider>}
+      {agent ? panel : <SessionFilesInfoProvider info={{ sessionId: SESSION, title: "Vite", device: "mac", cwd, blocker, turnsEnded: 0 }}>{panel}</SessionFilesInfoProvider>}
     </MemoryRouter>,
     { state },
   )
@@ -283,5 +283,71 @@ describe("on an agent's page", () => {
     expect(document.querySelector("[data-tool-file], [data-tool-header]")).toBeNull()
     expect(screen.getByRole("button", { name: /^Read\s+\/w\/a\.go/ }).parentElement!.hasAttribute("data-tool-call")).toBe(true)
     expect(screen.getByText("c.go").tagName).toBe("SPAN")
+  })
+})
+
+describe("opening at a line", () => {
+  /** The line each stored file tab was asked for, by path. */
+  const lines = () =>
+    Object.fromEntries(
+      (JSON.parse(localStorage.getItem(TAB_PANEL_STORAGE_KEY) ?? "{}")[SESSION]?.tabs ?? [])
+        .filter((tab: { kind: string }) => tab.kind === "file")
+        .map((tab: { path: string; goTo?: { line: number } }) => [tab.path, tab.goTo?.line ?? null]),
+    )
+
+  it("opens a Read at its offset, an Edit, a Write and a notebook without a line", async () => {
+    await renderOnPage(
+      <>
+        <Card event={call("r1", "Read", { file_path: `${cwd}/src/main.ts`, offset: 120, limit: 40 })} />
+        <Card event={call("r2", "Read", { file_path: `${cwd}/src/lib/hooks.ts` })} />
+        <Card event={call("e1", "Edit", { file_path: `${cwd}/README.md`, old_string: "a", new_string: "b" })} />
+        <Card event={call("w1", "Write", { file_path: `${cwd}/docs/new.md`, content: "x" })} />
+        <Card event={call("n1", "NotebookEdit", { notebook_path: `${cwd}/notes.ipynb`, new_source: "x" })} />
+      </>,
+    )
+    for (const name of ["src/main.ts", "src/lib/hooks.ts", "README.md", "docs/new.md", "notes.ipynb"]) {
+      fireEvent.click(fileName(screen.getAllByText((_, el) => el?.getAttribute("data-tool-file")?.endsWith(name.split("/").at(-1)!) ?? false)[0]!.textContent!))
+      await advance(50)
+    }
+    expect(lines()).toEqual({ "src/main.ts": 120, "src/lib/hooks.ts": null, "README.md": null, "docs/new.md": null, "notes.ipynb": null })
+  })
+
+  it("opens a group's row of one Read at its offset, as the card would", async () => {
+    await renderOnPage(<Group items={[call("r1", "Read", { file_path: `${cwd}/src/main.ts`, offset: "7" })]} />)
+    fireEvent.click(fileName("main.ts"))
+    await advance(50)
+    expect(lines()).toEqual({ "src/main.ts": 7 })
+  })
+
+  it("opens a Codex change at its first changed line: an update's by its hunk, an added file's first, a deleted file's none", async () => {
+    const update = { path: "src/server/handler.go", kind: "update" as const, movePath: "", diff: "@@ -12,7 +14,8 @@ func x() {\n context\n context\n-old\n+new\n" }
+    const added = { path: "docs/added.md", kind: "add" as const, movePath: "", diff: "# Added\n" }
+    const deleted = { path: "docs/old.md", kind: "delete" as const, movePath: "", diff: "# Old\n" }
+    const moved = { path: "a/old.ts", kind: "update" as const, movePath: "b/new.ts", diff: "@@ -3,2 +3,2 @@\n-x\n+y\n" }
+    await renderOnPage(<CodexItemCard agent="codex" event={codex([update, added, deleted, moved] as ReturnType<typeof change>[])} />)
+    for (const name of ["src/server/handler.go", "docs/added.md", "docs/old.md", "b/new.ts"]) {
+      fireEvent.click(fileName(name))
+      await advance(50)
+    }
+    expect(lines()).toEqual({ "src/server/handler.go": 16, "docs/added.md": 1, "docs/old.md": null, "b/new.ts": 3 })
+  })
+
+  it("opens a single change's file from its title, and from a group's row of it, at its first changed line", async () => {
+    const one = { path: "src/main.ts", kind: "update" as const, movePath: "", diff: "@@ -40,3 +41,3 @@\n-a\n+b\n" }
+    const item = codex([one])
+    await renderOnPage(
+      <>
+        <CodexItemCard agent="codex" event={item} />
+      </>,
+    )
+    fireEvent.click(screen.getAllByRole("button", { name: "Open src/main.ts in a tab" })[0]!)
+    await advance(50)
+    expect(lines()).toEqual({ "src/main.ts": 41 })
+    cleanup()
+    localStorage.removeItem(TAB_PANEL_STORAGE_KEY)
+    await renderOnPage(<Group items={[{ ...item, kind: "codex_item" } as unknown as ToolGroupItem]} />)
+    fireEvent.click(screen.getByRole("button", { name: "Open src/main.ts in a tab" }))
+    await advance(50)
+    expect(lines()).toEqual({ "src/main.ts": 41 })
   })
 })

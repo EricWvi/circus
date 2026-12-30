@@ -196,6 +196,10 @@ export const fetchPreview = ({ signal, ...target }: LibraryPreviewTarget & { sig
   fetchPreviewAt(libraryPreviewPath(target), signal, readPreviewResponse)
 
 /** Where a file of a session's working directory is previewed. */
+/** Where a whole file of a session's device downloads (the browser's own download: a link's `href`). */
+export const sessionFileDownloadPath = (sessionId: string, path: string) =>
+  `/v1/sessions/${encodeURIComponent(sessionId)}/files/download?path=${encodeURIComponent(path)}`
+
 export const sessionFilePreviewPath = (sessionId: string, path: string) =>
   `/v1/sessions/${encodeURIComponent(sessionId)}/files/preview?path=${encodeURIComponent(path)}`
 

@@ -5,12 +5,13 @@
 // right; and, while it can't be reached, one line floating at its bottom
 // over what it showed, dimmed.
 
-import { ChevronDownIcon, ChevronUpIcon, SquareTerminalIcon, XIcon } from "lucide-react"
+import { SquareTerminalIcon } from "lucide-react"
 import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
 
+import { useFileOpener } from "@/components/files/open-file"
+import { FindBox, type FindDirection } from "@/components/find-box"
 import { Button } from "@/components/ui/button"
-import { Input } from "@/components/ui/input"
 import { TERMINAL_PADDING } from "@/lib/terminal-size"
 import { cn } from "@/lib/utils"
 import { useTerminalManager, useTerminals } from "@/state/use-terminals"
@@ -37,6 +38,22 @@ export function TerminalTabContent({ tab, visible }: { tab: TerminalTab; visible
     manager.attach(id, element)
     return () => manager.detach(id, element)
   }, [manager, id])
+
+  // A file's path ⌘/Ctrl+clicked in its output opens in the session's tab
+  // panel, relative to the session's working directory.
+  const opener = useFileOpener()
+  const latestOpener = useRef(opener)
+  useEffect(() => {
+    latestOpener.current = opener
+  })
+  useEffect(
+    () =>
+      manager.setPathOpener(id, (path, line) => {
+        const tabPath = latestOpener.current?.tabPath(path)
+        if (tabPath) latestOpener.current?.open(tabPath, line)
+      }),
+    [manager, id],
+  )
 
   // Shown (its tab selected in the shown panel), it may be watched: the
   // manager subscribes it while its session is on screen and the page is
@@ -109,75 +126,31 @@ export function TerminalTabContent({ tab, visible }: { tab: TerminalTab; visible
 }
 
 /**
- * Finds text in the terminal's screen and scrollback, floating at its top
- * right (it takes no room): Enter and Shift+Enter (and its buttons) go to
- * the next and the previous match; Escape closes it and gives focus back to
- * the terminal.
+ * Finds text in the terminal's screen and scrollback, in the find box
+ * floating at its top right; closing it gives focus back to the terminal.
  */
 function TerminalSearch({ terminalId }: { terminalId: string }) {
   const { t } = useTranslation()
   const manager = useTerminalManager()
   const [term, setTerm] = useState("")
   const [missing, setMissing] = useState(false)
-  const input = useRef<HTMLInputElement>(null)
 
-  useEffect(() => {
-    input.current?.focus()
-    input.current?.select()
-  }, [])
-
-  const find = (direction: "next" | "previous", value = term) => {
+  const find = (direction: FindDirection, value = term) => {
     const found = manager.find(terminalId, value, direction)
     setMissing(value !== "" && !found)
   }
-  const close = () => manager.closeSearch(terminalId)
 
   return (
-    <div
-      role="search"
-      aria-label={t("terminal.search.label")}
-      className="absolute top-2 right-5 z-10 flex items-center gap-0.5 rounded-lg border bg-popover p-1 text-popover-foreground shadow-md"
-      data-terminal-search
-    >
-      <Input
-        ref={input}
-        value={term}
-        placeholder={t("terminal.search.placeholder")}
-        aria-label={t("terminal.search.label")}
-        aria-invalid={missing || undefined}
-        spellCheck={false}
-        autoComplete="off"
-        className="h-7 w-44 text-sm"
-        onChange={(event) => {
-          setTerm(event.target.value)
-          find("next", event.target.value)
-        }}
-        onKeyDown={(event) => {
-          if (event.key === "Escape") {
-            event.preventDefault()
-            event.stopPropagation()
-            close()
-          } else if (event.key === "Enter") {
-            event.preventDefault()
-            find(event.shiftKey ? "previous" : "next")
-          }
-        }}
-      />
-      <Button
-        variant="ghost"
-        size="icon-sm"
-        aria-label={t("terminal.search.previous")}
-        title={t("terminal.search.previous")}
-        onClick={() => find("previous")}
-      >
-        <ChevronUpIcon />
-      </Button>
-      <Button variant="ghost" size="icon-sm" aria-label={t("terminal.search.next")} title={t("terminal.search.next")} onClick={() => find("next")}>
-        <ChevronDownIcon />
-      </Button>
-      <Button variant="ghost" size="icon-sm" aria-label={t("terminal.search.close")} title={t("terminal.search.close")} onClick={close}>
-        <XIcon />
-      </Button>
-    </div>
+    <FindBox
+      label={t("terminal.search.label")}
+      value={term}
+      onChange={(value) => {
+        setTerm(value)
+        find("next", value)
+      }}
+      onStep={(direction) => find(direction)}
+      onClose={() => manager.closeSearch(terminalId)}
+      missing={missing}
+    />
   )
 }

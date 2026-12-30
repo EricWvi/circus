@@ -35,10 +35,21 @@ export interface TabContentProps<T> {
   chooseTerminal: (request: string) => void
   /** Turns a new tab into the session's files (or selects their tab). */
   chooseFiles: () => void
-  /** Opens a file of the session's working directory in a tab of its own (or selects its tab). */
-  openFile: (path: string, sizeBytes?: number) => void
+  /**
+   * Opens a file of the session's working directory in a tab of its own
+   * (or selects its tab); `line`: a 1-based line to show and mark.
+   */
+  openFile: (path: string, sizeBytes?: number, line?: number) => void
+  /**
+   * Shows a file of the working directory (its relative path) in the
+   * session's Files tab, selected (opened at the end when there is none),
+   * its row in view with focus.
+   */
+  showInFiles: (path: string) => void
   /** Keeps what a Files tab's tree shows. */
   setTree: (tree: FilesTreeState) => void
+  /** Notes that a file's tab has done what its line request `seq` asks (shown it, or said it is past what is shown). */
+  setLineHandled: (seq: number) => void
   /** Keeps whether a file's tab's last read timed out. */
   setTimedOut: (timedOut: boolean) => void
   /** It is shown: its tab is selected and the panel (or the phone's sheet) is shown. */
@@ -121,7 +132,7 @@ export function AttachmentsTabContent({ tab, sessionId, navigate }: TabContentPr
 export function NewTabContent({ tab, chooseAttachments, chooseTerminal, chooseFiles }: TabContentProps<NewTab>) {
   const { t } = useTranslation()
   const headingId = useId()
-  if (tab.terminalRequest) return <TerminalStarting request={tab.terminalRequest} />
+  if (tab.terminalRequest) return <TerminalStarting request={tab.terminalRequest} directory={tab.terminalDirectory} />
   const card =
     "flex h-20 min-w-0 flex-col items-start justify-between rounded-lg border p-3 text-left text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
   return (

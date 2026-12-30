@@ -71,6 +71,7 @@ export function sessionWord(c: WordContext): Step[] | null {
   const has = (word: RegExp) => word.test(text)
   if (has(/\ball tools\b/i)) return allTools(c)
   if (has(/\bfile cards\b/i)) return fileCards(c)
+  if (has(/\bfile paths\b/i)) return filePaths(c)
   if (has(/\btool running\b/i)) return toolRunning(c)
   const output = /\btool output(?: (long|done))?\b/i.exec(text)
   if (output) return toolOutput(c, (output[1]?.toLowerCase() ?? "running") as "running" | "long" | "done")
@@ -192,6 +193,34 @@ function fileCards(c: WordContext): Step[] {
     ...c.call("Write", { file_path: `${dir}/docs/design.md`, content: "# Design notes\n\nThumbnails are made with libvips.\n" }, `The file ${dir}/docs/design.md has been updated successfully.`),
     ...c.stream("Each card's file name opens the file in a tab."),
     c.finish("Read three files, edited one and wrote one."),
+  ]
+}
+
+/**
+ * Files' paths written in text, which open on ⌘/Ctrl+click: in prose, in
+ * inline code and a fence, with a line suffix, and in the output of Bash,
+ * Grep and Glob cards; all of files the mock's device has.
+ */
+function filePaths(c: WordContext): Step[] {
+  const dir = c.s.cwd
+  return [
+    c.start,
+    ...c.stream(
+      [
+        "The handler is in src/server/handler.go, and its tests in `src/server/handler_test.go:12`.",
+        "",
+        "The layout is in README.md (see docs/design.md#L3 too), and the hosts file is /etc/hosts.",
+        "",
+        "```sh",
+        "go test ./src/server/...",
+        "cat src/lib/thumbnail.py",
+        "```",
+      ].join("\n"),
+    ),
+    ...c.call("Bash", { command: "ls src/lib src/server", description: "List the sources" }, "src/lib:\nhooks.ts\nthumbnail.py\n\nsrc/server:\nhandler.go\nhandler_test.go"),
+    ...c.call("Grep", { pattern: "Handler", path: dir, output_mode: "content", "-n": true }, "src/server/handler.go:8:// Handler serves the thumbnails API.\nsrc/server/handler.go:14:func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {"),
+    ...c.call("Glob", { pattern: "docs/**/*.md", path: dir }, `${dir}/docs/design.md\n${dir}/docs/architecture.md`),
+    c.finish("Hold ⌘ (Ctrl) and click a path to open it."),
   ]
 }
 

@@ -5,6 +5,8 @@ export interface NoticeLine {
   text?: string
   /** Shown apart, in the code font. */
   code?: string
+  /** Internal detail (the server's own words): shown only in developer mode. */
+  devOnly?: boolean
 }
 
 /**
@@ -15,13 +17,22 @@ export interface NoticeLine {
 export interface NoticeContent {
   text: string
   details?: NoticeLine[]
+  /**
+   * A result rather than a problem (a file saved while the user was
+   * elsewhere): no warning sign.
+   */
+  done?: boolean
+  /** One thing to do about it ("Show attachments"): a text button after the sentence; it clears the notice. */
+  action?: { label: string; run: () => void }
 }
 
 /**
  * Something that happened where the page the user is on now didn't show it,
  * raised in this browser (a request that failed): a problem or a result
- * the user needs to know, never a success. Its text is made when it
- * renders, so it follows the language.
+ * the user needs to know. A success only for what the user started and
+ * goes on out of sight, with a way to it (a file saved as an attachment:
+ * `done`, `action`). Its text is made when it renders, so it follows the
+ * language.
  */
 export interface Notice {
   content: () => NoticeContent

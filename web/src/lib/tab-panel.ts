@@ -53,6 +53,47 @@ export interface FilesTreeState {
   timedOut?: string[]
   active?: string
   scrollTop: number
+  /**
+   * A row to show (Show in Files), once: the tree scrolls to it and gives
+   * it focus when it is there, or to the deepest row on the way it could
+   * reach. Never kept: what the tree keeps goes through `boundTree`, which
+   * leaves it out, and so does reading it back.
+   */
+  reveal?: string
+  /** The tab's search (see `FilesSearchState`); absent until the first time it is turned on. */
+  search?: FilesSearchState
+}
+
+/**
+ * What a Files tab keeps of its search: whether it is on, what is typed
+ * (at most `MAX_SEARCH_QUERY` characters), searched by name (`files`) or
+ * in the files' contents (`content`, with its three options). The results
+ * and which of them are collapsed aren't kept.
+ */
+export interface FilesSearchState {
+  on: boolean
+  query: string
+  mode: "files" | "content"
+  caseSensitive: boolean
+  wholeWord: boolean
+  regex: boolean
+}
+
+/** The longest query a Files tab keeps, in characters (as long as a contents search's pattern). */
+export const MAX_SEARCH_QUERY = 1024
+
+export const EMPTY_SEARCH: FilesSearchState = { on: false, query: "", mode: "files", caseSensitive: false, wholeWord: false, regex: false }
+
+/** A search as it is kept: its query at most `MAX_SEARCH_QUERY` characters, on one line. */
+export function boundSearch(search: FilesSearchState): FilesSearchState {
+  return {
+    on: search.on === true,
+    query: [...search.query.replace(/[\r\n\0]/g, " ")].slice(0, MAX_SEARCH_QUERY).join(""),
+    mode: search.mode === "content" ? "content" : "files",
+    caseSensitive: search.caseSensitive === true,
+    wholeWord: search.wholeWord === true,
+    regex: search.regex === true,
+  }
 }
 
 /** A link the tree found out: a directory, or a file. */
@@ -83,11 +124,13 @@ export type StoredTab =
   | { id: string; kind: "attachments"; place: PanelPlace; wrap?: boolean }
   /**
    * A tab that offers what to open in it. `terminalRequest`: its
-   * "Terminal" card was chosen, and this is the CreateTerminal request
-   * (its client request id) the tab waits for, so a reload finds the
-   * terminal it made.
+   * "Terminal" card was chosen (or a folder's "Open in terminal"), and
+   * this is the CreateTerminal request (its client request id) the tab
+   * waits for, so a reload finds the terminal it made.
+   * `terminalDirectory`: where that terminal starts, a folder's path in
+   * the Files tree; unset for the session's directory.
    */
-  | { id: string; kind: "new"; terminalRequest?: string }
+  | { id: string; kind: "new"; terminalRequest?: string; terminalDirectory?: string }
   /** The session's working directory on its device, as a tree. One at most. */
   | { id: string; kind: "files"; tree: FilesTreeState }
   /**
@@ -95,9 +138,22 @@ export type StoredTab =
    * directory by its relative path (as the tree has it), any other by its
    * absolute path (see `fileTabPath` in `api/session-files.ts`).
    * `sizeBytes`: its size as the tree listed it, shown until the file is
-   * read.
+   * read. `goTo`: a line asked for (1-based), counted by `seq` so asking
+   * for it again moves there again; not kept across a reload.
    */
-  | { id: string; kind: "file"; path: string; sizeBytes?: number; wrap?: boolean; timedOut?: boolean }
+  | { id: string; kind: "file"; path: string; sizeBytes?: number; wrap?: boolean; timedOut?: boolean; goTo?: FileLineRequest }
+
+/** A line of a file's tab asked for: 1-based, and how many times a line was asked for in the tab. */
+export interface FileLineRequest {
+  line: number
+  seq: number
+  /**
+   * The tab has done what the request asks (shown the line, or said it is
+   * past what is shown): selecting the tab again neither moves there nor
+   * switches Markdown to its source again. The mark stays.
+   */
+  handled?: true
+}
 
 /** Any tab of the row: kept here, or supplied from elsewhere. */
 export interface RowTab {
@@ -197,15 +253,67 @@ export function openFiles(state: TabPanelState): TabPanelState {
 
 /**
  * Shows a file on the session's device (`path` as a file's tab keeps it):
- * selects its tab, or opens one at the end. `sizeBytes`: its size as listed.
+ * selects its tab, or opens one at the end. `sizeBytes`: its size as
+ * listed. `line`: a 1-based line to show and mark (the tab already open
+ * moves to it).
  */
-export function openSessionFile(state: TabPanelState, path: string, sizeBytes?: number): TabPanelState {
+export function openSessionFile(state: TabPanelState, path: string, sizeBytes?: number, line?: number): TabPanelState {
   // Only a path this browser keeps (any the server accepts), so the tab is there after a reload too.
   if (!isFilePath(path)) return state
+  const asked = line !== undefined && Number.isSafeInteger(line) && line >= 1 ? line : undefined
   const existing = state.tabs.find((tab) => tab.kind === "file" && tab.path === path)
   // Pressed again: a file whose last read timed out is read again (as it is selected).
-  if (existing) return { ...setFileTimedOut(state, existing.id, false), shown: true, selected: existing.id }
-  return append(state, { id: newId("file"), kind: "file", path, ...(sizeBytes === undefined ? {} : { sizeBytes }) })
+  if (existing) {
+    const next = { ...setFileTimedOut(state, existing.id, false), shown: true, selected: existing.id }
+    if (asked === undefined) return next
+    return {
+      ...next,
+      // Asked again (the same line too): a new request, not handled yet.
+      tabs: next.tabs.map((tab) => (tab.id === existing.id && tab.kind === "file" ? { ...tab, goTo: { line: asked, seq: (tab.goTo?.seq ?? 0) + 1 } } : tab)),
+    }
+  }
+  return append(state, {
+    id: newId("file"),
+    kind: "file",
+    path,
+    ...(sizeBytes === undefined ? {} : { sizeBytes }),
+    ...(asked === undefined ? {} : { goTo: { line: asked, seq: 1 } }),
+  })
+}
+
+/**
+ * Shows a file of the working directory (its relative path) in the
+ * session's Files tab: selects the tab, or opens one at the end; every
+ * directory on the way is expanded (read again by the user's wish, though
+ * its last read timed out), the file is the tree's current row, and the
+ * tree is to show it (`reveal`).
+ */
+export function showInFiles(state: TabPanelState, path: string): TabPanelState {
+  if (path === "" || path.startsWith("/")) return state
+  const parts = path.split("/")
+  const onTheWay = parts.slice(0, -1).map((_, i) => parts.slice(0, i + 1).join("/"))
+  const existing = state.tabs.find((tab) => tab.kind === "files")
+  const tree = existing?.tree ?? EMPTY_TREE
+  const ways = new Set(onTheWay)
+  const next: FilesTreeState = {
+    ...boundTree({
+      ...tree,
+      // The way last, so the bound keeps it.
+      expanded: [...tree.expanded.filter((dir) => !ways.has(dir)), ...onTheWay],
+      timedOut: (tree.timedOut ?? []).filter((dir) => dir !== "" && !ways.has(dir)),
+      active: path,
+      // Search off: the tree, where the row shows, takes the search results' place.
+      ...(tree.search ? { search: { ...tree.search, on: false } } : {}),
+    }),
+    reveal: path,
+  }
+  if (!existing) return append(state, { id: newId("files"), kind: "files", tree: next })
+  return {
+    ...state,
+    shown: true,
+    selected: existing.id,
+    tabs: state.tabs.map((tab) => (tab.id === existing.id ? { ...existing, tree: next } : tab)),
+  }
 }
 
 /** A Files tab's tree as it is kept: within its bounds. */
@@ -228,6 +336,7 @@ export function boundTree(tree: FilesTreeState): FilesTreeState {
     ...(timedOut.length > 0 ? { timedOut } : {}),
     ...(active === undefined ? {} : { active }),
     scrollTop,
+    ...(tree.search === undefined ? {} : { search: boundSearch(tree.search) }),
   }
 }
 
@@ -236,6 +345,16 @@ export function setTree(state: TabPanelState, id: string, tree: FilesTreeState):
   return {
     ...state,
     tabs: state.tabs.map((tab) => (tab.id === id && tab.kind === "files" ? { ...tab, tree: boundTree(tree) } : tab)),
+  }
+}
+
+/** Notes that a file's tab has done what its line request `seq` asks (see `FileLineRequest`). */
+export function setLineHandled(state: TabPanelState, id: string, seq: number): TabPanelState {
+  return {
+    ...state,
+    tabs: state.tabs.map((tab) =>
+      tab.id === id && tab.kind === "file" && tab.goTo && tab.goTo.seq === seq && !tab.goTo.handled ? { ...tab, goTo: { ...tab.goTo, handled: true } } : tab,
+    ),
   }
 }
 
@@ -268,6 +387,27 @@ export function setWrap(state: TabPanelState, id: string, wrap: boolean): TabPan
 
 export function openNewTab(state: TabPanelState): TabPanelState {
   return append(state, { id: newId("new"), kind: "new" })
+}
+
+/**
+ * Opens a tab at the end that waits for the terminal `request` creates, as
+ * a new tab's "Terminal" card makes one; `directory` (a path in the Files
+ * tree, `""` for the working directory): where it starts.
+ */
+export function openTerminalTab(state: TabPanelState, request: string, directory: string): TabPanelState {
+  if (!TERMINAL_REQUEST.test(request)) return state
+  const where = directory !== "" && isTreePath(directory) ? { terminalDirectory: directory } : {}
+  return append(state, { id: newId("new"), kind: "new", terminalRequest: request, ...where })
+}
+
+/**
+ * Shows the session's attachments: selects their tab, back at their list
+ * (where a file opened from them showed), or opens one at the end.
+ */
+export function openAttachments(state: TabPanelState): TabPanelState {
+  const existing = state.tabs.find((tab) => tab.kind === "attachments")
+  if (existing) return { ...navigate(state, existing.id, "attachments"), shown: true, selected: existing.id }
+  return append(state, { id: newId("attachments"), kind: "attachments", place: "attachments" })
 }
 
 /**
@@ -491,6 +631,18 @@ function parseTree(value: unknown): FilesTreeState {
     timedOut: Array.isArray(value.timedOut) ? value.timedOut.filter(isTreePath) : [],
     ...(isTreePath(value.active) ? { active: value.active } : {}),
     scrollTop: typeof value.scrollTop === "number" ? value.scrollTop : 0,
+    ...(isObject(value.search) && typeof value.search.query === "string"
+      ? {
+          search: {
+            on: value.search.on === true,
+            query: value.search.query,
+            mode: value.search.mode === "content" ? ("content" as const) : ("files" as const),
+            caseSensitive: value.search.caseSensitive === true,
+            wholeWord: value.search.wholeWord === true,
+            regex: value.search.regex === true,
+          },
+        }
+      : {}),
   })
 }
 
@@ -512,10 +664,12 @@ function parseTab(value: unknown): StoredTab | null {
       const place = parsePlace(value.place)
       return place === null ? null : { id, kind: "attachments", place, ...wrapped }
     }
-    case "new":
-      return typeof value.terminalRequest === "string" && TERMINAL_REQUEST.test(value.terminalRequest)
-        ? { id, kind: "new", terminalRequest: value.terminalRequest }
-        : { id, kind: "new" }
+    case "new": {
+      if (typeof value.terminalRequest !== "string" || !TERMINAL_REQUEST.test(value.terminalRequest)) return { id, kind: "new" }
+      const directory = value.terminalDirectory
+      const where = typeof directory === "string" && directory !== "" && isTreePath(directory) ? { terminalDirectory: directory } : {}
+      return { id, kind: "new", terminalRequest: value.terminalRequest, ...where }
+    }
     case "files":
       return { id, kind: "files", tree: parseTree(value.tree) }
     case "file": {

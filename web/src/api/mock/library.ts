@@ -377,6 +377,12 @@ export interface MockLibrary {
   modelUpload(owner: string, sessionId: string, upload: MockModelUpload): LibraryItem
   /** Adds the demo's attachments to a session. */
   seedAttachments(owner: string, sessionId: string, seeds: readonly MockSeedAttachment[]): void
+  /**
+   * A file of the session's device saved as a new attachment of the session,
+   * as the user's upload (a new one always, also for a name it has):
+   * refused as an upload is, past the attachment limits and the quota.
+   */
+  addDeviceFile(sessionId: string, name: string, content: Uint8Array<ArrayBuffer>): { attachmentId: string; name: string; sizeBytes: number }
   /** Clears the content of the session's attachments (as 30 days after its last activity). */
   clearAttachments(sessionId: string): void
   /** The session was deleted: its attachments go. */
@@ -988,6 +994,17 @@ export function createMockLibrary({
       }
       if (!attachmentRoom(owner, sessionId)) throw exhausted("Too many attachments.", TOO_MANY_ATTACHMENTS)
       return attachmentItem(addAttachment(owner, sessionId, { name: upload.name, kind: upload.kind, source: "model", version }))
+    },
+    addDeviceFile(sessionId, name, content) {
+      const owner = host.currentUser()
+      checkAttachmentRoom(owner, sessionId, content.length)
+      const a = addAttachment(owner, sessionId, {
+        name,
+        kind: "file",
+        source: "user",
+        version: { sizeBytes: content.length, fileCount: 1, content: new Blob([content]) },
+      })
+      return { attachmentId: a.itemId, name: a.name, sizeBytes: content.length }
     },
     seedAttachments(owner, sessionId, seeds) {
       const HOUR = 3_600_000

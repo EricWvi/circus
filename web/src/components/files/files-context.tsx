@@ -14,6 +14,8 @@ import { SessionFilesContext, type FilesBlocker, type SessionFilesInfo } from ".
  */
 export function SessionFiles({
   sessionId,
+  title,
+  device,
   cwd,
   enabled,
   blocker,
@@ -21,6 +23,8 @@ export function SessionFiles({
   children,
 }: {
   sessionId: string
+  title: string
+  device: string
   cwd: string
   enabled: boolean
   blocker: FilesBlocker | null
@@ -33,7 +37,7 @@ export function SessionFiles({
     setWasBusy(busy)
     if (wasBusy) setTurnsEnded((n) => n + 1)
   }
-  const info = useMemo(() => ({ sessionId, cwd, blocker, turnsEnded }), [sessionId, cwd, blocker, turnsEnded])
+  const info = useMemo(() => ({ sessionId, title, device, cwd, blocker, turnsEnded }), [sessionId, title, device, cwd, blocker, turnsEnded])
   if (!enabled) return children
   return <SessionFilesContext.Provider value={info}>{children}</SessionFilesContext.Provider>
 }

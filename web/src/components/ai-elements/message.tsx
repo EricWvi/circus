@@ -58,6 +58,8 @@ export const MessageContent = ({
       "group-[.is-assistant]:text-foreground",
       className
     )}
+    // Paths in it open on ⌘/Ctrl+click where the page listens (a main session's: `TextPathLinks`).
+    data-text-paths
     {...props}
   >
     {children}

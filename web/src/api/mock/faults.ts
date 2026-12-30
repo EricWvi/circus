@@ -53,7 +53,7 @@ export const FAULT_CODES = [
 ] as const satisfies readonly ErrorCode[]
 
 /** Whether a client method only reads: what "queries" covers. Everything else is a mutation. */
-export const isQueryMethod = (method: string) => /^(get|list|watch|preview|whoAmI)/.test(method)
+export const isQueryMethod = (method: string) => /^(get|list|watch|preview|search|whoAmI)/.test(method)
 
 /** Every method of the client as `service.method`, the way fault targets name them. */
 export function clientMethods(client: CircusClient): string[] {

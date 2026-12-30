@@ -17,7 +17,7 @@ import { useOpenFile } from "@/components/files/open-file"
 import { Badge } from "@/components/ui/badge"
 import type { AgentKind } from "@/api/types"
 import { agentName } from "@/lib/agent-name"
-import { circusToolCall, diffStat, fileChangeDiff } from "@/lib/session-events/codex"
+import { circusToolCall, diffStat, fileChangeDiff, firstChangedLine } from "@/lib/session-events/codex"
 import type {
   CodexFileChange,
   CodexItem,
@@ -27,6 +27,7 @@ import type {
   CodexReview,
   CodexReviewEvent,
 } from "@/lib/types"
+import { OUTPUT_PATHS } from "@/lib/text-path-links"
 import { cn } from "@/lib/utils"
 
 import { TOOL_CALL_ATTRIBUTE, toolCallTrigger } from "./tool-anchors"
@@ -97,8 +98,9 @@ export function CodexItemCard({
   const { t } = useTranslation()
   const { item } = event
   // A change of one file opens it in the tab panel from its path in the title.
-  const changed = item.type === "fileChange" && item.changes.length === 1 ? item.changes[0].path : ""
-  const richTitle = useFileTitle(changed === "" ? "" : codexItemTitle(item, t), changed, changed)
+  const only = item.type === "fileChange" && item.changes.length === 1 ? item.changes[0] : undefined
+  const changed = only?.path ?? ""
+  const richTitle = useFileTitle(changed === "" ? "" : codexItemTitle(item, t), changed, changed, only ? firstChangedLine(only) : undefined)
   if (item.type === "webSearch") return <WebSearchRow item={item} />
   if (item.type === "plan") return <PlanBlock text={item.text} />
   const circus = circusToolCall(event)
@@ -166,7 +168,8 @@ export function CodexItemCard({
           )
         }
       />
-      <ToolContent className="space-y-3 border-t p-3">
+      {/* A command's command and output have paths that open on ⌘/Ctrl+click, as a Bash card's. */}
+      <ToolContent className="space-y-3 border-t p-3" {...(item.type === "commandExecution" ? { "data-text-paths": OUTPUT_PATHS } : {})}>
         {note && <p className="text-xs text-muted-foreground">{t(note, { agent: agentName(agent) })}</p>}
         {event.review && <ReviewLine review={event.review} />}
         {event.truncated && (
@@ -253,8 +256,8 @@ export function FileChangeBody({ changes }: { changes: readonly CodexFileChange[
             <li key={i} className="flex min-w-0 flex-col gap-1.5" data-codex-file={change.kind}>
               <p className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs">
                 <span className="border px-1 text-muted-foreground">{t(kindKeys[change.kind])}</span>
-                <ChangedPath path={change.path} />
-                {change.movePath && <MovedTo path={change.movePath} />}
+                <ChangedPath path={change.path} line={firstChangedLine(change)} />
+                {change.movePath && <MovedTo path={change.movePath} line={firstChangedLine(change)} />}
                 <span className="ml-auto shrink-0 font-mono tabular-nums">
                   <span className="text-emerald-700 dark:text-emerald-400">+{added}</span>{" "}
                   <span className="text-destructive">-{removed}</span>
@@ -273,17 +276,17 @@ export function FileChangeBody({ changes }: { changes: readonly CodexFileChange[
   )
 }
 
-/** A changed file's path, which opens the file in the tab panel where it can. */
-function ChangedPath({ path }: { path: string }) {
-  const open = useOpenFile(path)
+/** A changed file's path, which opens the file in the tab panel where it can, at its first changed line. */
+function ChangedPath({ path, line }: { path: string; line?: number }) {
+  const open = useOpenFile(path, line)
   return <span className="min-w-0 font-mono break-all">{open ? <FileName text={path} open={open} /> : path}</span>
 }
 
-/** Where a moved file went, which opens it in the tab panel where it can. */
-function MovedTo({ path }: { path: string }) {
+/** Where a moved file went, which opens it in the tab panel where it can, at its first changed line. */
+function MovedTo({ path, line }: { path: string; line?: number }) {
   const { t } = useTranslation()
   const text = t("session.codex.fileChange.movedTo", { path })
-  const rich = useFileTitle(text, path, path)
+  const rich = useFileTitle(text, path, path, line)
   return <span className="min-w-0 text-muted-foreground break-all">{rich ?? text}</span>
 }
 

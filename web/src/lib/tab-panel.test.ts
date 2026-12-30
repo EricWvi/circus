@@ -17,10 +17,12 @@ import {
   MAX_STORED_PANELS,
   MAX_TREE_PATH,
   navigate,
+  openAttachments,
   openFiles,
   openNewTab,
   openPreview,
   openSessionFile,
+  openTerminalTab,
   replaceTab,
   rowOf,
   savePanel,
@@ -29,6 +31,8 @@ import {
   setFileTimedOut,
   setTree,
   show,
+  showInFiles,
+  MAX_SEARCH_QUERY,
   TAB_PANEL_STORAGE_KEY,
   type TabPanelState,
 } from "./tab-panel"
@@ -198,6 +202,42 @@ describe("a new tab that opens a terminal", () => {
   })
 })
 
+describe("a terminal opened in a folder of the Files tree", () => {
+  it("opens a tab at the end that waits for its request, with the folder; the working directory names none", () => {
+    const state = openTerminalTab(openFiles(EMPTY_PANEL), "req-2", "src/lib")
+    const opened = state.tabs.at(-1)!
+    expect(opened).toEqual({ id: state.order[1], kind: "new", terminalRequest: "req-2", terminalDirectory: "src/lib" })
+    expect(state.selected).toBe(opened.id)
+    expect(openTerminalTab(EMPTY_PANEL, "req-3", "").tabs).toEqual([{ id: expect.any(String), kind: "new", terminalRequest: "req-3" }])
+    // A request id the server wouldn't take: nothing.
+    expect(openTerminalTab(EMPTY_PANEL, "bad id!", "src")).toBe(EMPTY_PANEL)
+  })
+
+  it("keeps the folder across a reload, and drops one that doesn't read", () => {
+    const state = openTerminalTab(EMPTY_PANEL, "req-2", "src/lib")
+    savePanel("s1", state)
+    expect(loadPanel("s1")).toEqual(state)
+    const id = state.order[0]!
+    savePanel("s1", { ...state, tabs: [{ id, kind: "new", terminalRequest: "req-2", terminalDirectory: "/etc" }] })
+    expect(loadPanel("s1").tabs).toEqual([{ id, kind: "new", terminalRequest: "req-2" }])
+  })
+})
+
+describe("showing the session's attachments", () => {
+  it("selects their tab back at their list, or opens one at the end", () => {
+    const opened = openAttachments(openFiles(EMPTY_PANEL))
+    expect(titles(opened)).toEqual(["files", "attachments"])
+    expect(opened.selected).toBe(opened.order[1])
+    const id = opened.order[1]!
+    const inFile = navigate(select(opened, opened.order[0]!), id, { ref: REPORT })
+    const again = openAttachments({ ...inFile, shown: false })
+    expect(again.shown).toBe(true)
+    expect(again.selected).toBe(id)
+    expect(again.tabs.find((tab) => tab.id === id)).toEqual({ id, kind: "attachments", place: "attachments" })
+    expect(again.order).toEqual(opened.order)
+  })
+})
+
 describe("the session's files", () => {
   it("have one Files tab, which a new tab's card turns into or selects when it is there", () => {
     let state = openNewTab(EMPTY_PANEL)
@@ -344,6 +384,98 @@ describe("the session's files", () => {
       { id: "i", kind: "file", path: "a.md" },
       { id: "j", kind: "files", tree: { expanded: [], scrollTop: 0 } },
     ])
+  })
+})
+
+describe("showing a file in the Files tab", () => {
+  it("opens a Files tab at the end with the way to the file expanded and the file current, to be shown once", () => {
+    const file = openSessionFile(EMPTY_PANEL, "src/lib/a.ts")
+    const state = showInFiles(file, "src/lib/a.ts")
+    expect(titles(state)).toEqual(["src/lib/a.ts", "files"])
+    const files = state.tabs.find((tab) => tab.kind === "files")!
+    expect(state.selected).toBe(files.id)
+    expect(files.kind === "files" && files.tree).toEqual({ expanded: ["src", "src/lib"], active: "src/lib/a.ts", scrollTop: 0, reveal: "src/lib/a.ts" })
+    // What is kept of the tree leaves the request out, and so does reading it back.
+    savePanel("s1", state)
+    const kept = loadPanel("s1").tabs.find((tab) => tab.kind === "files")!
+    expect(kept.kind === "files" && kept.tree.reveal).toBeUndefined()
+    const set = setTree(state, files.id, files.kind === "files" ? files.tree : { expanded: [], scrollTop: 0 })
+    const after = set.tabs.find((tab) => tab.kind === "files")!
+    expect(after.kind === "files" && after.tree.reveal).toBeUndefined()
+  })
+
+  it("selects the Files tab there is, keeping what it expanded and reading the way again though it timed out", () => {
+    let state = openFiles(EMPTY_PANEL)
+    const id = state.selected!
+    state = setTree(state, id, { expanded: ["docs", "src"], timedOut: ["", "src", "docs"], active: "docs", scrollTop: 40 })
+    state = openSessionFile(state, "src/a.ts")
+    state = showInFiles(state, "src/a.ts")
+    expect(titles(state)).toEqual(["files", "src/a.ts"])
+    expect(state.selected).toBe(id)
+    const files = state.tabs.find((tab) => tab.kind === "files")!
+    expect(files.kind === "files" && files.tree).toEqual({ expanded: ["docs", "src"], timedOut: ["docs"], active: "src/a.ts", scrollTop: 40, reveal: "src/a.ts" })
+  })
+
+  it("does nothing for a file outside the working directory", () => {
+    const state = openSessionFile(EMPTY_PANEL, "/etc/hosts")
+    expect(showInFiles(state, "/etc/hosts")).toBe(state)
+  })
+})
+
+describe("a file's tab asked for a line", () => {
+  const goTo = (state: TabPanelState, path: string) => {
+    const tab = state.tabs.find((t) => t.kind === "file" && t.path === path)
+    return tab?.kind === "file" ? tab.goTo : undefined
+  }
+
+  it("opens a tab with the line, and asked again moves the open tab there, counted", () => {
+    let state = openSessionFile(EMPTY_PANEL, "src/a.ts", 120, 42)
+    expect(goTo(state, "src/a.ts")).toEqual({ line: 42, seq: 1 })
+    state = openFiles(state)
+    state = openSessionFile(state, "src/a.ts", undefined, 42)
+    expect(state.selected).toBe(state.tabs.find((t) => t.kind === "file")!.id)
+    expect(goTo(state, "src/a.ts")).toEqual({ line: 42, seq: 2 })
+    // Opened without a line: the line asked for last stays.
+    state = openSessionFile(state, "src/a.ts")
+    expect(goTo(state, "src/a.ts")).toEqual({ line: 42, seq: 2 })
+    // Not a line: none.
+    expect(goTo(openSessionFile(EMPTY_PANEL, "src/b.ts", undefined, 0), "src/b.ts")).toBeUndefined()
+  })
+
+  it("doesn't keep the line across a reload", () => {
+    savePanel("s1", openSessionFile(EMPTY_PANEL, "src/a.ts", undefined, 7))
+    expect(goTo(loadPanel("s1"), "src/a.ts")).toBeUndefined()
+  })
+})
+
+describe("a Files tab's search", () => {
+  it("is kept with the tree, bounded, and read back", () => {
+    let state = openFiles(EMPTY_PANEL)
+    const id = state.selected!
+    state = setTree(state, id, {
+      expanded: [],
+      scrollTop: 0,
+      search: { on: true, query: `${"é".repeat(MAX_SEARCH_QUERY + 5)}`, mode: "content", caseSensitive: true, wholeWord: false, regex: true },
+    })
+    savePanel("s1", state)
+    const files = loadPanel("s1").tabs[0]!
+    expect(files.kind === "files" && files.tree.search).toEqual({
+      on: true,
+      query: "é".repeat(MAX_SEARCH_QUERY),
+      mode: "content",
+      caseSensitive: true,
+      wholeWord: false,
+      regex: true,
+    })
+  })
+
+  it("reads back only what it knows: another mode is a search by name, a line break a space", () => {
+    localStorage.setItem(
+      TAB_PANEL_STORAGE_KEY,
+      JSON.stringify({ s1: { shown: true, maximized: false, selected: "f", order: ["f"], at: 1, tabs: [{ id: "f", kind: "files", tree: { expanded: [], scrollTop: 0, search: { on: "yes", query: "a\nb", mode: "regex" } } }] } }),
+    )
+    const files = loadPanel("s1").tabs[0]!
+    expect(files.kind === "files" && files.tree.search).toEqual({ on: false, query: "a b", mode: "files", caseSensitive: false, wholeWord: false, regex: false })
   })
 })
 

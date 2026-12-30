@@ -2,6 +2,7 @@
 // in circus's web-vite session (on devbox, online) and toolbox's
 // dotfiles-go (on eric-win, offline, so its terminal is unreachable).
 
+import { DEEP_PATH } from "./session-files-demo"
 import type { MockTerminalSeed } from "./terminals"
 
 /** The session the terminal scenarios show. */
@@ -13,9 +14,16 @@ export const OFFLINE_TERMINAL_SESSION = "dotfiles-go"
 export const LONG_TERMINAL_TITLE =
   "npm run dev -- --host 0.0.0.0 --port 5173 (vite, watching web/src and gen/ts for changes, proxying /v1 to 127.0.0.1:8443)"
 
+/**
+ * A compiler's line naming a file of the session's folder by a path long
+ * enough to wrap in a narrow panel (a path in a terminal has a `/`: what
+ * `ls` prints doesn't count).
+ */
+export const COMPILER_LINE = `echo warning: unused variable \`value\` at ${DEEP_PATH}:4:13 (dead code)`
+
 /** One terminal with some output, and one on the offline device. */
 export const oneTerminal = (): MockTerminalSeed[] => [
-  { sessionId: TERMINAL_SESSION, commands: ["ls", "echo Terminals run on the session's device, in its folder.", "seq 40"] },
+  { sessionId: TERMINAL_SESSION, commands: ["ls", COMPILER_LINE, "echo Terminals run on the session's device, in its folder.", "seq 40"] },
   { sessionId: OFFLINE_TERMINAL_SESSION, commands: ["ls", "pwd"] },
 ]
 

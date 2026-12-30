@@ -136,6 +136,14 @@ export const MOCK_PRESETS = {
   terminalbusy: { options: () => ({ terminalSeeds: busyTerminal() }) },
   terminalfail: { options: () => ({ terminalStart: "fail" as const }) },
   terminalhang: { options: () => ({ terminalStart: "hang" as const }) },
+  // The devices' file searches (session-files.ts): no ripgrep, or never in time.
+  nosearch: { options: () => ({ fileSearch: "unavailable" as const }) },
+  searchtimeout: { options: () => ({ fileSearch: "timeout" as const }) },
+  // Saving a device's file as an attachment (session-files.ts): too large, changed while read, the device busy.
+  saveslow: { options: () => ({ fileSave: "slow" as const }) },
+  savetoolarge: { options: () => ({ fileSave: "tooLarge" as const }) },
+  savechanged: { options: () => ({ fileSave: "changed" as const }) },
+  savebusy: { options: () => ({ fileSave: "busy" as const }) },
 } satisfies Record<string, MockPreset>
 
 export type MockPresetName = keyof typeof MOCK_PRESETS

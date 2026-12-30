@@ -19,6 +19,12 @@ function refusal(code: Code, reason: string) {
 }
 
 describe("session files over Connect", () => {
+  it("downloads a file from the session's download route, its path whole in the query", () => {
+    const url = new URL(files({}).downloadUrl("s1", "docs/a #1?x=%20 é.md"), "https://circus.example")
+    expect(url.pathname).toBe("/v1/sessions/s1/files/download")
+    expect(url.searchParams.get("path")).toBe("docs/a #1?x=%20 é.md")
+  })
+
   it("lists a directory: its root, entries by kind with a file's size, links, and whether it was cut", async () => {
     const seen: unknown[] = []
     const listing = await files({

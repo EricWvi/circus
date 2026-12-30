@@ -36,6 +36,8 @@ import {
   chooseAttachments,
   chooseFiles,
   chooseTerminal,
+  openAttachments,
+  openTerminalTab,
   closeTab,
   closeTabs,
   DEFAULT_PANEL_SHARE,
@@ -56,7 +58,9 @@ import {
   selectedOf,
   setFileTimedOut,
   setMaximized,
+  setLineHandled,
   setTree,
+  showInFiles,
   setWrap,
   show,
   wrapOf,
@@ -69,7 +73,7 @@ import { cn } from "@/lib/utils"
 import { kindOf, useSuppliedTabs, type PanelTab, type TabKind } from "./tab-kinds"
 import { publishPanelSidebar, setSidebarKeeper } from "./panel-sidebar"
 import { PreviewWrapContext } from "./preview-wrap"
-import { TabPanelContext, useTabPanel, type TabPanelControl } from "./tab-panel-context"
+import { keepAttachmentsOpener, TabPanelContext, useTabPanel, type TabPanelControl } from "./tab-panel-context"
 
 /** How far an arrow key moves the edge. */
 const KEY_STEP = 0.05
@@ -356,10 +360,15 @@ export function TabPanelLayout({
     [closeOne, closeSeveral],
   )
 
+  // A notice's "Show attachments" finds this panel while it is on the page.
+  useEffect(() => (agent ? undefined : keepAttachmentsOpener(sessionId, () => update((s) => openAttachments(s)))), [agent, sessionId, update])
+
   const control = useMemo<TabPanelControl>(
     () => ({
       open: (ref: LibraryRef) => update((s) => openPreview(s, ref)),
-      openFile: agent ? null : (path: string) => update((s) => openSessionFile(s, path)),
+      openFile: agent ? null : (path: string, line?: number) => update((s) => openSessionFile(s, path, undefined, line)),
+      openTerminal: agent ? null : (request: string, directory: string) => update((s) => openTerminalTab(s, request, directory)),
+      openAttachments: agent ? null : () => update((s) => openAttachments(s)),
       current: shown && selected?.kind === "preview" ? selected.origin : null,
       sessionId: agent ? null : sessionId,
       shown,
@@ -456,11 +465,13 @@ export function TabPanelLayout({
     chooseAttachments: () => update((s) => chooseAttachments(s, tab.id)),
     chooseTerminal: (request: string) => update((s) => chooseTerminal(s, tab.id, request)),
     chooseFiles: () => update((s) => chooseFiles(s, tab.id)),
-    openFile: (path: string, sizeBytes?: number) => update((s) => openSessionFile(s, path, sizeBytes)),
+    openFile: (path: string, sizeBytes?: number, line?: number) => update((s) => openSessionFile(s, path, sizeBytes, line)),
+    showInFiles: (path: string) => update((s) => showInFiles(s, path)),
     // What the tree shows: not through `update`, which would take over where
     // focus goes next (the tree keeps it as it goes, after another tab was chosen).
     setTree: (tree: FilesTreeState) => setState((s) => setTree(s, tab.id, tree)),
     setTimedOut: (timedOut: boolean) => setState((s) => setFileTimedOut(s, tab.id, timedOut)),
+    setLineHandled: (seq: number) => setState((s) => setLineHandled(s, tab.id, seq)),
     visible: shown && tab.id === selectedId,
     refreshes: refreshes[tab.id] ?? 0,
   })
