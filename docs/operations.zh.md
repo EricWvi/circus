@@ -167,6 +167,8 @@ docker exec circus /usr/local/bin/circus server enroll-token create \
   --url https://circus.example.com
 ```
 
+每个 CLI 归档中只有 `circus`，内嵌对应平台的 [ripgrep 16.0.0](../third_party/ripgrep/COPYING)。首次搜索文件时，daemon 通过原子重命名在状态目录下安装 `ripgrep/16.0.0/rg`，权限为 0755。每个 daemon 进程对已有副本校验一次 SHA-256，设备号、inode、大小或修改时间变化时重新检查。成功安装后，daemon 尝试删除其他版本的目录。daemon 需要能在该目录写入和执行文件。服务器镜像不运行 daemon，也不包含 ripgrep。
+
 要安装 CLI，下载适用于你的操作系统和架构的归档，并把其中的 `circus` 二进制解压到你 `PATH` 上的目录。CLI 归档省略了 Web UI，因此从归档运行的 `circus server` 只提供 API。
 
 ```sh

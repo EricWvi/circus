@@ -17,6 +17,7 @@ import (
 	"github.com/EricWvi/circus/internal/controlplane/gateway"
 	"github.com/EricWvi/circus/internal/controlplane/webapi"
 	"github.com/EricWvi/circus/internal/store"
+	"github.com/EricWvi/circus/internal/testutil/wait"
 	"google.golang.org/genproto/googleapis/rpc/errdetails"
 )
 
@@ -114,6 +115,11 @@ func TestSessionFilesAccess(t *testing.T) {
 		t.Helper()
 		check(c, id, "never", code, status, reason)
 		checkPreview(c, id, "/never", status, reason)
+		rpc := api.NewSessionFileServiceClient(c.http, h.server.URL)
+		_, err := rpc.SearchSessionFiles(t.Context(), connect.NewRequest(&pb.SearchSessionFilesRequest{SessionId: id, Query: "x"}))
+		checkSearchError(t, err, code, reason)
+		_, err = rpc.SearchSessionFileContents(t.Context(), connect.NewRequest(&pb.SearchSessionFileContentsRequest{SessionId: id, Pattern: "x"}))
+		checkSearchError(t, err, code, reason)
 	}
 	anonymous := h.browser(t)
 	_, err := list(anonymous, main.ID, "")
@@ -276,5 +282,117 @@ func TestSessionFileIncompleteImage(t *testing.T) {
 	res, _ := getFilePreview(t, h, owner, main.ID, "path=short")
 	if res.StatusCode != http.StatusInternalServerError || res.Header.Get("Circus-Error-Reason") != "INTERNAL" || res.Header.Get("X-Circus-File-Size") != "" {
 		t.Fatalf("inconsistent image response: %s %v", res.Status, res.Header)
+	}
+}
+
+func checkSearchError(t *testing.T, err error, code connect.Code, reason string) {
+	t.Helper()
+	var ce *connect.Error
+	if !errors.As(err, &ce) || ce.Code() != code || len(ce.Details()) != 1 {
+		t.Fatalf("got %v, want %v %s", err, code, reason)
+	}
+	detail, _ := ce.Details()[0].Value()
+	if info, ok := detail.(*errdetails.ErrorInfo); !ok || info.Domain != "circus" || info.Reason != reason {
+		t.Fatalf("got %v, want %s", detail, reason)
+	}
+}
+
+func TestSessionSearchErrors(t *testing.T) {
+	h, owner, main := filesHarness(t, func(_ context.Context, device string, q *pb.DeviceQuery) (*pb.DeviceQueryResult, error) {
+		names := q.GetSearchSessionFiles()
+		if device != "d1" || names.GetRoot() != "/work" || names.GetRequest().GetSessionId() == "" {
+			t.Errorf("unexpected search %v", q)
+		}
+		code := pb.DeviceQueryError_CODE_FILES_SEARCH_SUPERSEDED
+		switch names.GetRequest().GetQuery() {
+		case "old":
+		case "missing":
+			code = pb.DeviceQueryError_CODE_FILES_SEARCH_UNAVAILABLE
+		default:
+			t.Errorf("invalid query reached device: %v", q)
+		}
+		return &pb.DeviceQueryResult{Outcome: &pb.DeviceQueryResult_Error{Error: &pb.DeviceQueryError{Code: code}}}, nil
+	})
+	rpc := api.NewSessionFileServiceClient(owner.http, h.server.URL)
+	for _, tc := range []struct {
+		query  string
+		code   connect.Code
+		reason string
+	}{
+		{"old", connect.CodeAborted, "FILES_SEARCH_SUPERSEDED"},
+		{"missing", connect.CodeFailedPrecondition, "FILES_SEARCH_UNAVAILABLE"},
+		{" \t ", connect.CodeInvalidArgument, "FILES_INVALID_QUERY"},
+		{strings.Repeat("界", 86), connect.CodeInvalidArgument, "FILES_INVALID_QUERY"},
+	} {
+		_, err := rpc.SearchSessionFiles(t.Context(), connect.NewRequest(&pb.SearchSessionFilesRequest{SessionId: main.ID, Query: tc.query}))
+		checkSearchError(t, err, tc.code, tc.reason)
+	}
+	for _, bad := range []string{"a\nb", "a\rb", "a\x00b", "a\u2028b"} {
+		_, nameErr := rpc.SearchSessionFiles(t.Context(), connect.NewRequest(&pb.SearchSessionFilesRequest{SessionId: main.ID, Query: bad}))
+		_, patternErr := rpc.SearchSessionFileContents(t.Context(), connect.NewRequest(&pb.SearchSessionFileContentsRequest{SessionId: main.ID, Pattern: bad, Regex: true}))
+		for _, err := range []error{nameErr, patternErr} {
+			checkSearchError(t, err, connect.CodeInvalidArgument, "FILES_INVALID_QUERY")
+			if err.(*connect.Error).Message() != "Search text cannot contain line breaks or NUL." {
+				t.Fatal(err)
+			}
+		}
+	}
+	for _, pattern := range []string{"", strings.Repeat("界", 342), "abc\x00"} {
+		_, err := rpc.SearchSessionFileContents(t.Context(), connect.NewRequest(&pb.SearchSessionFileContentsRequest{SessionId: main.ID, Pattern: pattern}))
+		checkSearchError(t, err, connect.CodeInvalidArgument, "FILES_INVALID_QUERY")
+	}
+}
+
+func TestSearchSessionAllowance(t *testing.T) {
+	entered := make(chan struct{}, 8)
+	release := make(chan struct{})
+	h, owner, main := filesHarness(t, func(ctx context.Context, _ string, q *pb.DeviceQuery) (*pb.DeviceQueryResult, error) {
+		switch {
+		case q.GetListSessionFiles() != nil:
+			return &pb.DeviceQueryResult{Outcome: &pb.DeviceQueryResult_ListSessionFiles{ListSessionFiles: &pb.ListSessionFilesResponse{Root: "/work"}}}, nil
+		case q.GetSearchSessionFileContents() != nil:
+			return &pb.DeviceQueryResult{Outcome: &pb.DeviceQueryResult_SearchSessionFileContents{SearchSessionFileContents: &pb.SearchSessionFileContentsResponse{Root: "/work"}}}, nil
+		}
+		if q.GetSearchSessionFiles().GetRequest().GetQuery() == "hold" {
+			entered <- struct{}{}
+			select {
+			case <-release:
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+		}
+		return &pb.DeviceQueryResult{Outcome: &pb.DeviceQueryResult_SearchSessionFiles{SearchSessionFiles: &pb.SearchSessionFilesResponse{Root: "/work"}}}, nil
+	})
+	rpc := api.NewSessionFileServiceClient(owner.http, h.server.URL)
+	ctx, cancel := context.WithCancel(wait.Ctx(t))
+	defer cancel()
+	done := make(chan error, 8)
+	for i := range 8 {
+		session := projectSession(t, h, main.ProjectID, "search-"+strconv.Itoa(i))
+		go func() {
+			_, err := rpc.SearchSessionFiles(ctx, connect.NewRequest(&pb.SearchSessionFilesRequest{SessionId: session.ID, Query: "hold"}))
+			done <- err
+		}()
+	}
+	for range 8 {
+		wait.Recv(t, entered)
+	}
+	if _, err := rpc.ListSessionFiles(ctx, connect.NewRequest(&pb.ListSessionFilesRequest{SessionId: main.ID})); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := rpc.SearchSessionFileContents(ctx, connect.NewRequest(&pb.SearchSessionFileContentsRequest{SessionId: "search-0", Pattern: "replace"})); err != nil {
+		t.Fatal(err)
+	}
+	// The replacement has returned, but the earlier request still owns the slot.
+	_, err := rpc.SearchSessionFiles(ctx, connect.NewRequest(&pb.SearchSessionFilesRequest{SessionId: main.ID, Query: "extra"}))
+	checkSearchError(t, err, connect.CodeResourceExhausted, "FILES_BUSY")
+	close(release)
+	for range 8 {
+		if err := wait.Recv(t, done); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := rpc.SearchSessionFiles(ctx, connect.NewRequest(&pb.SearchSessionFilesRequest{SessionId: main.ID, Query: "again"})); err != nil {
+		t.Fatal(err)
 	}
 }

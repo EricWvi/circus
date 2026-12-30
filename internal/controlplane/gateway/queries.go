@@ -26,17 +26,19 @@ var (
 const (
 	maxLinkQueries  = 16
 	queryTimeout    = 10 * time.Second
+	searchTimeout   = 35 * time.Second
 	previewLifetime = 5 * time.Minute
 )
 
 type pendingQuery struct {
-	ctx      context.Context
-	deadline time.Time
-	expires  time.Time
-	feature  string
-	done     chan queryReply
-	chunks   [][]byte
-	size     int64
+	ctx           context.Context
+	deadline      time.Time
+	expires       time.Time
+	feature       string
+	searchSession string
+	done          chan queryReply
+	chunks        [][]byte
+	size          int64
 }
 
 type queryReply struct {
@@ -135,20 +137,55 @@ func (h *handler) Query(ctx context.Context, deviceID string, q *circusv1.Device
 		h.mu.Unlock()
 		return nil, ErrQueryUnsupported
 	}
-	if len(p.queries) >= maxLinkQueries {
+	session := q.GetSearchSessionFiles().GetRequest().GetSessionId()
+	if session == "" {
+		session = q.GetSearchSessionFileContents().GetRequest().GetSessionId()
+	}
+	var replaced string
+	if session != "" {
+		for id, active := range p.queries {
+			if active.searchSession == session {
+				replaced = id
+				break
+			}
+		}
+	}
+	if replaced == "" && len(p.queries) >= maxLinkQueries {
 		h.mu.Unlock()
 		return nil, ErrQueryBusy
 	}
 	now := h.config.Clock.Now()
-	lifetime := queryTimeout
+	search := feature == wire.FeatureSearchSessionFiles || feature == wire.FeatureSearchSessionFileContents
+	timeout := queryTimeout
+	if search {
+		timeout = searchTimeout
+	}
+	lifetime := timeout
 	var idle <-chan time.Time
 	if feature == wire.FeaturePreviewSessionFile {
 		lifetime = previewLifetime
 		idle = clock.Until(h.config.Clock, now.Add(queryTimeout))
 	}
 	queryCtx, cancel := clock.WithTimeout(ctx, h.config.Clock, lifetime)
-	pending := pendingQuery{ctx: queryCtx, deadline: now.Add(queryTimeout), expires: now.Add(lifetime), feature: feature, done: make(chan queryReply, 1)}
-	p.queries[requestID] = pending
+	pending := pendingQuery{ctx: queryCtx, deadline: now.Add(timeout), expires: now.Add(lifetime), feature: feature, searchSession: session, done: make(chan queryReply, 1)}
+	q = &circusv1.DeviceQuery{RequestId: requestID, Query: q.Query}
+	m := &circusv1.DaemonDownlink{Payload: &circusv1.DaemonDownlink_DeviceQuery{DeviceQuery: q}}
+	if search {
+		// Serialize enqueue and replacement so the daemon sees the same
+		// order. Send only queues the small search request, without waiting
+		// for a socket write. A failed enqueue leaves the old query intact.
+		err = p.link.Send(queryCtx, m)
+		if err == nil && replaced != "" {
+			old := p.queries[replaced]
+			delete(p.queries, replaced)
+			old.done <- queryReply{result: &circusv1.DeviceQueryResult{RequestId: replaced, Outcome: &circusv1.DeviceQueryResult_Error{
+				Error: &circusv1.DeviceQueryError{Code: circusv1.DeviceQueryError_CODE_FILES_SEARCH_SUPERSEDED},
+			}}}
+		}
+	}
+	if err == nil {
+		p.queries[requestID] = pending
+	}
 	h.mu.Unlock()
 	defer cancel()
 	defer func() {
@@ -156,16 +193,16 @@ func (h *handler) Query(ctx context.Context, deviceID string, q *circusv1.Device
 		delete(p.queries, requestID)
 		h.mu.Unlock()
 	}()
-
-	q = &circusv1.DeviceQuery{RequestId: requestID, Query: q.Query}
-	m := &circusv1.DaemonDownlink{Payload: &circusv1.DaemonDownlink_DeviceQuery{DeviceQuery: q}}
+	if !search {
+		err = p.link.Send(queryCtx, m)
+	}
 	contextError := func() error {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
 		return context.DeadlineExceeded
 	}
-	if err := p.link.Send(queryCtx, m); err != nil {
+	if err != nil {
 		switch {
 		case queryCtx.Err() != nil:
 			return nil, contextError()
@@ -205,6 +242,11 @@ func (h *handler) Query(ctx context.Context, deviceID string, q *circusv1.Device
 				return nil, ErrQueryLinkClosed
 			}
 		case <-queryCtx.Done():
+			if search {
+				// Send is enqueue-only. Keep the query ordering key even if its
+				// HTTP context was canceled before the first frame was written.
+				_ = p.link.Send(context.WithoutCancel(ctx), &circusv1.DaemonDownlink{Payload: &circusv1.DaemonDownlink_CancelDeviceQuery{CancelDeviceQuery: &circusv1.CancelDeviceQuery{RequestId: requestID}}})
+			}
 			return nil, contextError()
 		}
 	}
@@ -226,6 +268,10 @@ func queryResultFeature(r *circusv1.DeviceQueryResult) string {
 		return wire.FeatureListDirectory
 	case r.GetGitRemote() != nil:
 		return wire.FeatureGitRemote
+	case r.GetSearchSessionFiles() != nil:
+		return wire.FeatureSearchSessionFiles
+	case r.GetSearchSessionFileContents() != nil:
+		return wire.FeatureSearchSessionFileContents
 	case r.GetListSessionFiles() != nil:
 		return wire.FeatureListSessionFiles
 	case r.GetPreviewSessionFile() != nil:

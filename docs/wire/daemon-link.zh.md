@@ -57,16 +57,16 @@ daemon 会把运行中的进程及其流保留两分钟。在安装挂起期间�
 
 `DaemonDownlink.device_query` 独立于设备调用向 daemon 询问只读信息。控制面
 为每个查询分配一个新的 `request_id`，并在当前连接上至多跟踪 16 个。
-它丢弃不匹配的结果，在取消时或连续 10 秒未收到有效结果或预览块时移除请求，并在链路一关闭或被
+它丢弃不匹配的结果，在取消时或连续 10 秒（搜索为 35 秒）未收到有效结果或预览块时移除请求，并在链路一关闭或被
 取代时就使挂起的请求失败。查询没有持久状态、boot ID、重发或去重。
 
 `DaemonUplink.device_query_result` 回显 ID，并携带查询错误或所请求查询
 类型的结果。超出 1–128 字节 `[A-Za-z0-9_-]` 的 ID 会得到带空 ID 的
 `CODE_INVALID`。缺失或未知的查询类型会得到 `CODE_UNSUPPORTED`。daemon
-在所有类型上合计最多并发运行四个设备查询，并对额外的查询以
+除搜索外最多并发运行四个设备查询，并对额外的查询以
 `CODE_BUSY` 应答。关闭期间，在链路仍可发送时它使用
 `CODE_SHUTTING_DOWN`。空或不匹配的结果会使挂起的请求失败。Web API 把
-目录选择器、Git 远端查询、会话文件列表和会话文件预览限制为每用户合计八个在途请求。
+目录选择器、Git 远端查询、会话文件列表和预览限制为每用户合计八个在途请求。文件搜索单独计数，每用户最多同时搜索八个不同的会话，按名称和按内容搜索共用这份额度。
 
 ### 会话文件
 
@@ -85,6 +85,10 @@ daemon 每批读取 256 个名称，最多读取 20,000 个，按[文件列表�
 预览返回一个或多个 `SessionFilePreview`，请求 ID 和文件大小始终相同。Linux 的 procfs 和 sysfs 文件按实际读到的字节数计大小，最多计到该类型上限再加一个字节。每块携带从零开始的字节偏移量和最多 192 KiB 数据。`more` 为真时该块必须满，只有空文件能发送零长度块。daemon 等每块写入套接字后再用同一排序键发送下一块。网关拒绝不连续或重叠的块、变化的文件大小以及超过 20 MiB 的累计数据。网关在内存中组合数据，供 Web API 识别类型。出错、超时或断线时丢弃未完成的预览。每收到一个有效的非末尾块，网关重新等待 10 秒。从查询开始算起满 5 分钟，即使仍有数据到达，预览也会超时。
 
 两种操作的文件系统访问限时 5 秒。阻塞的系统调用在返回前保留槽位。四个设备查询槽位中，所有预览和离开工作目录的列表请求合计最多占三个。预览的每一块写入套接字各有 5 秒限时。失败通过 `DeviceQueryError` 中的 `CODE_FILES_` 系列错误码或通用查询错误返回。
+
+`search_session_files` 和 `search_session_file_contents` 分别要求 Hello 声明 `device_query.search_session_files` 和 `device_query.search_session_file_contents`。每个查询都携带绝对工作目录 `root` 和包含 `session_id` 的 Web API 请求 `request`。daemon 返回一份[搜索响应](../web-api.zh.md#会话文件)或查询错误。模式编译失败时，`CODE_FILES_INVALID_QUERY` 携带 ripgrep 的诊断原文。找不到或无法启动 ripgrep 时返回 `CODE_FILES_SEARCH_UNAVAILABLE`。
+
+搜索不占用设备查询槽位。同一会话的新搜索会停止旧搜索，旧请求返回 `CODE_FILES_SEARCH_SUPERSEDED`。即使额度已满，新搜索也能复用该会话的名额。网关将新搜索加入发送队列后，以旧搜索已被替换为由结束旧请求，复用它在链路 16 个在途查询中占用的名额。daemon 等旧进程退出后才启动新进程。用满 30 秒时，daemon 停止 ripgrep，返回已有结果并设置 `truncated`。网关等待 35 秒。浏览器取消或网关超时时，网关沿原链路发送 `cancel_device_query`，使用原来的 `request_id` 和排序键。daemon 停止对应搜索，不再回复，忽略未知 ID。断线和关机也会停止搜索。
 
 ### 目录选择器和 Git 远端
 

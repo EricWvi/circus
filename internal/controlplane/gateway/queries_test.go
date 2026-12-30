@@ -417,3 +417,95 @@ func TestSessionFilePreviewChunks(t *testing.T) {
 		t.Fatal("partial preview survived disconnect")
 	}
 }
+
+func TestSearchCancellationAndDeadline(t *testing.T) {
+	h := newQueryHarness(t)
+	l := h.connect(t, "boot", []string{wire.FeatureSearchSessionFiles})
+	for _, mode := range []string{"cancel", "reply", "deadline"} {
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan finishedQuery, 1)
+		go func() {
+			res, err := h.handler.Query(ctx, "d", &circusv1.DeviceQuery{Query: &circusv1.DeviceQuery_SearchSessionFiles{SearchSessionFiles: &circusv1.SearchSessionFilesQuery{Root: "/work"}}})
+			done <- finishedQuery{res, err}
+		}()
+		m, err := l.Receive(wait.Ctx(t))
+		if err != nil {
+			t.Fatal(err)
+		}
+		id := m.(*circusv1.DaemonDownlink).GetDeviceQuery().GetRequestId()
+		if id == "" {
+			t.Fatal(m)
+		}
+		h.clock.Advance(34 * time.Second)
+		want := context.Canceled
+		switch mode {
+		case "reply":
+			sendQueryResult(t, l, &circusv1.DeviceQueryResult{RequestId: id, Outcome: &circusv1.DeviceQueryResult_SearchSessionFiles{SearchSessionFiles: &circusv1.SearchSessionFilesResponse{Root: "/work"}}})
+			got := wait.Recv(t, done)
+			cancel()
+			if got.err != nil || got.result.GetSearchSessionFiles().GetRoot() != "/work" {
+				t.Fatal(got)
+			}
+			continue
+		case "deadline":
+			h.clock.Advance(time.Second)
+			want = context.DeadlineExceeded
+		case "cancel":
+			cancel()
+		}
+		got := wait.Recv(t, done)
+		cancel()
+		if !errors.Is(got.err, want) {
+			t.Fatalf("%s: %v", mode, got.err)
+		}
+		m, err = l.Receive(wait.Ctx(t))
+		if err != nil || m.(*circusv1.DaemonDownlink).GetCancelDeviceQuery().GetRequestId() != id {
+			t.Fatalf("cancel %s: %v %v", id, m, err)
+		}
+	}
+}
+
+func TestSearchReusesFullLinkSlot(t *testing.T) {
+	h := newQueryHarness(t)
+	l := h.connect(t, "boot", []string{wire.FeatureListDirectory, wire.FeatureSearchSessionFiles, wire.FeatureSearchSessionFileContents})
+	ctx, cancel := context.WithCancel(wait.Ctx(t))
+	defer cancel()
+	start := func(q *circusv1.DeviceQuery) (string, <-chan finishedQuery) {
+		done := make(chan finishedQuery, 1)
+		go func() { res, err := h.handler.Query(ctx, "d", q); done <- finishedQuery{res, err} }()
+		m, err := l.Receive(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		id := m.(*circusv1.DaemonDownlink).GetDeviceQuery().GetRequestId()
+		if id == "" {
+			t.Fatal(m)
+		}
+		return id, done
+	}
+	var ordinary []<-chan finishedQuery
+	for i := range 15 {
+		path := fmt.Sprintf("/%d", i)
+		ordinary = append(ordinary, h.start(ctx, path))
+		receiveDeviceQuery(t, l, path)
+	}
+	first, old := start(&circusv1.DeviceQuery{Query: &circusv1.DeviceQuery_SearchSessionFiles{SearchSessionFiles: &circusv1.SearchSessionFilesQuery{
+		Root: "/work", Request: &circusv1.SearchSessionFilesRequest{SessionId: "s", Query: "x"},
+	}}})
+	next, current := start(&circusv1.DeviceQuery{Query: &circusv1.DeviceQuery_SearchSessionFileContents{SearchSessionFileContents: &circusv1.SearchSessionFileContentsQuery{
+		Root: "/work", Request: &circusv1.SearchSessionFileContentsRequest{SessionId: "s", Pattern: "x"},
+	}}})
+	if got := wait.Recv(t, old); got.err != nil || got.result.GetRequestId() != first || got.result.GetError().GetCode() != circusv1.DeviceQueryError_CODE_FILES_SEARCH_SUPERSEDED {
+		t.Fatal(got)
+	}
+	sendQueryResult(t, l, &circusv1.DeviceQueryResult{RequestId: next, Outcome: &circusv1.DeviceQueryResult_SearchSessionFileContents{SearchSessionFileContents: &circusv1.SearchSessionFileContentsResponse{Root: "/work"}}})
+	if got := wait.Recv(t, current); got.err != nil || got.result.GetRequestId() != next {
+		t.Fatal(got)
+	}
+	cancel()
+	for _, done := range ordinary {
+		if got := wait.Recv(t, done); !errors.Is(got.err, context.Canceled) {
+			t.Fatal(got)
+		}
+	}
+}

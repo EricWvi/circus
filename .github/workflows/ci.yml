@@ -32,6 +32,8 @@ jobs:
         with:
           version: 3.x
           repo-token: ${{ github.token }}
+      - run: scripts/fetch-ripgrep.sh >> "$GITHUB_PATH"
+      - run: go test -tags embed_rg ./internal/daemon/ripgrep
       - run: task lint test check-gen
       - run: npx tsc --noEmit -p gen/ts
       - run: npm -w @circus/web run typecheck
@@ -116,6 +118,7 @@ jobs:
         with:
           version: 3.x
           repo-token: ${{ github.token }}
+      - run: scripts/fetch-ripgrep.sh >> "$GITHUB_PATH"
       - run: task race
 
   # The packages with macOS-specific code, and the worker's tests, on macOS.
@@ -132,6 +135,8 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
+      - run: scripts/fetch-ripgrep.sh >> "$GITHUB_PATH"
+      - run: go test -tags embed_rg ./internal/daemon/ripgrep
       - name: Go tests with the race detector
         run: >-
           go test -race -gcflags='modernc.org/...=-d=checkptr=0' -count=1
@@ -142,6 +147,7 @@ jobs:
           ./internal/selfupdate/...
           ./internal/daemon/workspace/...
           ./internal/daemon/ledgersnap/...
+          ./internal/daemon/ripgrep/...
           ./internal/daemon/fstools/...
           ./internal/daemon/dirlist/...
           ./internal/daemon/terminal/...

@@ -282,6 +282,444 @@ func (x *SessionFileEntry) GetLinkTarget() string {
 	return ""
 }
 
+type SearchSessionFilesRequest struct {
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	SessionId string                 `protobuf:"bytes,1,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
+	// Terms separated by whitespace, 1 to 256 bytes of UTF-8 without line
+	// breaks or NUL, with at least one term. A file matches when every term is
+	// a case-insensitive substring of its path relative to the working directory.
+	Query         string `protobuf:"bytes,2,opt,name=query,proto3" json:"query,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SearchSessionFilesRequest) Reset() {
+	*x = SearchSessionFilesRequest{}
+	mi := &file_circus_v1_session_file_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SearchSessionFilesRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SearchSessionFilesRequest) ProtoMessage() {}
+
+func (x *SearchSessionFilesRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_circus_v1_session_file_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SearchSessionFilesRequest.ProtoReflect.Descriptor instead.
+func (*SearchSessionFilesRequest) Descriptor() ([]byte, []int) {
+	return file_circus_v1_session_file_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *SearchSessionFilesRequest) GetSessionId() string {
+	if x != nil {
+		return x.SessionId
+	}
+	return ""
+}
+
+func (x *SearchSessionFilesRequest) GetQuery() string {
+	if x != nil {
+		return x.Query
+	}
+	return ""
+}
+
+type SearchSessionFilesResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Absolute working directory on the device, for display.
+	Root string `protobuf:"bytes,1,opt,name=root,proto3" json:"root,omitempty"`
+	// Paths relative to the working directory, slash-separated, best first, at
+	// most 200. Regular files only.
+	Paths []string `protobuf:"bytes,2,rep,name=paths,proto3" json:"paths,omitempty"`
+	// More files matched than were returned, or the device stopped listing.
+	Truncated     bool `protobuf:"varint,3,opt,name=truncated,proto3" json:"truncated,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SearchSessionFilesResponse) Reset() {
+	*x = SearchSessionFilesResponse{}
+	mi := &file_circus_v1_session_file_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SearchSessionFilesResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SearchSessionFilesResponse) ProtoMessage() {}
+
+func (x *SearchSessionFilesResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_circus_v1_session_file_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SearchSessionFilesResponse.ProtoReflect.Descriptor instead.
+func (*SearchSessionFilesResponse) Descriptor() ([]byte, []int) {
+	return file_circus_v1_session_file_proto_rawDescGZIP(), []int{4}
+}
+
+func (x *SearchSessionFilesResponse) GetRoot() string {
+	if x != nil {
+		return x.Root
+	}
+	return ""
+}
+
+func (x *SearchSessionFilesResponse) GetPaths() []string {
+	if x != nil {
+		return x.Paths
+	}
+	return nil
+}
+
+func (x *SearchSessionFilesResponse) GetTruncated() bool {
+	if x != nil {
+		return x.Truncated
+	}
+	return false
+}
+
+type SearchSessionFileContentsRequest struct {
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	SessionId string                 `protobuf:"bytes,1,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
+	// 1 to 1024 bytes of UTF-8 without line breaks or NUL. A literal string
+	// unless regex is set.
+	Pattern       string `protobuf:"bytes,2,opt,name=pattern,proto3" json:"pattern,omitempty"`
+	CaseSensitive bool   `protobuf:"varint,3,opt,name=case_sensitive,json=caseSensitive,proto3" json:"case_sensitive,omitempty"`
+	WholeWord     bool   `protobuf:"varint,4,opt,name=whole_word,json=wholeWord,proto3" json:"whole_word,omitempty"`
+	Regex         bool   `protobuf:"varint,5,opt,name=regex,proto3" json:"regex,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SearchSessionFileContentsRequest) Reset() {
+	*x = SearchSessionFileContentsRequest{}
+	mi := &file_circus_v1_session_file_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SearchSessionFileContentsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SearchSessionFileContentsRequest) ProtoMessage() {}
+
+func (x *SearchSessionFileContentsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_circus_v1_session_file_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SearchSessionFileContentsRequest.ProtoReflect.Descriptor instead.
+func (*SearchSessionFileContentsRequest) Descriptor() ([]byte, []int) {
+	return file_circus_v1_session_file_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *SearchSessionFileContentsRequest) GetSessionId() string {
+	if x != nil {
+		return x.SessionId
+	}
+	return ""
+}
+
+func (x *SearchSessionFileContentsRequest) GetPattern() string {
+	if x != nil {
+		return x.Pattern
+	}
+	return ""
+}
+
+func (x *SearchSessionFileContentsRequest) GetCaseSensitive() bool {
+	if x != nil {
+		return x.CaseSensitive
+	}
+	return false
+}
+
+func (x *SearchSessionFileContentsRequest) GetWholeWord() bool {
+	if x != nil {
+		return x.WholeWord
+	}
+	return false
+}
+
+func (x *SearchSessionFileContentsRequest) GetRegex() bool {
+	if x != nil {
+		return x.Regex
+	}
+	return false
+}
+
+type SearchSessionFileContentsResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Root  string                 `protobuf:"bytes,1,opt,name=root,proto3" json:"root,omitempty"`
+	// In the order ripgrep found them, sorted by path. At most 200 files and
+	// 2000 lines in all.
+	Files []*SessionFileContentMatches `protobuf:"bytes,2,rep,name=files,proto3" json:"files,omitempty"`
+	// A limit or the 30-second time limit cut the search short.
+	Truncated     bool `protobuf:"varint,3,opt,name=truncated,proto3" json:"truncated,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SearchSessionFileContentsResponse) Reset() {
+	*x = SearchSessionFileContentsResponse{}
+	mi := &file_circus_v1_session_file_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SearchSessionFileContentsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SearchSessionFileContentsResponse) ProtoMessage() {}
+
+func (x *SearchSessionFileContentsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_circus_v1_session_file_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SearchSessionFileContentsResponse.ProtoReflect.Descriptor instead.
+func (*SearchSessionFileContentsResponse) Descriptor() ([]byte, []int) {
+	return file_circus_v1_session_file_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *SearchSessionFileContentsResponse) GetRoot() string {
+	if x != nil {
+		return x.Root
+	}
+	return ""
+}
+
+func (x *SearchSessionFileContentsResponse) GetFiles() []*SessionFileContentMatches {
+	if x != nil {
+		return x.Files
+	}
+	return nil
+}
+
+func (x *SearchSessionFileContentsResponse) GetTruncated() bool {
+	if x != nil {
+		return x.Truncated
+	}
+	return false
+}
+
+type SessionFileContentMatches struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Relative to the working directory, slash-separated.
+	Path          string                  `protobuf:"bytes,1,opt,name=path,proto3" json:"path,omitempty"`
+	Lines         []*SessionFileLineMatch `protobuf:"bytes,2,rep,name=lines,proto3" json:"lines,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SessionFileContentMatches) Reset() {
+	*x = SessionFileContentMatches{}
+	mi := &file_circus_v1_session_file_proto_msgTypes[7]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SessionFileContentMatches) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SessionFileContentMatches) ProtoMessage() {}
+
+func (x *SessionFileContentMatches) ProtoReflect() protoreflect.Message {
+	mi := &file_circus_v1_session_file_proto_msgTypes[7]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SessionFileContentMatches.ProtoReflect.Descriptor instead.
+func (*SessionFileContentMatches) Descriptor() ([]byte, []int) {
+	return file_circus_v1_session_file_proto_rawDescGZIP(), []int{7}
+}
+
+func (x *SessionFileContentMatches) GetPath() string {
+	if x != nil {
+		return x.Path
+	}
+	return ""
+}
+
+func (x *SessionFileContentMatches) GetLines() []*SessionFileLineMatch {
+	if x != nil {
+		return x.Lines
+	}
+	return nil
+}
+
+type SessionFileLineMatch struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// 1-based line number in the file.
+	Line uint32 `protobuf:"varint,1,opt,name=line,proto3" json:"line,omitempty"`
+	// The line without its line ending, as valid UTF-8, or a part of it of at
+	// most 512 bytes that holds the first match when the line is longer.
+	Text string `protobuf:"bytes,2,opt,name=text,proto3" json:"text,omitempty"`
+	// The matches within text, in order, as offsets in UTF-16 code units.
+	Ranges []*SessionFileTextRange `protobuf:"bytes,3,rep,name=ranges,proto3" json:"ranges,omitempty"`
+	// text is a part of the line.
+	Cut           bool `protobuf:"varint,4,opt,name=cut,proto3" json:"cut,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SessionFileLineMatch) Reset() {
+	*x = SessionFileLineMatch{}
+	mi := &file_circus_v1_session_file_proto_msgTypes[8]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SessionFileLineMatch) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SessionFileLineMatch) ProtoMessage() {}
+
+func (x *SessionFileLineMatch) ProtoReflect() protoreflect.Message {
+	mi := &file_circus_v1_session_file_proto_msgTypes[8]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SessionFileLineMatch.ProtoReflect.Descriptor instead.
+func (*SessionFileLineMatch) Descriptor() ([]byte, []int) {
+	return file_circus_v1_session_file_proto_rawDescGZIP(), []int{8}
+}
+
+func (x *SessionFileLineMatch) GetLine() uint32 {
+	if x != nil {
+		return x.Line
+	}
+	return 0
+}
+
+func (x *SessionFileLineMatch) GetText() string {
+	if x != nil {
+		return x.Text
+	}
+	return ""
+}
+
+func (x *SessionFileLineMatch) GetRanges() []*SessionFileTextRange {
+	if x != nil {
+		return x.Ranges
+	}
+	return nil
+}
+
+func (x *SessionFileLineMatch) GetCut() bool {
+	if x != nil {
+		return x.Cut
+	}
+	return false
+}
+
+type SessionFileTextRange struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Start         uint32                 `protobuf:"varint,1,opt,name=start,proto3" json:"start,omitempty"`
+	End           uint32                 `protobuf:"varint,2,opt,name=end,proto3" json:"end,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SessionFileTextRange) Reset() {
+	*x = SessionFileTextRange{}
+	mi := &file_circus_v1_session_file_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SessionFileTextRange) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SessionFileTextRange) ProtoMessage() {}
+
+func (x *SessionFileTextRange) ProtoReflect() protoreflect.Message {
+	mi := &file_circus_v1_session_file_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SessionFileTextRange.ProtoReflect.Descriptor instead.
+func (*SessionFileTextRange) Descriptor() ([]byte, []int) {
+	return file_circus_v1_session_file_proto_rawDescGZIP(), []int{9}
+}
+
+func (x *SessionFileTextRange) GetStart() uint32 {
+	if x != nil {
+		return x.Start
+	}
+	return 0
+}
+
+func (x *SessionFileTextRange) GetEnd() uint32 {
+	if x != nil {
+		return x.End
+	}
+	return 0
+}
+
 var File_circus_v1_session_file_proto protoreflect.FileDescriptor
 
 const file_circus_v1_session_file_proto_rawDesc = "" +
@@ -310,9 +748,42 @@ const file_circus_v1_session_file_proto_rawDesc = "" +
 	"\n" +
 	"KIND_OTHER\x10\x03\x12\r\n" +
 	"\tKIND_LINK\x10\x04B\r\n" +
-	"\v_size_bytes2q\n" +
+	"\v_size_bytes\"P\n" +
+	"\x19SearchSessionFilesRequest\x12\x1d\n" +
+	"\n" +
+	"session_id\x18\x01 \x01(\tR\tsessionId\x12\x14\n" +
+	"\x05query\x18\x02 \x01(\tR\x05query\"d\n" +
+	"\x1aSearchSessionFilesResponse\x12\x12\n" +
+	"\x04root\x18\x01 \x01(\tR\x04root\x12\x14\n" +
+	"\x05paths\x18\x02 \x03(\tR\x05paths\x12\x1c\n" +
+	"\ttruncated\x18\x03 \x01(\bR\ttruncated\"\xb7\x01\n" +
+	" SearchSessionFileContentsRequest\x12\x1d\n" +
+	"\n" +
+	"session_id\x18\x01 \x01(\tR\tsessionId\x12\x18\n" +
+	"\apattern\x18\x02 \x01(\tR\apattern\x12%\n" +
+	"\x0ecase_sensitive\x18\x03 \x01(\bR\rcaseSensitive\x12\x1d\n" +
+	"\n" +
+	"whole_word\x18\x04 \x01(\bR\twholeWord\x12\x14\n" +
+	"\x05regex\x18\x05 \x01(\bR\x05regex\"\x91\x01\n" +
+	"!SearchSessionFileContentsResponse\x12\x12\n" +
+	"\x04root\x18\x01 \x01(\tR\x04root\x12:\n" +
+	"\x05files\x18\x02 \x03(\v2$.circus.v1.SessionFileContentMatchesR\x05files\x12\x1c\n" +
+	"\ttruncated\x18\x03 \x01(\bR\ttruncated\"f\n" +
+	"\x19SessionFileContentMatches\x12\x12\n" +
+	"\x04path\x18\x01 \x01(\tR\x04path\x125\n" +
+	"\x05lines\x18\x02 \x03(\v2\x1f.circus.v1.SessionFileLineMatchR\x05lines\"\x89\x01\n" +
+	"\x14SessionFileLineMatch\x12\x12\n" +
+	"\x04line\x18\x01 \x01(\rR\x04line\x12\x12\n" +
+	"\x04text\x18\x02 \x01(\tR\x04text\x127\n" +
+	"\x06ranges\x18\x03 \x03(\v2\x1f.circus.v1.SessionFileTextRangeR\x06ranges\x12\x10\n" +
+	"\x03cut\x18\x04 \x01(\bR\x03cut\">\n" +
+	"\x14SessionFileTextRange\x12\x14\n" +
+	"\x05start\x18\x01 \x01(\rR\x05start\x12\x10\n" +
+	"\x03end\x18\x02 \x01(\rR\x03end2\xcc\x02\n" +
 	"\x12SessionFileService\x12[\n" +
-	"\x10ListSessionFiles\x12\".circus.v1.ListSessionFilesRequest\x1a#.circus.v1.ListSessionFilesResponseB5Z3github.com/EricWvi/circus/gen/go/circus/v1;circusv1b\x06proto3"
+	"\x10ListSessionFiles\x12\".circus.v1.ListSessionFilesRequest\x1a#.circus.v1.ListSessionFilesResponse\x12a\n" +
+	"\x12SearchSessionFiles\x12$.circus.v1.SearchSessionFilesRequest\x1a%.circus.v1.SearchSessionFilesResponse\x12v\n" +
+	"\x19SearchSessionFileContents\x12+.circus.v1.SearchSessionFileContentsRequest\x1a,.circus.v1.SearchSessionFileContentsResponseB5Z3github.com/EricWvi/circus/gen/go/circus/v1;circusv1b\x06proto3"
 
 var (
 	file_circus_v1_session_file_proto_rawDescOnce sync.Once
@@ -327,23 +798,37 @@ func file_circus_v1_session_file_proto_rawDescGZIP() []byte {
 }
 
 var file_circus_v1_session_file_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_circus_v1_session_file_proto_msgTypes = make([]protoimpl.MessageInfo, 3)
+var file_circus_v1_session_file_proto_msgTypes = make([]protoimpl.MessageInfo, 10)
 var file_circus_v1_session_file_proto_goTypes = []any{
-	(SessionFileEntry_Kind)(0),       // 0: circus.v1.SessionFileEntry.Kind
-	(*ListSessionFilesRequest)(nil),  // 1: circus.v1.ListSessionFilesRequest
-	(*ListSessionFilesResponse)(nil), // 2: circus.v1.ListSessionFilesResponse
-	(*SessionFileEntry)(nil),         // 3: circus.v1.SessionFileEntry
+	(SessionFileEntry_Kind)(0),                // 0: circus.v1.SessionFileEntry.Kind
+	(*ListSessionFilesRequest)(nil),           // 1: circus.v1.ListSessionFilesRequest
+	(*ListSessionFilesResponse)(nil),          // 2: circus.v1.ListSessionFilesResponse
+	(*SessionFileEntry)(nil),                  // 3: circus.v1.SessionFileEntry
+	(*SearchSessionFilesRequest)(nil),         // 4: circus.v1.SearchSessionFilesRequest
+	(*SearchSessionFilesResponse)(nil),        // 5: circus.v1.SearchSessionFilesResponse
+	(*SearchSessionFileContentsRequest)(nil),  // 6: circus.v1.SearchSessionFileContentsRequest
+	(*SearchSessionFileContentsResponse)(nil), // 7: circus.v1.SearchSessionFileContentsResponse
+	(*SessionFileContentMatches)(nil),         // 8: circus.v1.SessionFileContentMatches
+	(*SessionFileLineMatch)(nil),              // 9: circus.v1.SessionFileLineMatch
+	(*SessionFileTextRange)(nil),              // 10: circus.v1.SessionFileTextRange
 }
 var file_circus_v1_session_file_proto_depIdxs = []int32{
-	3, // 0: circus.v1.ListSessionFilesResponse.entries:type_name -> circus.v1.SessionFileEntry
-	0, // 1: circus.v1.SessionFileEntry.kind:type_name -> circus.v1.SessionFileEntry.Kind
-	1, // 2: circus.v1.SessionFileService.ListSessionFiles:input_type -> circus.v1.ListSessionFilesRequest
-	2, // 3: circus.v1.SessionFileService.ListSessionFiles:output_type -> circus.v1.ListSessionFilesResponse
-	3, // [3:4] is the sub-list for method output_type
-	2, // [2:3] is the sub-list for method input_type
-	2, // [2:2] is the sub-list for extension type_name
-	2, // [2:2] is the sub-list for extension extendee
-	0, // [0:2] is the sub-list for field type_name
+	3,  // 0: circus.v1.ListSessionFilesResponse.entries:type_name -> circus.v1.SessionFileEntry
+	0,  // 1: circus.v1.SessionFileEntry.kind:type_name -> circus.v1.SessionFileEntry.Kind
+	8,  // 2: circus.v1.SearchSessionFileContentsResponse.files:type_name -> circus.v1.SessionFileContentMatches
+	9,  // 3: circus.v1.SessionFileContentMatches.lines:type_name -> circus.v1.SessionFileLineMatch
+	10, // 4: circus.v1.SessionFileLineMatch.ranges:type_name -> circus.v1.SessionFileTextRange
+	1,  // 5: circus.v1.SessionFileService.ListSessionFiles:input_type -> circus.v1.ListSessionFilesRequest
+	4,  // 6: circus.v1.SessionFileService.SearchSessionFiles:input_type -> circus.v1.SearchSessionFilesRequest
+	6,  // 7: circus.v1.SessionFileService.SearchSessionFileContents:input_type -> circus.v1.SearchSessionFileContentsRequest
+	2,  // 8: circus.v1.SessionFileService.ListSessionFiles:output_type -> circus.v1.ListSessionFilesResponse
+	5,  // 9: circus.v1.SessionFileService.SearchSessionFiles:output_type -> circus.v1.SearchSessionFilesResponse
+	7,  // 10: circus.v1.SessionFileService.SearchSessionFileContents:output_type -> circus.v1.SearchSessionFileContentsResponse
+	8,  // [8:11] is the sub-list for method output_type
+	5,  // [5:8] is the sub-list for method input_type
+	5,  // [5:5] is the sub-list for extension type_name
+	5,  // [5:5] is the sub-list for extension extendee
+	0,  // [0:5] is the sub-list for field type_name
 }
 
 func init() { file_circus_v1_session_file_proto_init() }
@@ -358,7 +843,7 @@ func file_circus_v1_session_file_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_circus_v1_session_file_proto_rawDesc), len(file_circus_v1_session_file_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   3,
+			NumMessages:   10,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

@@ -4,14 +4,17 @@ package e2e
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 
 	"connectrpc.com/connect"
@@ -19,6 +22,7 @@ import (
 	api "github.com/EricWvi/circus/gen/go/circus/v1/circusv1connect"
 	"github.com/EricWvi/circus/internal/clock"
 	"github.com/EricWvi/circus/internal/testutil/fakeworker"
+	testwait "github.com/EricWvi/circus/internal/testutil/wait"
 	"google.golang.org/genproto/googleapis/rpc/errdetails"
 )
 
@@ -121,4 +125,74 @@ func TestSessionFilesOnDaemon(t *testing.T) {
 	if resp, _ := get("files/.photo"); resp.StatusCode != 413 || resp.Header.Get("X-Circus-File-Size") != strconv.Itoa(len(image)+1) {
 		t.Fatalf("large image %s, %v", resp.Status, resp.Header)
 	}
+}
+
+func TestSessionSearchOnDaemon(t *testing.T) {
+	h := newHarness(t)
+	sessions, project := browserSessionAPI(t, h)
+	startScriptedWorker(t, h, fakeworker.RecordingClock{Fake: clock.New()})
+	session := openFakeSession(t, sessions, project)
+	client := api.NewSessionFileServiceClient(h.browser(), h.base)
+	root, err := filepath.EvalSymlinks(h.dir)
+	must(t, err)
+	const path = "docs/agents/.claude-code.md"
+	must(t, os.MkdirAll(filepath.Dir(filepath.Join(root, path)), 0700))
+	must(t, os.WriteFile(filepath.Join(root, path), []byte("line one\n😀 CircusNeedle42!\ncircusneedle42\n"), 0600))
+	link := filepath.Join(root, "docs/claude-link")
+	must(t, os.Symlink("agents/.claude-code.md", link))
+	_, err = os.Stat(link)
+	must(t, err)
+	names, err := client.SearchSessionFiles(session.ctx, connect.NewRequest(&pb.SearchSessionFilesRequest{SessionId: session.id, Query: "DOCS claude"}))
+	must(t, err)
+	if names.Msg.Root != h.dir || names.Msg.Truncated || len(names.Msg.Paths) != 1 || names.Msg.Paths[0] != path {
+		t.Fatal(names.Msg)
+	}
+	contents, err := client.SearchSessionFileContents(session.ctx, connect.NewRequest(&pb.SearchSessionFileContentsRequest{
+		SessionId: session.id, Pattern: "CircusNeedle[0-9]+", Regex: true, CaseSensitive: true, WholeWord: true,
+	}))
+	must(t, err)
+	files := contents.Msg.Files
+	if contents.Msg.Root != h.dir || contents.Msg.Truncated || len(files) != 1 || files[0].Path != path || len(files[0].Lines) != 1 {
+		t.Fatal(contents.Msg)
+	}
+	line := files[0].Lines[0]
+	if line.Line != 2 || line.Text != "😀 CircusNeedle42!" || line.Cut || len(line.Ranges) != 1 || line.Ranges[0].Start != 3 || line.Ranges[0].End != 17 {
+		t.Fatal(line)
+	}
+	_, err = client.SearchSessionFileContents(session.ctx, connect.NewRequest(&pb.SearchSessionFileContentsRequest{SessionId: session.id, Pattern: "[", Regex: true}))
+	var ce *connect.Error
+	if !errors.As(err, &ce) || ce.Code() != connect.CodeInvalidArgument || len(ce.Details()) != 1 || !strings.Contains(ce.Message(), "unclosed character class") {
+		t.Fatalf("regex error: %v", err)
+	}
+	detail, err := ce.Details()[0].Value()
+	must(t, err)
+	if info, ok := detail.(*errdetails.ErrorInfo); !ok || info.Reason != "FILES_INVALID_QUERY" {
+		t.Fatal(detail)
+	}
+}
+
+// Cancel the HTTP request while the daemon is blocked in a search. The
+// process must disappear well before the 30-second search timeout.
+func TestSessionSearchBrowserCancel(t *testing.T) {
+	bin, err := filepath.EvalSymlinks(t.TempDir())
+	must(t, err)
+	must(t, os.WriteFile(filepath.Join(bin, "rg"), []byte("#!/bin/sh\nprintf '%s' $$ > search.pid\nexec /bin/sleep 60\n"), 0700))
+	h := newHarnessWithEnv(t, true, []string{"PATH=" + bin + ":" + os.Getenv("PATH")})
+	sessions, project := browserSessionAPI(t, h)
+	startScriptedWorker(t, h, fakeworker.RecordingClock{Fake: clock.New()})
+	session := openFakeSession(t, sessions, project)
+	client := api.NewSessionFileServiceClient(h.browser(), h.base)
+	ctx, cancel := context.WithCancel(session.ctx)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		_, err := client.SearchSessionFileContents(ctx, connect.NewRequest(&pb.SearchSessionFileContentsRequest{SessionId: session.id, Pattern: "slow"}))
+		done <- err
+	}()
+	pid := h.trackTool(filepath.Join(h.dir, "search.pid"))
+	cancel()
+	if err := testwait.Recv(t, done); connect.CodeOf(err) != connect.CodeCanceled {
+		t.Fatalf("search returned %v", err)
+	}
+	testwait.For(t, func() bool { return syscall.Kill(-pid, 0) == syscall.ESRCH })
 }

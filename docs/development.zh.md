@@ -18,6 +18,19 @@ task check-gen
 
 在构建时用 `go build -ldflags "-X main.version=v1.0.0" -o bin/circus ./cmd/circus` 设置 CLI 版本。版本不是 release tag（`vX.Y.Z`，可选带 pre-release；默认是 `dev`）的构建是开发构建：`circus worker install` 在开发构建中拒绝运行（改为从源码运行 worker），开发构建服务器的 **Add device** 对话框只打印 join 和 daemon 行，作为 `task cli --` 命令。
 
+## 文件搜索
+
+普通构建无需下载。搜索时先查找 CLI 同目录的 `circus-rg`，再查找 `PATH` 上的 `rg`。要在本地开发和测试时使用发布版所带的版本，在仓库根目录运行以下命令。
+
+```sh
+rgdir=$(scripts/fetch-ripgrep.sh)
+export PATH="$rgdir:$PATH"
+go test ./internal/daemon/ripgrep
+go build -tags embed_rg -o bin/circus ./cmd/circus
+```
+
+脚本用 Bash、curl、shasum 和 tar 下载官方归档，按固定的 SHA-256 校验，再将 `rg` 解压至 `internal/daemon/ripgrep/.tmp/<target>/`。默认目标取自 Go。交叉构建时先指定目标，例如运行 `scripts/fetch-ripgrep.sh darwin-arm64`，再用对应的 `GOOS`、`GOARCH` 和 `-tags embed_rg` 构建。CI、`task e2e` 和 `task e2e-race` 自动获取 ripgrep。
+
 ## Task 命令
 
 `task --list` 打印每个任务及其描述（[Taskfile.yml](../Taskfile.yml)）。主要的有：

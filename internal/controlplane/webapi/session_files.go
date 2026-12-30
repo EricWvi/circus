@@ -24,7 +24,11 @@ type fileFailure struct {
 }
 
 func (f fileFailure) rpcError() error {
-	err := connect.NewError(f.code, errors.New(f.reason))
+	return f.rpcMessage(f.reason)
+}
+
+func (f fileFailure) rpcMessage(message string) error {
+	err := connect.NewError(f.code, errors.New(message))
 	detail, _ := connect.NewErrorDetail(&errdetails.ErrorInfo{Domain: errorDomain, Reason: f.reason})
 	err.AddDetail(detail)
 	return err
@@ -58,30 +62,38 @@ var (
 	filesInternal   = fileFailure{connect.CodeInternal, "INTERNAL"}
 )
 
+func (s *Service) sessionFileTarget(ctx context.Context, userID, id string) (device, root string, failure *fileFailure) {
+	sess, err := s.st.GetSession(ctx, id, s.now().UnixMilli())
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		return "", "", &filesInternal
+	}
+	if err != nil || sess.UserID != userID || sess.Deleting {
+		return "", "", &fileFailure{connect.CodeNotFound, "NOT_FOUND"}
+	}
+	if sess.ParentSessionID != "" {
+		return "", "", &fileFailure{connect.CodeInvalidArgument, "FILES_MAIN_SESSION_ONLY"}
+	}
+	if sess.ArchivedAt != 0 {
+		return "", "", &fileFailure{connect.CodeFailedPrecondition, "FILES_SESSION_ARCHIVED"}
+	}
+	online, err := s.online(ctx, userID)
+	if err != nil || !online[sess.DeviceID] {
+		return "", "", &filesOffline
+	}
+	root, ready := sessions.ReadyDirectory(ctx, s.st, sess)
+	if !ready {
+		return "", "", &fileFailure{connect.CodeFailedPrecondition, "FILES_FOLDER_NOT_READY"}
+	}
+	return sess.DeviceID, root, nil
+}
+
 func (s *Service) sessionFiles(ctx context.Context, userID, id, path string, list bool) (*pb.DeviceQueryResult, *fileFailure) {
 	if !wire.ValidSessionFilePath(path, list) {
 		return nil, &filesInvalid
 	}
-	sess, err := s.st.GetSession(ctx, id, s.now().UnixMilli())
-	if err != nil && !errors.Is(err, store.ErrNotFound) {
-		return nil, &filesInternal
-	}
-	if err != nil || sess.UserID != userID || sess.Deleting {
-		return nil, &fileFailure{connect.CodeNotFound, "NOT_FOUND"}
-	}
-	if sess.ParentSessionID != "" {
-		return nil, &fileFailure{connect.CodeInvalidArgument, "FILES_MAIN_SESSION_ONLY"}
-	}
-	if sess.ArchivedAt != 0 {
-		return nil, &fileFailure{connect.CodeFailedPrecondition, "FILES_SESSION_ARCHIVED"}
-	}
-	online, err := s.online(ctx, userID)
-	if err != nil || !online[sess.DeviceID] {
-		return nil, &filesOffline
-	}
-	root, ready := sessions.ReadyDirectory(ctx, s.st, sess)
-	if !ready {
-		return nil, &fileFailure{connect.CodeFailedPrecondition, "FILES_FOLDER_NOT_READY"}
+	device, root, failure := s.sessionFileTarget(ctx, userID, id)
+	if failure != nil {
+		return nil, failure
 	}
 	target := &pb.SessionFileQuery{Root: root, Path: path}
 	q := &pb.DeviceQuery{}
@@ -90,41 +102,48 @@ func (s *Service) sessionFiles(ctx context.Context, userID, id, path string, lis
 	} else {
 		q.Query = &pb.DeviceQuery_PreviewSessionFile{PreviewSessionFile: target}
 	}
-	result, err := s.query(ctx, sess.DeviceID, q)
+	result, err := s.query(ctx, device, q)
+	if failure := fileQueryFailure(result, err); failure != nil {
+		return nil, failure
+	}
+	if list && result.GetListSessionFiles() != nil || !list && result.GetPreviewSessionFile() != nil {
+		return result, nil
+	}
+	return nil, &filesInternal
+}
+
+func fileQueryFailure(result *pb.DeviceQueryResult, err error) *fileFailure {
 	switch {
 	case errors.Is(err, context.DeadlineExceeded):
-		return nil, &filesTimeout
+		return &filesTimeout
 	case errors.Is(err, gateway.ErrDeviceOffline), errors.Is(err, gateway.ErrQueryLinkClosed), errors.Is(err, gateway.ErrQueryUnsupported):
-		return nil, &filesOffline
+		return &filesOffline
 	case errors.Is(err, gateway.ErrQueryBusy):
-		return nil, &filesBusy
+		return &filesBusy
 	case err != nil:
-		return nil, &filesInternal
+		return &filesInternal
 	case result.GetError() == nil:
-		if list && result.GetListSessionFiles() != nil || !list && result.GetPreviewSessionFile() != nil {
-			return result, nil
-		}
-		return nil, &filesInternal
+		return nil
 	}
 	switch result.GetError().Code {
 	case pb.DeviceQueryError_CODE_BUSY:
-		return nil, &filesBusy
+		return &filesBusy
 	case pb.DeviceQueryError_CODE_SHUTTING_DOWN, pb.DeviceQueryError_CODE_UNSUPPORTED:
-		return nil, &filesOffline
+		return &filesOffline
 	case pb.DeviceQueryError_CODE_FILES_TIMEOUT:
-		return nil, &filesTimeout
+		return &filesTimeout
 	case pb.DeviceQueryError_CODE_FILES_INVALID_PATH:
-		return nil, &filesInvalid
+		return &filesInvalid
 	case pb.DeviceQueryError_CODE_FILES_NOT_FOUND:
-		return nil, &fileFailure{connect.CodeNotFound, "FILES_PATH_NOT_FOUND"}
+		return &fileFailure{connect.CodeNotFound, "FILES_PATH_NOT_FOUND"}
 	case pb.DeviceQueryError_CODE_FILES_NOT_DIRECTORY:
-		return nil, &fileFailure{connect.CodeInvalidArgument, "FILES_NOT_DIRECTORY"}
+		return &fileFailure{connect.CodeInvalidArgument, "FILES_NOT_DIRECTORY"}
 	case pb.DeviceQueryError_CODE_FILES_PERMISSION_DENIED:
-		return nil, &fileFailure{connect.CodePermissionDenied, "FILES_PERMISSION_DENIED"}
+		return &fileFailure{connect.CodePermissionDenied, "FILES_PERMISSION_DENIED"}
 	case pb.DeviceQueryError_CODE_FILES_NOT_REGULAR:
-		return nil, &filesNotRegular
+		return &filesNotRegular
 	default:
-		return nil, &filesInternal
+		return &filesInternal
 	}
 }
 
@@ -184,4 +203,104 @@ func (s *Service) previewSessionFile(w http.ResponseWriter, r *http.Request) {
 	if err := writePreview(w, r, prefix, body, file.SizeBytes); err != nil {
 		panic(http.ErrAbortHandler)
 	}
+}
+
+const maxUserSearchSessions = 8
+
+// Count distinct sessions so a replacement can always reach the daemon.
+// Overlapping RPCs for the same session release the slot only once.
+func (s *Service) takeSearch(user, session string) bool {
+	s.deviceQueryMu.Lock()
+	defer s.deviceQueryMu.Unlock()
+	active := s.fileSearches[user]
+	if active == nil {
+		active = make(map[string]int)
+		s.fileSearches[user] = active
+	}
+	if active[session] == 0 && len(active) >= maxUserSearchSessions {
+		return false
+	}
+	active[session]++
+	return true
+}
+
+func (s *Service) releaseSearch(user, session string) {
+	s.deviceQueryMu.Lock()
+	defer s.deviceQueryMu.Unlock()
+	active := s.fileSearches[user]
+	if active[session]--; active[session] == 0 {
+		delete(active, session)
+	}
+	if len(active) == 0 {
+		delete(s.fileSearches, user)
+	}
+}
+
+var filesInvalidQuery = fileFailure{connect.CodeInvalidArgument, "FILES_INVALID_QUERY"}
+
+func (s *Service) searchSession(ctx context.Context, id string, q *pb.DeviceQuery) (*pb.DeviceQueryResult, error) {
+	u, err := user(ctx)
+	if err != nil {
+		return nil, err
+	}
+	device, root, failure := s.sessionFileTarget(ctx, u.ID, id)
+	if failure != nil {
+		return nil, failure.rpcError()
+	}
+	if message := wire.FileSearchInputError(q); message != "" {
+		return nil, filesInvalidQuery.rpcMessage(message)
+	}
+	if !s.takeSearch(u.ID, id) {
+		return nil, filesBusy.rpcError()
+	}
+	defer s.releaseSearch(u.ID, id)
+	if names := q.GetSearchSessionFiles(); names != nil {
+		names.Root = root
+	} else {
+		q.GetSearchSessionFileContents().Root = root
+	}
+	result, err := s.query(ctx, device, q)
+	if err == nil {
+		switch result.GetError().GetCode() {
+		case pb.DeviceQueryError_CODE_FILES_INVALID_QUERY:
+			if message := result.GetError().Message; message != "" {
+				return nil, filesInvalidQuery.rpcMessage(message)
+			}
+			return nil, filesInvalidQuery.rpcError()
+		case pb.DeviceQueryError_CODE_FILES_SEARCH_UNAVAILABLE:
+			return nil, fileFailure{connect.CodeFailedPrecondition, "FILES_SEARCH_UNAVAILABLE"}.rpcError()
+		case pb.DeviceQueryError_CODE_FILES_SEARCH_SUPERSEDED:
+			return nil, fileFailure{connect.CodeAborted, "FILES_SEARCH_SUPERSEDED"}.rpcError()
+		}
+	}
+	if failure := fileQueryFailure(result, err); failure != nil {
+		return nil, failure.rpcError()
+	}
+	return result, nil
+}
+
+func (s *Service) SearchSessionFiles(ctx context.Context, req *connect.Request[pb.SearchSessionFilesRequest]) (*connect.Response[pb.SearchSessionFilesResponse], error) {
+	result, err := s.searchSession(ctx, req.Msg.SessionId, &pb.DeviceQuery{Query: &pb.DeviceQuery_SearchSessionFiles{
+		SearchSessionFiles: &pb.SearchSessionFilesQuery{Request: req.Msg},
+	}})
+	if err != nil {
+		return nil, err
+	}
+	if result.GetSearchSessionFiles() == nil {
+		return nil, filesInternal.rpcError()
+	}
+	return connect.NewResponse(result.GetSearchSessionFiles()), nil
+}
+
+func (s *Service) SearchSessionFileContents(ctx context.Context, req *connect.Request[pb.SearchSessionFileContentsRequest]) (*connect.Response[pb.SearchSessionFileContentsResponse], error) {
+	result, err := s.searchSession(ctx, req.Msg.SessionId, &pb.DeviceQuery{Query: &pb.DeviceQuery_SearchSessionFileContents{
+		SearchSessionFileContents: &pb.SearchSessionFileContentsQuery{Request: req.Msg},
+	}})
+	if err != nil {
+		return nil, err
+	}
+	if result.GetSearchSessionFileContents() == nil {
+		return nil, filesInternal.rpcError()
+	}
+	return connect.NewResponse(result.GetSearchSessionFileContents()), nil
 }

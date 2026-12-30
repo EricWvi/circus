@@ -36,6 +36,12 @@ const (
 	// SessionFileServiceListSessionFilesProcedure is the fully-qualified name of the
 	// SessionFileService's ListSessionFiles RPC.
 	SessionFileServiceListSessionFilesProcedure = "/circus.v1.SessionFileService/ListSessionFiles"
+	// SessionFileServiceSearchSessionFilesProcedure is the fully-qualified name of the
+	// SessionFileService's SearchSessionFiles RPC.
+	SessionFileServiceSearchSessionFilesProcedure = "/circus.v1.SessionFileService/SearchSessionFiles"
+	// SessionFileServiceSearchSessionFileContentsProcedure is the fully-qualified name of the
+	// SessionFileService's SearchSessionFileContents RPC.
+	SessionFileServiceSearchSessionFileContentsProcedure = "/circus.v1.SessionFileService/SearchSessionFileContents"
 )
 
 // SessionFileServiceClient is a client for the circus.v1.SessionFileService service.
@@ -49,6 +55,15 @@ type SessionFileServiceClient interface {
 	// RESOURCE_EXHAUSTED: FILES_BUSY.
 	// UNAVAILABLE: FILES_DEVICE_OFFLINE, FILES_TIMEOUT.
 	ListSessionFiles(context.Context, *connect.Request[v1.ListSessionFilesRequest]) (*connect.Response[v1.ListSessionFilesResponse], error)
+	// Finds files of the session's working directory by name. Errors as
+	// ListSessionFiles, and: FAILED_PRECONDITION FILES_SEARCH_UNAVAILABLE (the
+	// device has no ripgrep), INVALID_ARGUMENT FILES_INVALID_QUERY, ABORTED
+	// FILES_SEARCH_SUPERSEDED (a newer search of the same session replaced it).
+	SearchSessionFiles(context.Context, *connect.Request[v1.SearchSessionFilesRequest]) (*connect.Response[v1.SearchSessionFilesResponse], error)
+	// Searches the contents of the files of the session's working directory.
+	// Errors as SearchSessionFiles. FILES_INVALID_QUERY's message is ripgrep's
+	// own words for a pattern it can't compile, meant for the user.
+	SearchSessionFileContents(context.Context, *connect.Request[v1.SearchSessionFileContentsRequest]) (*connect.Response[v1.SearchSessionFileContentsResponse], error)
 }
 
 // NewSessionFileServiceClient constructs a client for the circus.v1.SessionFileService service. By
@@ -68,17 +83,41 @@ func NewSessionFileServiceClient(httpClient connect.HTTPClient, baseURL string, 
 			connect.WithSchema(sessionFileServiceMethods.ByName("ListSessionFiles")),
 			connect.WithClientOptions(opts...),
 		),
+		searchSessionFiles: connect.NewClient[v1.SearchSessionFilesRequest, v1.SearchSessionFilesResponse](
+			httpClient,
+			baseURL+SessionFileServiceSearchSessionFilesProcedure,
+			connect.WithSchema(sessionFileServiceMethods.ByName("SearchSessionFiles")),
+			connect.WithClientOptions(opts...),
+		),
+		searchSessionFileContents: connect.NewClient[v1.SearchSessionFileContentsRequest, v1.SearchSessionFileContentsResponse](
+			httpClient,
+			baseURL+SessionFileServiceSearchSessionFileContentsProcedure,
+			connect.WithSchema(sessionFileServiceMethods.ByName("SearchSessionFileContents")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
 // sessionFileServiceClient implements SessionFileServiceClient.
 type sessionFileServiceClient struct {
-	listSessionFiles *connect.Client[v1.ListSessionFilesRequest, v1.ListSessionFilesResponse]
+	listSessionFiles          *connect.Client[v1.ListSessionFilesRequest, v1.ListSessionFilesResponse]
+	searchSessionFiles        *connect.Client[v1.SearchSessionFilesRequest, v1.SearchSessionFilesResponse]
+	searchSessionFileContents *connect.Client[v1.SearchSessionFileContentsRequest, v1.SearchSessionFileContentsResponse]
 }
 
 // ListSessionFiles calls circus.v1.SessionFileService.ListSessionFiles.
 func (c *sessionFileServiceClient) ListSessionFiles(ctx context.Context, req *connect.Request[v1.ListSessionFilesRequest]) (*connect.Response[v1.ListSessionFilesResponse], error) {
 	return c.listSessionFiles.CallUnary(ctx, req)
+}
+
+// SearchSessionFiles calls circus.v1.SessionFileService.SearchSessionFiles.
+func (c *sessionFileServiceClient) SearchSessionFiles(ctx context.Context, req *connect.Request[v1.SearchSessionFilesRequest]) (*connect.Response[v1.SearchSessionFilesResponse], error) {
+	return c.searchSessionFiles.CallUnary(ctx, req)
+}
+
+// SearchSessionFileContents calls circus.v1.SessionFileService.SearchSessionFileContents.
+func (c *sessionFileServiceClient) SearchSessionFileContents(ctx context.Context, req *connect.Request[v1.SearchSessionFileContentsRequest]) (*connect.Response[v1.SearchSessionFileContentsResponse], error) {
+	return c.searchSessionFileContents.CallUnary(ctx, req)
 }
 
 // SessionFileServiceHandler is an implementation of the circus.v1.SessionFileService service.
@@ -92,6 +131,15 @@ type SessionFileServiceHandler interface {
 	// RESOURCE_EXHAUSTED: FILES_BUSY.
 	// UNAVAILABLE: FILES_DEVICE_OFFLINE, FILES_TIMEOUT.
 	ListSessionFiles(context.Context, *connect.Request[v1.ListSessionFilesRequest]) (*connect.Response[v1.ListSessionFilesResponse], error)
+	// Finds files of the session's working directory by name. Errors as
+	// ListSessionFiles, and: FAILED_PRECONDITION FILES_SEARCH_UNAVAILABLE (the
+	// device has no ripgrep), INVALID_ARGUMENT FILES_INVALID_QUERY, ABORTED
+	// FILES_SEARCH_SUPERSEDED (a newer search of the same session replaced it).
+	SearchSessionFiles(context.Context, *connect.Request[v1.SearchSessionFilesRequest]) (*connect.Response[v1.SearchSessionFilesResponse], error)
+	// Searches the contents of the files of the session's working directory.
+	// Errors as SearchSessionFiles. FILES_INVALID_QUERY's message is ripgrep's
+	// own words for a pattern it can't compile, meant for the user.
+	SearchSessionFileContents(context.Context, *connect.Request[v1.SearchSessionFileContentsRequest]) (*connect.Response[v1.SearchSessionFileContentsResponse], error)
 }
 
 // NewSessionFileServiceHandler builds an HTTP handler from the service implementation. It returns
@@ -107,10 +155,26 @@ func NewSessionFileServiceHandler(svc SessionFileServiceHandler, opts ...connect
 		connect.WithSchema(sessionFileServiceMethods.ByName("ListSessionFiles")),
 		connect.WithHandlerOptions(opts...),
 	)
+	sessionFileServiceSearchSessionFilesHandler := connect.NewUnaryHandler(
+		SessionFileServiceSearchSessionFilesProcedure,
+		svc.SearchSessionFiles,
+		connect.WithSchema(sessionFileServiceMethods.ByName("SearchSessionFiles")),
+		connect.WithHandlerOptions(opts...),
+	)
+	sessionFileServiceSearchSessionFileContentsHandler := connect.NewUnaryHandler(
+		SessionFileServiceSearchSessionFileContentsProcedure,
+		svc.SearchSessionFileContents,
+		connect.WithSchema(sessionFileServiceMethods.ByName("SearchSessionFileContents")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/circus.v1.SessionFileService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case SessionFileServiceListSessionFilesProcedure:
 			sessionFileServiceListSessionFilesHandler.ServeHTTP(w, r)
+		case SessionFileServiceSearchSessionFilesProcedure:
+			sessionFileServiceSearchSessionFilesHandler.ServeHTTP(w, r)
+		case SessionFileServiceSearchSessionFileContentsProcedure:
+			sessionFileServiceSearchSessionFileContentsHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -122,4 +186,12 @@ type UnimplementedSessionFileServiceHandler struct{}
 
 func (UnimplementedSessionFileServiceHandler) ListSessionFiles(context.Context, *connect.Request[v1.ListSessionFilesRequest]) (*connect.Response[v1.ListSessionFilesResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("circus.v1.SessionFileService.ListSessionFiles is not implemented"))
+}
+
+func (UnimplementedSessionFileServiceHandler) SearchSessionFiles(context.Context, *connect.Request[v1.SearchSessionFilesRequest]) (*connect.Response[v1.SearchSessionFilesResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("circus.v1.SessionFileService.SearchSessionFiles is not implemented"))
+}
+
+func (UnimplementedSessionFileServiceHandler) SearchSessionFileContents(context.Context, *connect.Request[v1.SearchSessionFileContentsRequest]) (*connect.Response[v1.SearchSessionFileContentsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("circus.v1.SessionFileService.SearchSessionFileContents is not implemented"))
 }

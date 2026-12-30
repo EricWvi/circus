@@ -84,6 +84,7 @@ import (
 	"github.com/EricWvi/circus/internal/daemon/dirlist"
 	"github.com/EricWvi/circus/internal/daemon/fstools"
 	"github.com/EricWvi/circus/internal/daemon/jobs"
+	"github.com/EricWvi/circus/internal/daemon/ripgrep"
 	"github.com/EricWvi/circus/internal/daemon/terminal"
 	"github.com/EricWvi/circus/internal/daemon/workspace/library"
 	"github.com/EricWvi/circus/internal/identifier"
@@ -100,13 +101,13 @@ type DialFunc func(context.Context, string, *websocket.DialOptions) (wire.Conn, 
 // Options configures the client and its owned execution components.
 type Options struct {
 	Terminals bool
-	// CodexState is the daemon state directory. CodexRegistry is the
+	// StateDir is the daemon state directory. CodexRegistry is the
 	// HTTP(S) npm base used only for Codex artifact downloads.
-	CodexState, CodexRegistry string
-	Credentials               credfile.File
-	ClientVersion             string
-	Clock                     clock.Clock
-	Logger                    *slog.Logger
+	StateDir, CodexRegistry string
+	Credentials             credfile.File
+	ClientVersion           string
+	Clock                   clock.Clock
+	Logger                  *slog.Logger
 	// Tools constructs tools using this boot's job manager; nil uses DefaultTools.
 	Tools                             func(*jobs.Manager) []daemon.Tool
 	Dispatcher                        daemon.Options
@@ -217,7 +218,7 @@ type Client struct {
 	hostname   string
 	// osUser and hostBootID are reported in every Hello (machineid).
 	osUser, hostBootID string
-	mu                 sync.Mutex // guards stats and gitQueries; never held while calling other components
+	mu                 sync.Mutex // guards stats, searches and gitQueries; never held while calling other components
 	stats              Stats
 	running            atomic.Bool
 	stopping           atomic.Bool
@@ -230,6 +231,8 @@ type Client struct {
 	queryCtx          context.Context
 	stopQueries       context.CancelFunc
 	directories       *dirlist.Lister
+	searches          map[string]*activeSearch
+	searchEngine      ripgrep.Engine
 	gitQueries        map[chan struct{}]struct{}
 	// features are the Hello capabilities, fixed at construction.
 	features []string
@@ -334,12 +337,13 @@ func New(o Options) (*Client, error) {
 		osUser: machineid.OSUser(), hostBootID: machineid.HostBootID(),
 		querySlots: make(chan struct{}, maxDeviceQueries), outsideSlots: make(chan struct{}, maxDeviceQueries-1),
 		nativeMemorySlots: make(chan struct{}, maxNativeMemoryScans), directories: dirlist.New(o.DirectoryFS, o.Logger),
+		searches: make(map[string]*activeSearch), searchEngine: ripgrep.Engine{StateDir: o.StateDir},
 		gitQueries: make(map[chan struct{}]struct{})}
 	if o.Terminals {
 		c.terminals = terminal.New(o.Clock, c.bootID)
 	}
-	if o.CodexState != "" {
-		c.codex, err = codextunnel.New(o.CodexState, o.CodexRegistry, o.Clock, o.Logger)
+	if o.StateDir != "" {
+		c.codex, err = codextunnel.New(o.StateDir, o.CodexRegistry, o.Clock, o.Logger)
 		if err != nil {
 			return nil, fmt.Errorf("daemon link: %w", err)
 		}
@@ -376,7 +380,8 @@ func New(o Options) (*Client, error) {
 // helloFeatures lists the device queries this client always answers and
 // the device calls whose tools are registered.
 func helloFeatures(tools []daemon.Tool) []string {
-	features := []string{wire.FeatureListDirectory, wire.FeatureGitRemote, wire.FeatureListSessionFiles, wire.FeaturePreviewSessionFile}
+	features := []string{wire.FeatureListDirectory, wire.FeatureGitRemote, wire.FeatureListSessionFiles, wire.FeaturePreviewSessionFile,
+		wire.FeatureSearchSessionFiles, wire.FeatureSearchSessionFileContents}
 	for _, tool := range tools {
 		if tool == nil {
 			continue
@@ -716,6 +721,8 @@ func (c *Client) reader(a *connection) (time.Duration, error) {
 			c.send(a, &circusv1.DaemonUplink{Payload: &circusv1.DaemonUplink_CallStatus{CallStatus: c.dispatcher.Query(p.CallQuery.GetCallId())}})
 		case *circusv1.DaemonDownlink_DeviceQuery:
 			c.deviceQuery(a, p.DeviceQuery)
+		case *circusv1.DaemonDownlink_CancelDeviceQuery:
+			c.cancelSearch(a, p.CancelDeviceQuery.GetRequestId())
 		case *circusv1.DaemonDownlink_ScanNativeMemory:
 			c.scanNativeMemory(a, p.ScanNativeMemory)
 		case *circusv1.DaemonDownlink_RawFile:
@@ -837,6 +844,7 @@ func (c *Client) stop(a *connection, revoked ...bool) error {
 		c.terminals.Shutdown()
 	}
 	c.stopQueries()
+	searches := c.stopSearches()
 	if a != nil {
 		a.library.Stop()
 	}
@@ -852,6 +860,9 @@ func (c *Client) stop(a *connection, revoked ...bool) error {
 	err = errors.Join(err, <-codexDone)
 	err = errors.Join(err, <-jobsDone) // bounded: Shutdown returns when cleanup ends
 	err = errors.Join(err, c.waitGitQueries(cleanup))
+	for _, done := range searches {
+		err = errors.Join(err, waitDone(cleanup, done))
+	}
 	cancelCleanup()
 	if a == nil {
 		return err

@@ -87,7 +87,7 @@ stream, and a later cursor-bearing reopen returns `STATE_LOST`.
 outside the device call path. The control plane gives each query a fresh
 `request_id` and tracks at most 16 on the current connection. It drops
 unmatched results, removes requests on cancellation or after 10 seconds
-without a valid response or preview chunk,
+without a valid response or preview chunk (35 seconds for searches),
 and fails pending requests as soon as the link closes or is superseded.
 Queries have no persistent state, boot ID, resend or deduplication.
 
@@ -95,12 +95,13 @@ Queries have no persistent state, boot ID, resend or deduplication.
 query error or the result for the requested query kind. An ID outside
 1–128 bytes of `[A-Za-z0-9_-]` gets `CODE_INVALID` with an empty ID. A
 missing or unknown query type gets `CODE_UNSUPPORTED`. The daemon runs
-up to four device queries concurrently across all kinds and answers
+up to four concurrent queries excluding searches and answers
 additional queries with `CODE_BUSY`. During shutdown it uses `CODE_SHUTTING_DOWN`
 while the link can still send. An empty or mismatched outcome fails the
 pending request. The Web API shares eight in-flight slots per user across
 `MachineService.ListDirectory`, `MachineService.GetGitRemote`, session file
-listings and session file previews.
+listings and previews. File searches have a separate allowance of eight
+distinct sessions per user. Both search kinds share that allowance.
 
 ### Session files
 
@@ -162,6 +163,27 @@ working directory together occupy at most three of the four device query
 slots. The daemon allows five seconds for each preview chunk's socket
 write. Failures use `DeviceQueryError` with the `CODE_FILES_` codes in
 `daemon_link.proto` or a common query error.
+
+`search_session_files` and `search_session_file_contents` require the
+Hello features `device_query.search_session_files` and
+`device_query.search_session_file_contents` respectively. Each carries
+the absolute `root` and the corresponding Web API `request` including
+`session_id`. The daemon returns one [search response](../web-api.md#session-files)
+or a query error. `CODE_FILES_INVALID_QUERY` carries ripgrep's diagnostic
+for a pattern it cannot compile. Failure to find or start ripgrep gives
+`CODE_FILES_SEARCH_UNAVAILABLE`.
+
+Searches use no device query slot. The newest search for a session stops
+the previous one with `CODE_FILES_SEARCH_SUPERSEDED`. A replacement reuses
+the session's slot even at capacity. Once the gateway queues it, the
+gateway completes the old request as superseded and reuses its place
+among the 16 pending queries. The daemon waits for the old process to
+exit before starting the new one. At 30 seconds the
+daemon stops ripgrep and returns what it has with `truncated` set. The
+gateway waits 35 seconds. On browser cancellation or gateway timeout it
+sends `cancel_device_query` on the original link with the same `request_id`
+and ordering key. The daemon stops that search without replying and
+ignores unknown IDs. Disconnect and shutdown also stop searches.
 
 ### Directory picker and Git remote
 

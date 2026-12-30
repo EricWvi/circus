@@ -29,6 +29,27 @@ install` refuses to run in one (run the worker from source instead), and
 the **Add device** dialog of a development-build server prints only the
 join and daemon lines, as `task cli --` commands.
 
+## File search
+
+A plain build needs no download. For search it looks for `circus-rg`
+beside the CLI, then `rg` on `PATH`. To use the release version for local
+development and tests, run the following from the repository root.
+
+```sh
+rgdir=$(scripts/fetch-ripgrep.sh)
+export PATH="$rgdir:$PATH"
+go test ./internal/daemon/ripgrep
+go build -tags embed_rg -o bin/circus ./cmd/circus
+```
+
+The script uses Bash, curl, shasum and tar. It verifies the official
+archive against the pinned SHA-256 and extracts `rg` under
+`internal/daemon/ripgrep/.tmp/<target>/`. The default target comes from
+Go. For a cross-build, pass the target explicitly, for example
+`scripts/fetch-ripgrep.sh darwin-arm64`, before building with the matching
+`GOOS`, `GOARCH` and `-tags embed_rg`. CI, `task e2e` and `task e2e-race`
+fetch ripgrep automatically.
+
 ## Task commands
 
 `task --list` prints every task with its description

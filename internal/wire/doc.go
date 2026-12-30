@@ -7,7 +7,7 @@
 //
 // Send(ctx, message) classifies each message itself and preserves FIFO for each
 // nonempty ordering key: a call key for Dispatch/Submit/Query/Cancel/updates,
-// a request key for DeviceQuery and DeviceQueryResult with a valid request ID,
+// a request key for DeviceQuery, CancelDeviceQuery and DeviceQueryResult with a valid request ID,
 // one boot-wide event key for JobEvent, Barrier for ListJobs/StopSessionJobs and
 // the worker's Unwatch, and
 // Control for heartbeat/GoAway/ack. Ordering keys are cloned and capped

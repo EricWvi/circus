@@ -104,6 +104,8 @@ export const groups = {
     "TestLibrary",
     "TestListDirectoryOnDaemon",
     "TestSessionFilesOnDaemon",
+    "TestSessionSearchOnDaemon",
+    "TestSessionSearchBrowserCancel",
     "TestNativeCodexRemoteProjectMemory",
     "TestRunDirectorySweepUsesFlock",
     "TestWorkerPackage",

@@ -503,7 +503,37 @@ do other errors. For Linux procfs and sysfs files, the size is the byte
 count observed up to one byte beyond the preview limit. All 415 responses
 omit `Circus-Error-Reason`, including unsupported binary files.
 
-Both requests require the owner's browser session, an unarchived main
+`SearchSessionFiles(session_id, query)` returns `root`, ranked relative
+`paths` (up to 200) and `truncated`. The query is 1–256 UTF-8 bytes with
+at least one whitespace-separated term. All terms must occur in the path,
+ignoring case. See [search order and exclusions](features/files.md#searching).
+
+`SearchSessionFileContents(session_id, pattern, case_sensitive, whole_word, regex)`
+takes a literal pattern of 1–1024 UTF-8 bytes unless `regex` is true.
+The three flags default to false. It returns `root`, `files` in path order
+and `truncated`. Each file has a relative `path` and matching `lines`
+(up to 200 files and 2,000 lines total). Each line has a one-based `line`
+number and UTF-8 `text` without its line ending. When `cut` is set, the text
+is an excerpt of up to 512 bytes around the first match. Each range in
+`ranges` is a zero-based half-open interval in UTF-16 code units of that text.
+
+Both `query` and `pattern` must be single lines without line breaks or NUL.
+Each user can search up to eight distinct sessions at once, separately
+from the eight slots for listings, previews, directory selection and Git
+remote lookup. A new search in an active session reuses its slot even
+when all eight are in use.
+
+The daemon sets `truncated` when a limit cuts the search short, it skips
+an oversized record or the 30-second timeout expires. Exactly 200 files
+or 2,000 lines fit. A traversal error alone leaves `truncated` clear.
+The control plane waits 35 seconds. Invalid input returns
+`INVALID_ARGUMENT` with `FILES_INVALID_QUERY`. For a pattern compilation error
+the message is ripgrep's diagnostic. Failure to find or start ripgrep returns
+`FAILED_PRECONDITION`
+with `FILES_SEARCH_UNAVAILABLE`. A new search of either kind in the same session
+ends the previous RPC with `ABORTED` and `FILES_SEARCH_SUPERSEDED`.
+
+All session file requests require the owner's browser session, an unarchived main
 session, a ready working directory and an online device. The RPC reports
 `google.rpc.ErrorInfo` reasons. HTTP errors use plain text and
 `Circus-Error-Reason`, with 400 for invalid arguments, 403 for permission

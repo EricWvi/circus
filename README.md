@@ -138,3 +138,8 @@ the code lives.
 ## License
 
 To be decided. There is no license file yet.
+
+CLI releases include [ripgrep](https://github.com/BurntSushi/ripgrep).
+Its [license terms](third_party/ripgrep/COPYING) are the
+[MIT license](third_party/ripgrep/LICENSE-MIT) or the
+[Unlicense](third_party/ripgrep/UNLICENSE).

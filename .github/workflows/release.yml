@@ -28,8 +28,9 @@ jobs:
           for target in linux-amd64 linux-arm64 darwin-amd64 darwin-arm64; do
             dir=".tmp/release/$target"
             mkdir -p "$dir"
+            scripts/fetch-ripgrep.sh "$target"
             GOOS="${target%-*}" GOARCH="${target#*-}" CGO_ENABLED=0 \
-              go build -trimpath -ldflags "-s -w -X main.version=$TAG" -o "$dir/circus" ./cmd/circus
+              go build -tags embed_rg -trimpath -ldflags "-s -w -X main.version=$TAG" -o "$dir/circus" ./cmd/circus
             if [[ "$target" == linux-amd64 ]]; then
               test "$("$dir/circus" version)" = "$TAG"
             fi

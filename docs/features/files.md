@@ -63,6 +63,40 @@ responding won't keep you from seeing the rest of the directory.
 - Broken or looping links inside the working directory show as another
   kind, as do sockets, devices and FIFOs. Only regular files have previews.
 
+## Searching
+
+Search by name or content from the Files tab. Both searches start at the
+session's working directory and include hidden files in all subdirectories.
+They skip symbolic links and `.git` directories. Both respect `.ignore`,
+`.gitignore` and global Git excludes, even outside Git repositories.
+Content search skips binary files. Results use relative paths of up to
+4096 UTF-8 bytes. Search text cannot contain line breaks or NUL.
+
+- **Names.** Enter one or more terms separated by whitespace, up to 256
+  UTF-8 bytes in all. Each term must occur somewhere in the path, ignoring
+  case. For example, `docs claude` finds `docs/agents/claude-code.md`.
+  The first 200 results favor more terms in the file name, then terms in
+  the order typed, then shorter paths in bytes, then path byte order.
+  The daemon stops listing at 100,000 files or 8 MiB of paths per root.
+  It reuses listings for five seconds and keeps up to four roots.
+- **Contents.** Enter 1–1024 UTF-8 bytes. The default is literal and
+  case-insensitive. You can match case, match whole words or use a regular
+  expression. Results are sorted by path, up to 200 files and 2,000
+  matching lines in all. Each line shows up to 512 UTF-8 bytes around
+  the first match. A very long match can itself be cut. The link allows
+  up to 8,189 files, lines and highlight ranges combined. The daemon
+  skips individual ripgrep JSON records over 8 MiB, marks the result as
+  truncated and continues searching.
+
+Starting either search stops the previous search in that session. The
+daemon returns partial results when a limit cuts the search short or
+after 30 seconds. An unreadable subdirectory alone does not mark the
+result as truncated. The control plane waits up to 35 seconds.
+
+CLI releases include ripgrep 16.0.0. On first use the daemon installs it
+in its state directory. Development builds look for `circus-rg` beside
+`circus`, then `rg` on `PATH`. Without either, search is unavailable.
+
 ## Limits
 
 - **Paths** are relative to the root. The empty path is the root. A
@@ -91,11 +125,11 @@ responding won't keep you from seeing the rest of the directory.
   more from the start. For Linux virtual files in `/proc` and `/sys`, the
   daemon counts the bytes it reads, up to one byte past the preview limit
   so it can tell when the file is too large.
-- **Concurrent requests** share four slots on the device. Previews and
+- **Listings and previews** share four slots on the device. Previews and
   listings that follow a link outside the working directory can use at
   most three between them. If a file system stops responding, a timed-out
   request keeps its slot until the operation returns.
-- **Time**: the device has five seconds for its file system work. A
+- **Listing and preview times.** The device has five seconds for its file system work. A
   preview travels in chunks of up to 192 KiB, and the device has five
   seconds to write each one to its link. The control plane waits ten
   seconds for a listing or for a preview's first chunk; after that, each

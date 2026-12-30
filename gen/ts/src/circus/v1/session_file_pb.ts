@@ -10,7 +10,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file circus/v1/session_file.proto.
  */
 export const file_circus_v1_session_file: GenFile = /*@__PURE__*/
-  fileDesc("ChxjaXJjdXMvdjEvc2Vzc2lvbl9maWxlLnByb3RvEgljaXJjdXMudjEiOwoXTGlzdFNlc3Npb25GaWxlc1JlcXVlc3QSEgoKc2Vzc2lvbl9pZBgBIAEoCRIMCgRwYXRoGAIgASgJImkKGExpc3RTZXNzaW9uRmlsZXNSZXNwb25zZRIMCgRyb290GAEgASgJEiwKB2VudHJpZXMYAiADKAsyGy5jaXJjdXMudjEuU2Vzc2lvbkZpbGVFbnRyeRIRCgl0cnVuY2F0ZWQYAyABKAgi/gEKEFNlc3Npb25GaWxlRW50cnkSDAoEbmFtZRgBIAEoCRIuCgRraW5kGAIgASgOMiAuY2lyY3VzLnYxLlNlc3Npb25GaWxlRW50cnkuS2luZBIXCgpzaXplX2J5dGVzGAMgASgDSACIAQESDwoHc3ltbGluaxgEIAEoCBITCgtsaW5rX3RhcmdldBgFIAEoCSJeCgRLaW5kEhQKEEtJTkRfVU5TUEVDSUZJRUQQABISCg5LSU5EX0RJUkVDVE9SWRABEg0KCUtJTkRfRklMRRACEg4KCktJTkRfT1RIRVIQAxINCglLSU5EX0xJTksQBEINCgtfc2l6ZV9ieXRlczJxChJTZXNzaW9uRmlsZVNlcnZpY2USWwoQTGlzdFNlc3Npb25GaWxlcxIiLmNpcmN1cy52MS5MaXN0U2Vzc2lvbkZpbGVzUmVxdWVzdBojLmNpcmN1cy52MS5MaXN0U2Vzc2lvbkZpbGVzUmVzcG9uc2VCNVozZ2l0aHViLmNvbS9FcmljV3ZpL2NpcmN1cy9nZW4vZ28vY2lyY3VzL3YxO2NpcmN1c3YxYgZwcm90bzM");
+  fileDesc("ChxjaXJjdXMvdjEvc2Vzc2lvbl9maWxlLnByb3RvEgljaXJjdXMudjEiOwoXTGlzdFNlc3Npb25GaWxlc1JlcXVlc3QSEgoKc2Vzc2lvbl9pZBgBIAEoCRIMCgRwYXRoGAIgASgJImkKGExpc3RTZXNzaW9uRmlsZXNSZXNwb25zZRIMCgRyb290GAEgASgJEiwKB2VudHJpZXMYAiADKAsyGy5jaXJjdXMudjEuU2Vzc2lvbkZpbGVFbnRyeRIRCgl0cnVuY2F0ZWQYAyABKAgi/gEKEFNlc3Npb25GaWxlRW50cnkSDAoEbmFtZRgBIAEoCRIuCgRraW5kGAIgASgOMiAuY2lyY3VzLnYxLlNlc3Npb25GaWxlRW50cnkuS2luZBIXCgpzaXplX2J5dGVzGAMgASgDSACIAQESDwoHc3ltbGluaxgEIAEoCBITCgtsaW5rX3RhcmdldBgFIAEoCSJeCgRLaW5kEhQKEEtJTkRfVU5TUEVDSUZJRUQQABISCg5LSU5EX0RJUkVDVE9SWRABEg0KCUtJTkRfRklMRRACEg4KCktJTkRfT1RIRVIQAxINCglLSU5EX0xJTksQBEINCgtfc2l6ZV9ieXRlcyI+ChlTZWFyY2hTZXNzaW9uRmlsZXNSZXF1ZXN0EhIKCnNlc3Npb25faWQYASABKAkSDQoFcXVlcnkYAiABKAkiTAoaU2VhcmNoU2Vzc2lvbkZpbGVzUmVzcG9uc2USDAoEcm9vdBgBIAEoCRINCgVwYXRocxgCIAMoCRIRCgl0cnVuY2F0ZWQYAyABKAgiggEKIFNlYXJjaFNlc3Npb25GaWxlQ29udGVudHNSZXF1ZXN0EhIKCnNlc3Npb25faWQYASABKAkSDwoHcGF0dGVybhgCIAEoCRIWCg5jYXNlX3NlbnNpdGl2ZRgDIAEoCBISCgp3aG9sZV93b3JkGAQgASgIEg0KBXJlZ2V4GAUgASgIInkKIVNlYXJjaFNlc3Npb25GaWxlQ29udGVudHNSZXNwb25zZRIMCgRyb290GAEgASgJEjMKBWZpbGVzGAIgAygLMiQuY2lyY3VzLnYxLlNlc3Npb25GaWxlQ29udGVudE1hdGNoZXMSEQoJdHJ1bmNhdGVkGAMgASgIIlkKGVNlc3Npb25GaWxlQ29udGVudE1hdGNoZXMSDAoEcGF0aBgBIAEoCRIuCgVsaW5lcxgCIAMoCzIfLmNpcmN1cy52MS5TZXNzaW9uRmlsZUxpbmVNYXRjaCJwChRTZXNzaW9uRmlsZUxpbmVNYXRjaBIMCgRsaW5lGAEgASgNEgwKBHRleHQYAiABKAkSLwoGcmFuZ2VzGAMgAygLMh8uY2lyY3VzLnYxLlNlc3Npb25GaWxlVGV4dFJhbmdlEgsKA2N1dBgEIAEoCCIyChRTZXNzaW9uRmlsZVRleHRSYW5nZRINCgVzdGFydBgBIAEoDRILCgNlbmQYAiABKA0yzAIKElNlc3Npb25GaWxlU2VydmljZRJbChBMaXN0U2Vzc2lvbkZpbGVzEiIuY2lyY3VzLnYxLkxpc3RTZXNzaW9uRmlsZXNSZXF1ZXN0GiMuY2lyY3VzLnYxLkxpc3RTZXNzaW9uRmlsZXNSZXNwb25zZRJhChJTZWFyY2hTZXNzaW9uRmlsZXMSJC5jaXJjdXMudjEuU2VhcmNoU2Vzc2lvbkZpbGVzUmVxdWVzdBolLmNpcmN1cy52MS5TZWFyY2hTZXNzaW9uRmlsZXNSZXNwb25zZRJ2ChlTZWFyY2hTZXNzaW9uRmlsZUNvbnRlbnRzEisuY2lyY3VzLnYxLlNlYXJjaFNlc3Npb25GaWxlQ29udGVudHNSZXF1ZXN0GiwuY2lyY3VzLnYxLlNlYXJjaFNlc3Npb25GaWxlQ29udGVudHNSZXNwb25zZUI1WjNnaXRodWIuY29tL0VyaWNXdmkvY2lyY3VzL2dlbi9nby9jaXJjdXMvdjE7Y2lyY3VzdjFiBnByb3RvMw");
 
 /**
  * @generated from message circus.v1.ListSessionFilesRequest
@@ -161,7 +161,226 @@ export const SessionFileEntry_KindSchema: GenEnum<SessionFileEntry_Kind> = /*@__
   enumDesc(file_circus_v1_session_file, 2, 0);
 
 /**
- * List the working directory tree of the caller's main session on its device.
+ * @generated from message circus.v1.SearchSessionFilesRequest
+ */
+export type SearchSessionFilesRequest = Message<"circus.v1.SearchSessionFilesRequest"> & {
+  /**
+   * @generated from field: string session_id = 1;
+   */
+  sessionId: string;
+
+  /**
+   * Terms separated by whitespace, 1 to 256 bytes of UTF-8 without line
+   * breaks or NUL, with at least one term. A file matches when every term is
+   * a case-insensitive substring of its path relative to the working directory.
+   *
+   * @generated from field: string query = 2;
+   */
+  query: string;
+};
+
+/**
+ * Describes the message circus.v1.SearchSessionFilesRequest.
+ * Use `create(SearchSessionFilesRequestSchema)` to create a new message.
+ */
+export const SearchSessionFilesRequestSchema: GenMessage<SearchSessionFilesRequest> = /*@__PURE__*/
+  messageDesc(file_circus_v1_session_file, 3);
+
+/**
+ * @generated from message circus.v1.SearchSessionFilesResponse
+ */
+export type SearchSessionFilesResponse = Message<"circus.v1.SearchSessionFilesResponse"> & {
+  /**
+   * Absolute working directory on the device, for display.
+   *
+   * @generated from field: string root = 1;
+   */
+  root: string;
+
+  /**
+   * Paths relative to the working directory, slash-separated, best first, at
+   * most 200. Regular files only.
+   *
+   * @generated from field: repeated string paths = 2;
+   */
+  paths: string[];
+
+  /**
+   * More files matched than were returned, or the device stopped listing.
+   *
+   * @generated from field: bool truncated = 3;
+   */
+  truncated: boolean;
+};
+
+/**
+ * Describes the message circus.v1.SearchSessionFilesResponse.
+ * Use `create(SearchSessionFilesResponseSchema)` to create a new message.
+ */
+export const SearchSessionFilesResponseSchema: GenMessage<SearchSessionFilesResponse> = /*@__PURE__*/
+  messageDesc(file_circus_v1_session_file, 4);
+
+/**
+ * @generated from message circus.v1.SearchSessionFileContentsRequest
+ */
+export type SearchSessionFileContentsRequest = Message<"circus.v1.SearchSessionFileContentsRequest"> & {
+  /**
+   * @generated from field: string session_id = 1;
+   */
+  sessionId: string;
+
+  /**
+   * 1 to 1024 bytes of UTF-8 without line breaks or NUL. A literal string
+   * unless regex is set.
+   *
+   * @generated from field: string pattern = 2;
+   */
+  pattern: string;
+
+  /**
+   * @generated from field: bool case_sensitive = 3;
+   */
+  caseSensitive: boolean;
+
+  /**
+   * @generated from field: bool whole_word = 4;
+   */
+  wholeWord: boolean;
+
+  /**
+   * @generated from field: bool regex = 5;
+   */
+  regex: boolean;
+};
+
+/**
+ * Describes the message circus.v1.SearchSessionFileContentsRequest.
+ * Use `create(SearchSessionFileContentsRequestSchema)` to create a new message.
+ */
+export const SearchSessionFileContentsRequestSchema: GenMessage<SearchSessionFileContentsRequest> = /*@__PURE__*/
+  messageDesc(file_circus_v1_session_file, 5);
+
+/**
+ * @generated from message circus.v1.SearchSessionFileContentsResponse
+ */
+export type SearchSessionFileContentsResponse = Message<"circus.v1.SearchSessionFileContentsResponse"> & {
+  /**
+   * @generated from field: string root = 1;
+   */
+  root: string;
+
+  /**
+   * In the order ripgrep found them, sorted by path. At most 200 files and
+   * 2000 lines in all.
+   *
+   * @generated from field: repeated circus.v1.SessionFileContentMatches files = 2;
+   */
+  files: SessionFileContentMatches[];
+
+  /**
+   * A limit or the 30-second time limit cut the search short.
+   *
+   * @generated from field: bool truncated = 3;
+   */
+  truncated: boolean;
+};
+
+/**
+ * Describes the message circus.v1.SearchSessionFileContentsResponse.
+ * Use `create(SearchSessionFileContentsResponseSchema)` to create a new message.
+ */
+export const SearchSessionFileContentsResponseSchema: GenMessage<SearchSessionFileContentsResponse> = /*@__PURE__*/
+  messageDesc(file_circus_v1_session_file, 6);
+
+/**
+ * @generated from message circus.v1.SessionFileContentMatches
+ */
+export type SessionFileContentMatches = Message<"circus.v1.SessionFileContentMatches"> & {
+  /**
+   * Relative to the working directory, slash-separated.
+   *
+   * @generated from field: string path = 1;
+   */
+  path: string;
+
+  /**
+   * @generated from field: repeated circus.v1.SessionFileLineMatch lines = 2;
+   */
+  lines: SessionFileLineMatch[];
+};
+
+/**
+ * Describes the message circus.v1.SessionFileContentMatches.
+ * Use `create(SessionFileContentMatchesSchema)` to create a new message.
+ */
+export const SessionFileContentMatchesSchema: GenMessage<SessionFileContentMatches> = /*@__PURE__*/
+  messageDesc(file_circus_v1_session_file, 7);
+
+/**
+ * @generated from message circus.v1.SessionFileLineMatch
+ */
+export type SessionFileLineMatch = Message<"circus.v1.SessionFileLineMatch"> & {
+  /**
+   * 1-based line number in the file.
+   *
+   * @generated from field: uint32 line = 1;
+   */
+  line: number;
+
+  /**
+   * The line without its line ending, as valid UTF-8, or a part of it of at
+   * most 512 bytes that holds the first match when the line is longer.
+   *
+   * @generated from field: string text = 2;
+   */
+  text: string;
+
+  /**
+   * The matches within text, in order, as offsets in UTF-16 code units.
+   *
+   * @generated from field: repeated circus.v1.SessionFileTextRange ranges = 3;
+   */
+  ranges: SessionFileTextRange[];
+
+  /**
+   * text is a part of the line.
+   *
+   * @generated from field: bool cut = 4;
+   */
+  cut: boolean;
+};
+
+/**
+ * Describes the message circus.v1.SessionFileLineMatch.
+ * Use `create(SessionFileLineMatchSchema)` to create a new message.
+ */
+export const SessionFileLineMatchSchema: GenMessage<SessionFileLineMatch> = /*@__PURE__*/
+  messageDesc(file_circus_v1_session_file, 8);
+
+/**
+ * @generated from message circus.v1.SessionFileTextRange
+ */
+export type SessionFileTextRange = Message<"circus.v1.SessionFileTextRange"> & {
+  /**
+   * @generated from field: uint32 start = 1;
+   */
+  start: number;
+
+  /**
+   * @generated from field: uint32 end = 2;
+   */
+  end: number;
+};
+
+/**
+ * Describes the message circus.v1.SessionFileTextRange.
+ * Use `create(SessionFileTextRangeSchema)` to create a new message.
+ */
+export const SessionFileTextRangeSchema: GenMessage<SessionFileTextRange> = /*@__PURE__*/
+  messageDesc(file_circus_v1_session_file, 9);
+
+/**
+ * Browse and search the working directory tree of the caller's main session on its device.
  * GET /v1/sessions/{session}/files/preview?path=... also accepts clean absolute
  * paths. Previews follow links to readable regular files anywhere on the device.
  *
@@ -184,6 +403,31 @@ export const SessionFileService: GenService<{
     methodKind: "unary";
     input: typeof ListSessionFilesRequestSchema;
     output: typeof ListSessionFilesResponseSchema;
+  },
+  /**
+   * Finds files of the session's working directory by name. Errors as
+   * ListSessionFiles, and: FAILED_PRECONDITION FILES_SEARCH_UNAVAILABLE (the
+   * device has no ripgrep), INVALID_ARGUMENT FILES_INVALID_QUERY, ABORTED
+   * FILES_SEARCH_SUPERSEDED (a newer search of the same session replaced it).
+   *
+   * @generated from rpc circus.v1.SessionFileService.SearchSessionFiles
+   */
+  searchSessionFiles: {
+    methodKind: "unary";
+    input: typeof SearchSessionFilesRequestSchema;
+    output: typeof SearchSessionFilesResponseSchema;
+  },
+  /**
+   * Searches the contents of the files of the session's working directory.
+   * Errors as SearchSessionFiles. FILES_INVALID_QUERY's message is ripgrep's
+   * own words for a pattern it can't compile, meant for the user.
+   *
+   * @generated from rpc circus.v1.SessionFileService.SearchSessionFileContents
+   */
+  searchSessionFileContents: {
+    methodKind: "unary";
+    input: typeof SearchSessionFileContentsRequestSchema;
+    output: typeof SearchSessionFileContentsResponseSchema;
   },
 }> = /*@__PURE__*/
   serviceDesc(file_circus_v1_session_file, 0);

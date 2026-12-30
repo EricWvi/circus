@@ -136,7 +136,15 @@ Library 资源拒绝会包含 `google.rpc.ErrorInfo`，域为 `circus`，原因�
 
 会话文件预览设置 `Cache-Control: no-store`，沿用资料空间的预览类型和响应头，包括文本截断时的 `Circus-Truncated: true`。预览成功（200）、图片过大（413，`FILE_TOO_LARGE`）和普通文件类型不支持预览（415）时，`X-Circus-File-Size` 返回文件的十进制总字节数。目录或特殊文件的 415 响应以及其他错误响应都不带该头。Linux 的 procfs 和 sysfs 文件按实际读到的字节数计大小，最多计到预览上限再加一个字节。所有 415 响应都不带 `Circus-Error-Reason`，包括不支持的二进制文件。
 
-两种请求都要求所有者的浏览器登录会话，且主会话未归档、工作目录已就绪、设备在线。RPC 用 `google.rpc.ErrorInfo` 报告原因。HTTP 错误使用纯文本和 `Circus-Error-Reason`。参数无效返回 400，权限不足返回 403，会话或路径不存在返回 404，前置条件不满足返回 409，设备不可用或超时返回 503。查询槽位已满时返回 `RESOURCE_EXHAUSTED`（429）和 `FILES_BUSY`。详见[会话文件](features/files.zh.md)。
+`SearchSessionFiles(session_id, query)` 返回 `root`、排序后的相对路径 `paths`（最多 200 条）和 `truncated`。查询占 1 到 256 个 UTF-8 字节，至少有一个词，词之间用空白分隔。所有词都必须出现在路径中，不区分大小写。详见[搜索顺序与排除规则](features/files.zh.md#搜索)。
+
+`SearchSessionFileContents(session_id, pattern, case_sensitive, whole_word, regex)` 接受 1 到 1024 个 UTF-8 字节的模式，默认按字面匹配。区分大小写、全词匹配和正则表达式三个开关默认为关。返回 `root`、按路径排序的 `files` 和 `truncated`。每个文件包含相对路径 `path` 和匹配行 `lines`，合计最多 200 个文件、2,000 行。行号 `line` 从 1 开始，UTF-8 文本 `text` 不含行尾换行符。`cut` 为真时，文本是首个匹配附近最多 512 字节的片段。`ranges` 中各区间相对于返回文本，从 0 开始，以 UTF-16 码元计数，含起点、不含终点。
+
+`query` 和 `pattern` 都不能含换行符或 NUL。每用户最多同时搜索八个不同的会话，与文件列表、预览、目录选择和 Git 远端查询共用的八个名额分开计算。即使搜索名额已满，同一会话的新搜索也能复用原来的名额。
+
+上限导致搜索提前结束、跳过超大记录或设备用满 30 秒时，daemon 设置 `truncated`。正好 200 个文件或 2,000 行仍能完整返回。单独出现目录遍历错误不会设置 `truncated`。控制面等待 35 秒。输入无效返回 `INVALID_ARGUMENT` 和 `FILES_INVALID_QUERY`，模式编译失败时消息为 ripgrep 的诊断原文。找不到或无法启动 ripgrep 时返回 `FAILED_PRECONDITION` 和 `FILES_SEARCH_UNAVAILABLE`。同一会话内任一种新搜索都会让上一次 RPC 以 `ABORTED` 和 `FILES_SEARCH_SUPERSEDED` 结束。
+
+所有会话文件请求都要求所有者的浏览器登录会话，且主会话未归档、工作目录已就绪、设备在线。RPC 用 `google.rpc.ErrorInfo` 报告原因。HTTP 错误使用纯文本和 `Circus-Error-Reason`。参数无效返回 400，权限不足返回 403，会话或路径不存在返回 404，前置条件不满足返回 409，设备不可用或超时返回 503。查询槽位已满时返回 `RESOURCE_EXHAUSTED`（429）和 `FILES_BUSY`。详见[会话文件](features/files.zh.md)。
 
 ## 交互式终端
 

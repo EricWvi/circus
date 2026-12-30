@@ -197,6 +197,7 @@ type Service struct {
 	dialer          *machinedial.Manager
 	deviceQueryMu   sync.Mutex
 	deviceQueries   map[string]int
+	fileSearches    map[string]map[string]int // user -> session -> in-flight requests
 }
 
 var (
@@ -221,7 +222,8 @@ func New(cfg Config) (*Service, error) {
 		maxLifetime: cfg.WatchMaxLifetime, writeTimeout: cfg.WatchWriteTimeout,
 		query: cfg.Query, workspaces: cfg.Workspaces, ledger: cfg.Ledger, memory: cfg.Memory, snapshots: cfg.Snapshots, writes: cfg.LedgerWrites,
 		scanMemory:           cfg.ScanNativeMemory,
-		revokeTunnelIdentity: cfg.RevokeTunnelIdentity, workers: cfg.Workers, updates: cfg.Updates, dialer: cfg.Dialer, rejoinOnline: cfg.RejoinOnline, hosts: cfg.Hosts, deviceQueries: make(map[string]int)}
+		revokeTunnelIdentity: cfg.RevokeTunnelIdentity, workers: cfg.Workers, updates: cfg.Updates, dialer: cfg.Dialer, rejoinOnline: cfg.RejoinOnline, hosts: cfg.Hosts, deviceQueries: make(map[string]int),
+		fileSearches: make(map[string]map[string]int)}
 	if s.writes == nil {
 		s.writes = ledgerslots.New(ledgerslots.Writes, ledgerslots.WritesPerUser, ledgerslots.MaxWaiters)
 	}

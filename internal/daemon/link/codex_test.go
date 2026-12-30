@@ -43,7 +43,7 @@ func TestCodexOpenRejectsFailedDownloadOnPhysicalLink(t *testing.T) {
 	}
 	defer gate.open()
 	h := start(t, func(o *daemonlink.Options) {
-		o.CodexState, o.CodexRegistry = state, registry.URL
+		o.StateDir, o.CodexRegistry = state, registry.URL
 		o.Wire.MaxFragmentBytes = wire.DefaultMaxFragmentBytes
 	}, func(conn wire.Conn) wire.Conn {
 		gate.Conn = conn

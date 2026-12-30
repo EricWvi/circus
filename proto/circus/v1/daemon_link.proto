@@ -103,6 +103,7 @@ message DaemonDownlink {
     TerminalUnsubscribe terminal_forget_exit = 35;
     CallOutputWanted call_output_wanted = 36;
     TerminalCheck terminal_check = 37;
+    CancelDeviceQuery cancel_device_query = 38;
   }
 }
 
@@ -545,7 +546,7 @@ message StopSessionJobs {
 // project). It is not persisted, deduplicated, fenced to a boot or resent:
 // if the link closes before the result arrives, the control plane fails the
 // request. It has no ordering relative to calls, ListJobs or
-// StopSessionJobs and is never a barrier. The daemon answers every
+// StopSessionJobs and is never a barrier. Unless canceled, the daemon answers every
 // DeviceQuery with one DeviceQueryResult or, for a file preview, a sequence
 // of chunks carrying the same request_id. Even malformed or unsupported
 // queries get a reply. The control plane sends a query type only to a
@@ -559,6 +560,8 @@ message DeviceQuery {
     GitRemoteQuery git_remote = 11;
     SessionFileQuery list_session_files = 12;
     SessionFileQuery preview_session_file = 13;
+    SearchSessionFilesQuery search_session_files = 14;
+    SearchSessionFileContentsQuery search_session_file_contents = 15;
   }
 }
 
@@ -572,7 +575,28 @@ message DeviceQueryResult {
     GitRemoteResult git_remote = 11;
     ListSessionFilesResponse list_session_files = 12;
     SessionFilePreview preview_session_file = 13;
+    SearchSessionFilesResponse search_session_files = 14;
+    SearchSessionFileContentsResponse search_session_file_contents = 15;
   }
+}
+
+// Stops the outstanding search with this request ID on this link.
+// Ordered after its DeviceQuery. Unknown or completed IDs are ignored.
+message CancelDeviceQuery {
+  string request_id = 1;
+}
+
+// Both searches use the absolute working directory supplied by the control
+// plane. A new search supersedes either kind for the same session. Searches
+// use no device query slot. The device returns partial results after 30s.
+message SearchSessionFilesQuery {
+  string root = 1;
+  SearchSessionFilesRequest request = 2;
+}
+
+message SearchSessionFileContentsQuery {
+  string root = 1;
+  SearchSessionFileContentsRequest request = 2;
 }
 
 // List and preview use device_query.list_session_files and
@@ -621,6 +645,10 @@ message DeviceQueryError {
     CODE_FILES_TIMEOUT = 10;
     CODE_FILES_NOT_REGULAR = 11;
     CODE_FILES_IO = 12;
+    CODE_FILES_SEARCH_UNAVAILABLE = 13;
+    // For a pattern compilation error, message carries ripgrep's diagnostic.
+    CODE_FILES_INVALID_QUERY = 14;
+    CODE_FILES_SEARCH_SUPERSEDED = 15;
   }
   Code code = 1;
   string message = 2;

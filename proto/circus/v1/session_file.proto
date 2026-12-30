@@ -4,7 +4,7 @@ package circus.v1;
 
 option go_package = "github.com/EricWvi/circus/gen/go/circus/v1;circusv1";
 
-// List the working directory tree of the caller's main session on its device.
+// Browse and search the working directory tree of the caller's main session on its device.
 // GET /v1/sessions/{session}/files/preview?path=... also accepts clean absolute
 // paths. Previews follow links to readable regular files anywhere on the device.
 service SessionFileService {
@@ -17,6 +17,15 @@ service SessionFileService {
   // RESOURCE_EXHAUSTED: FILES_BUSY.
   // UNAVAILABLE: FILES_DEVICE_OFFLINE, FILES_TIMEOUT.
   rpc ListSessionFiles(ListSessionFilesRequest) returns (ListSessionFilesResponse);
+  // Finds files of the session's working directory by name. Errors as
+  // ListSessionFiles, and: FAILED_PRECONDITION FILES_SEARCH_UNAVAILABLE (the
+  // device has no ripgrep), INVALID_ARGUMENT FILES_INVALID_QUERY, ABORTED
+  // FILES_SEARCH_SUPERSEDED (a newer search of the same session replaced it).
+  rpc SearchSessionFiles(SearchSessionFilesRequest) returns (SearchSessionFilesResponse);
+  // Searches the contents of the files of the session's working directory.
+  // Errors as SearchSessionFiles. FILES_INVALID_QUERY's message is ripgrep's
+  // own words for a pattern it can't compile, meant for the user.
+  rpc SearchSessionFileContents(SearchSessionFileContentsRequest) returns (SearchSessionFileContentsResponse);
 }
 
 message ListSessionFilesRequest {
@@ -61,4 +70,64 @@ message SessionFileEntry {
   // link text per listing. Leave this empty for a non-link, invalid UTF-8
   // or text that would exceed the remaining budget. Open links by path.
   string link_target = 5;
+}
+
+message SearchSessionFilesRequest {
+  string session_id = 1;
+  // Terms separated by whitespace, 1 to 256 bytes of UTF-8 without line
+  // breaks or NUL, with at least one term. A file matches when every term is
+  // a case-insensitive substring of its path relative to the working directory.
+  string query = 2;
+}
+
+message SearchSessionFilesResponse {
+  // Absolute working directory on the device, for display.
+  string root = 1;
+  // Paths relative to the working directory, slash-separated, best first, at
+  // most 200. Regular files only.
+  repeated string paths = 2;
+  // More files matched than were returned, or the device stopped listing.
+  bool truncated = 3;
+}
+
+message SearchSessionFileContentsRequest {
+  string session_id = 1;
+  // 1 to 1024 bytes of UTF-8 without line breaks or NUL. A literal string
+  // unless regex is set.
+  string pattern = 2;
+  bool case_sensitive = 3;
+  bool whole_word = 4;
+  bool regex = 5;
+}
+
+message SearchSessionFileContentsResponse {
+  string root = 1;
+  // In the order ripgrep found them, sorted by path. At most 200 files and
+  // 2000 lines in all.
+  repeated SessionFileContentMatches files = 2;
+  // A limit or the 30-second time limit cut the search short.
+  bool truncated = 3;
+}
+
+message SessionFileContentMatches {
+  // Relative to the working directory, slash-separated.
+  string path = 1;
+  repeated SessionFileLineMatch lines = 2;
+}
+
+message SessionFileLineMatch {
+  // 1-based line number in the file.
+  uint32 line = 1;
+  // The line without its line ending, as valid UTF-8, or a part of it of at
+  // most 512 bytes that holds the first match when the line is longer.
+  string text = 2;
+  // The matches within text, in order, as offsets in UTF-16 code units.
+  repeated SessionFileTextRange ranges = 3;
+  // text is a part of the line.
+  bool cut = 4;
+}
+
+message SessionFileTextRange {
+  uint32 start = 1;
+  uint32 end = 2;
 }

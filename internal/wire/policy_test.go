@@ -58,7 +58,7 @@ func TestEnvelopeSchemaAndPolicyCoverage(t *testing.T) {
 				body.Set(id, protoreflect.ValueOfString("transfer-test"))
 			}
 			queryID := string(f.Name()) + "-test"
-			if f.Name() == "device_query" || f.Name() == "device_query_result" {
+			if f.Name() == "device_query" || f.Name() == "device_query_result" || f.Name() == "cancel_device_query" {
 				body.Set(body.Descriptor().Fields().ByName("request_id"), protoreflect.ValueOfString(queryID))
 			}
 			if id := body.Descriptor().Fields().ByName("provider_id"); id != nil {
@@ -93,7 +93,7 @@ func TestEnvelopeSchemaAndPolicyCoverage(t *testing.T) {
 				t.Errorf("class for %s: %v", f.FullName(), class)
 			}
 			switch f.Name() {
-			case "device_query", "device_query_result":
+			case "device_query", "device_query_result", "cancel_device_query":
 				if key != "device_query/"+queryID {
 					t.Errorf("device query ordering key for %s: %q", f.FullName(), key)
 				}

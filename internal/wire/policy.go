@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io/fs"
 	"strings"
+	"unicode/utf8"
 
 	circusv1 "github.com/EricWvi/circus/gen/go/circus/v1"
 	"github.com/EricWvi/circus/internal/identifier"
@@ -18,12 +19,17 @@ const FeatureListDirectory = "device_query.list_directory"
 const FeatureGitRemote = "device_query.git_remote"
 
 const (
-	FeatureListSessionFiles    = "device_query.list_session_files"
-	FeaturePreviewSessionFile  = "device_query.preview_session_file"
-	MaxSessionFileEntries      = 5000
-	MaxSessionLinkTargetBytes  = 4096
-	MaxSessionListingLinkBytes = 2 << 20
-	SessionFileChunkBytes      = 192 << 10
+	FeatureListSessionFiles          = "device_query.list_session_files"
+	FeaturePreviewSessionFile        = "device_query.preview_session_file"
+	FeatureSearchSessionFiles        = "device_query.search_session_files"
+	FeatureSearchSessionFileContents = "device_query.search_session_file_contents"
+	MaxSearchFiles                   = 200
+	MaxSearchLines                   = 2000
+	MaxSearchLineBytes               = 512
+	MaxSessionFileEntries            = 5000
+	MaxSessionLinkTargetBytes        = 4096
+	MaxSessionListingLinkBytes       = 2 << 20
+	SessionFileChunkBytes            = 192 << 10
 )
 
 // ValidSessionFilePath accepts the empty root and clean relative paths.
@@ -36,6 +42,27 @@ func ValidSessionFilePath(path string, list bool) bool {
 		path = strings.TrimPrefix(path, "/")
 	}
 	return path == "" || path != "." && fs.ValidPath(path)
+}
+
+// FileSearchInputError validates the same single-line input at both ends
+// of the link. Leave regular expression diagnostics to ripgrep.
+func FileSearchInputError(q *circusv1.DeviceQuery) string {
+	names := q.GetSearchSessionFiles()
+	value := q.GetSearchSessionFileContents().GetRequest().GetPattern()
+	if names != nil {
+		value = names.GetRequest().GetQuery()
+	}
+	if strings.ContainsAny(value, "\x00\r\n\v\f\u0085\u2028\u2029") {
+		return "Search text cannot contain line breaks or NUL."
+	}
+	if names != nil {
+		if len(value) > 256 || !utf8.ValidString(value) || strings.TrimSpace(value) == "" {
+			return "Enter at least one term in up to 256 UTF-8 bytes."
+		}
+	} else if len(value) == 0 || len(value) > 1024 || !utf8.ValidString(value) {
+		return "Enter a pattern of 1 to 1024 UTF-8 bytes."
+	}
+	return ""
 }
 
 // FeaturePrepareWorkspace is the daemon Hello capability for the
@@ -75,6 +102,10 @@ func HelloFeatures(features []string) map[string]struct{} {
 // DeviceQueryFeature returns the capability required by a recognized query.
 func DeviceQueryFeature(q *circusv1.DeviceQuery) string {
 	switch {
+	case q.GetSearchSessionFiles() != nil:
+		return FeatureSearchSessionFiles
+	case q.GetSearchSessionFileContents() != nil:
+		return FeatureSearchSessionFileContents
 	case q.GetListSessionFiles() != nil:
 		return FeatureListSessionFiles
 	case q.GetPreviewSessionFile() != nil:
@@ -144,7 +175,7 @@ func classify(m proto.Message) (Class, string, error) {
 		b := r.Get(f).Message()
 		id := b.Descriptor().Fields().ByName("call_id")
 		return Data, "call/" + b.Get(id).String(), nil
-	case "device_query", "device_query_result":
+	case "device_query", "device_query_result", "cancel_device_query":
 		b := r.Get(f).Message()
 		id := b.Get(b.Descriptor().Fields().ByName("request_id")).String()
 		if !identifier.Valid(id, false) {

@@ -64,7 +64,9 @@ tasks:
     vars:
       E2E_RUN: '{{.E2E_RUN | default ""}}'
     cmds:
-      - go test -tags e2e ./tests/e2e/ -count=1{{if .E2E_RUN}} -run '{{.E2E_RUN}}'{{end}}
+      - |
+        rgdir=$(scripts/fetch-ripgrep.sh)
+        PATH="$rgdir:$PATH" go test -tags e2e ./tests/e2e/ -count=1{{if .E2E_RUN}} -run '{{.E2E_RUN}}'{{end}}
 
   e2e-race:
     desc: Run the process end-to-end tests with the race detector, E2E_COUNT times (default 3); E2E_RUN limits them to a -run pattern
@@ -72,7 +74,9 @@ tasks:
       E2E_COUNT: '{{.E2E_COUNT | default "3"}}'
       E2E_RUN: '{{.E2E_RUN | default ""}}'
     cmds:
-      - GOFLAGS="$(go env GOFLAGS) -gcflags=modernc.org/...=-d=checkptr=0" go test -race -tags e2e ./tests/e2e/ -count={{.E2E_COUNT}}{{if .E2E_RUN}} -run '{{.E2E_RUN}}'{{end}}
+      - |
+        rgdir=$(scripts/fetch-ripgrep.sh)
+        PATH="$rgdir:$PATH" GOFLAGS="$(go env GOFLAGS) -gcflags=modernc.org/...=-d=checkptr=0" go test -race -tags e2e ./tests/e2e/ -count={{.E2E_COUNT}}{{if .E2E_RUN}} -run '{{.E2E_RUN}}'{{end}}
 
   check-gen:
     desc: Fail if generation changed tracked files or produced untracked ones

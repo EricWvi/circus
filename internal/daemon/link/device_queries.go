@@ -37,6 +37,8 @@ func (c *Client) deviceQuery(a *connection, q *circusv1.DeviceQuery) {
 		c.replyDeviceQuery(a, id, circusv1.DeviceQueryError_CODE_SHUTTING_DOWN, nil)
 	case feature == "":
 		c.replyDeviceQuery(a, id, circusv1.DeviceQueryError_CODE_UNSUPPORTED, nil)
+	case feature == wire.FeatureSearchSessionFiles || feature == wire.FeatureSearchSessionFileContents:
+		c.startSearch(a, q)
 	default:
 		// Previews always need outside capacity. Listings only find out
 		// while walking the path on the worker goroutine.
@@ -157,7 +159,7 @@ func (c *Client) replyDeviceQuery(a *connection, id string, code circusv1.Device
 	if errors.Is(err, wire.ErrTooLarge) {
 		// The link can reject a bounded result before enqueueing it.
 		switch {
-		case reply.GetListSessionFiles() != nil:
+		case reply.GetListSessionFiles() != nil || reply.GetSearchSessionFiles() != nil || reply.GetSearchSessionFileContents() != nil:
 			reply.Outcome = &circusv1.DeviceQueryResult_Error{Error: &circusv1.DeviceQueryError{Code: circusv1.DeviceQueryError_CODE_FILES_IO}}
 			err = a.link.Send(a.ctx, envelope)
 		case reply.GetListDirectory() != nil:

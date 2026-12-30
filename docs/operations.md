@@ -490,6 +490,15 @@ docker exec circus /usr/local/bin/circus server enroll-token create \
   --url https://circus.example.com
 ```
 
+Each CLI archive contains only `circus`, including the target's embedded
+[ripgrep 16.0.0](../third_party/ripgrep/COPYING). On the first file search
+the daemon writes `ripgrep/16.0.0/rg` under its state directory with mode
+0755 by atomic rename. It checks the SHA-256 of an existing copy once
+per process and again if the device, inode, size or modification time
+changes. After installing a copy, the daemon tries to remove other
+version directories. It needs write and execute access there. The server
+image runs no daemon and includes no ripgrep.
+
 To install the CLI, download the archive for your OS and architecture and
 extract its `circus` binary into a directory on your `PATH`. The CLI archives
 omit the Web UI, so `circus server` from an archive serves only the APIs.
