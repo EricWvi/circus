@@ -30,10 +30,16 @@ entries: the global switches layer them over any entry.
 
 The drawer lists the entries by category, the current one highlighted and
 scrolled into view. Each row shows the entry's name and its id; expanding it
-shows what it is, a chip for each sub-state ("Base" is the entry alone) and
+shows what it is, a chip for each sub-state ("Base" is the entry alone;
+pointing at a chip shows its id, `entry/sub-state`) and
 the i18n keys it shows. The search box filters by name (in either
 language), id, sub-state and i18n key, so searching a key finds where its
-text shows.
+text shows. The query's words (split at spaces) must all be found, in any
+case. An entry found by its own name or id shows whole; one found by
+sub-states (the id, also written `entry/sub-state`, or the title) or by
+i18n keys opens showing only those sub-states' chips and those keys, so
+`pathClick` lists just that sub-state in each entry that has one, and a
+key lists just itself under each entry that shows it.
 
 Clicking an entry or a chip writes the scenario into the URL and reloads
 the page:

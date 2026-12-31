@@ -27,6 +27,7 @@ import { ENTRIES, entryById } from "./entries"
 import { categoryTitle, entryTitle, subStateTitle, tt as t } from "./i18n"
 import { CATEGORIES, type Entry } from "./registry"
 import { playStatus, scenarioUrl, subscribePlay, switchTo } from "./runner"
+import { foundIn, searchEntries, type Found } from "./search"
 import { panelState, SLOW_MS, subscribe, updatePanelState, updateSwitches, type Switches } from "./switches"
 
 /** Whether the panel is hidden from automated browsers (`?states=show` shows it). */
@@ -140,7 +141,7 @@ function Drawer({
     }
   }, [])
 
-  const matches = useMemo(() => search(query), [query])
+  const matches = useMemo(() => searchEntries(ENTRIES, query), [query])
   const searching = query.trim() !== ""
 
   return (
@@ -187,7 +188,8 @@ function Drawer({
                     ref={isCurrent ? currentRow : undefined}
                     entry={entry}
                     current={isCurrent ? current.variant : undefined}
-                    expanded={expanded.has(entry.id) || (searching && matches.get(entry.id) === "detail")}
+                    expanded={expanded.has(entry.id) || (searching && matches.get(entry.id) !== "title")}
+                    only={searching ? foundIn(matches.get(entry.id)) : undefined}
                     onExpand={(on) =>
                       setExpanded((prev) => {
                         const next = new Set(prev)
@@ -210,32 +212,12 @@ function Drawer({
   )
 }
 
-/**
- * The entries matching `query` (by title in either language, id, sub-state
- * or i18n key): "detail" when only a sub-state or key matched, which opens
- * the entry to show it.
- */
-function search(query: string): Map<string, "title" | "detail"> {
-  const q = query.trim().toLowerCase()
-  const found = new Map<string, "title" | "detail">()
-  if (!q) return found
-  const has = (s: string) => s.toLowerCase().includes(q)
-  for (const e of ENTRIES) {
-    if (has(e.id) || has(e.title.en) || has(e.title.zh) || has(entryTitle(e))) found.set(e.id, "title")
-    else if (
-      e.keys.some(has) ||
-      (e.subStates ?? []).some((s) => has(s.id) || has(s.title.en) || has(s.title.zh))
-    )
-      found.set(e.id, "detail")
-  }
-  return found
-}
-
 function EntryRow({
   ref,
   entry,
   current,
   expanded,
+  only,
   onExpand,
   onSwitch,
 }: {
@@ -244,6 +226,8 @@ function EntryRow({
   /** The current sub-state (null for the entry itself) when this entry is current. */
   current: string | null | undefined
   expanded: boolean
+  /** What a search found inside it: only these sub-states (not the base) and these keys show. */
+  only?: Found
   onExpand: (on: boolean) => void
   onSwitch: (subState: string | null) => void
 }) {
@@ -276,19 +260,30 @@ function EntryRow({
       </div>
       {expanded && (
         <div className="flex flex-col gap-1.5 pr-2 pb-2 pl-7 text-xs">
-          {entry.subStates && entry.subStates.length > 0 && (
+          {entry.subStates && entry.subStates.length > 0 && (!only || only.subStates.size > 0) && (
             <div className="flex flex-wrap gap-1" role="group" aria-label={t("subStates")}>
-              <Chip active={current === null} onClick={() => onSwitch(null)}>
-                {t("base")}
-              </Chip>
-              {entry.subStates.map((s) => (
-                <Chip key={s.id} active={current === s.id} onClick={() => onSwitch(s.id)}>
-                  {subStateTitle(entry, s.id)}
+              {!only && (
+                <Chip id={entry.id} active={current === null} onClick={() => onSwitch(null)}>
+                  {t("base")}
                 </Chip>
-              ))}
+              )}
+              {entry.subStates
+                .filter((s) => !only || only.subStates.has(s.id))
+                .map((s) => (
+                  <Chip key={s.id} id={`${entry.id}/${s.id}`} active={current === s.id} onClick={() => onSwitch(s.id)}>
+                    {subStateTitle(entry, s.id)}
+                  </Chip>
+                ))}
             </div>
           )}
-          {entry.keys.length > 0 && (
+          {only && only.keys.length > 0 && (
+            <ul className="flex flex-col gap-0.5 font-mono text-[11px] break-all text-muted-foreground" aria-label={t("keys")}>
+              {only.keys.map((k) => (
+                <li key={k}>{k}</li>
+              ))}
+            </ul>
+          )}
+          {!only && entry.keys.length > 0 && (
             <details>
               <summary className="cursor-pointer text-muted-foreground">
                 {t("keys")} ({entry.keys.length})
@@ -306,10 +301,12 @@ function EntryRow({
   )
 }
 
-function Chip({ active, onClick, children }: { active: boolean; onClick: () => void; children: ReactNode }) {
+/** A sub-state's chip; pointed at, it shows `id` (`entry/sub-state`, which the search box takes too). */
+function Chip({ id, active, onClick, children }: { id: string; active: boolean; onClick: () => void; children: ReactNode }) {
   return (
     <button
       type="button"
+      title={id}
       aria-pressed={active}
       onClick={onClick}
       className={cn(
