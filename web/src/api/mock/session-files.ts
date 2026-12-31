@@ -52,6 +52,14 @@ export function setMockFilesOffline(offline: boolean) {
   ;(window as unknown as Record<string, { setOffline(value: boolean): void } | undefined>)[CONTROL_GLOBAL]?.setOffline(offline)
 }
 
+/** A refusal every read of the mock's devices gets while a play asks for it: the device not answering in time, or the server out of reach. */
+export type MockFilesRefusing = "timeout" | "unreachable"
+
+/** Makes every read of the mock's device files fail so, or (null) answer again: a play's way to those failures while a tab is open. */
+export function setMockFilesRefusing(refusing: MockFilesRefusing | null) {
+  ;(window as unknown as Record<string, { setRefusing(value: MockFilesRefusing | null): void } | undefined>)[CONTROL_GLOBAL]?.setRefusing(refusing)
+}
+
 /** How long a read of a mount that doesn't answer takes before it is refused (`FILES_TIMEOUT`). */
 export const HANG_MS = 2_000
 
@@ -288,6 +296,7 @@ export interface MockSessionFiles {
 
 export function createMockSessionFiles({ state, ownSession, latency, onRead, search = "ok", save = "ok", addAttachment }: MockSessionFilesOptions): MockSessionFiles {
   let offline = false
+  let refusing: MockFilesRefusing | null = null
   const ownerOf = (s: MockSession) => state.projects.find((p) => p.projectId === s.projectId)?.owner
   const deviceOnline = (s: MockSession) => !offline && state.devices.some((d) => d.owner === ownerOf(s) && d.name === s.device && d.online)
   const folderReady = (s: MockSession) => !s.workspace || s.workspace.state === "ready" || s.workspace.state === "unspecified"
@@ -307,6 +316,8 @@ export function createMockSessionFiles({ state, ownSession, latency, onRead, sea
     if (session.archivedAtUnixMs !== undefined) throw refusal("failed_precondition", "the session is archived", R.sessionArchived)
     if (!deviceOnline(session)) throw refusal("unavailable", `device ${session.device} is offline`, R.deviceOffline)
     if (!folderReady(session)) throw refusal("failed_precondition", "the session's folder isn't ready", R.folderNotReady)
+    if (refusing === "timeout") throw refusal("unavailable", "the device didn't answer in time", R.timeout)
+    if (refusing === "unreachable") throw refusal("unavailable", "the server can't be reached")
     return session
   }
 
@@ -510,6 +521,9 @@ export function createMockSessionFiles({ state, ownSession, latency, onRead, sea
     ;(window as unknown as Record<string, unknown>)[CONTROL_GLOBAL] = {
       setOffline: (value: boolean) => {
         offline = value
+      },
+      setRefusing: (value: MockFilesRefusing | null) => {
+        refusing = value
       },
     }
   }

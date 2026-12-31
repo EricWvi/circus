@@ -862,7 +862,7 @@ shows only in the top row's tooltip. A failure is said by its reason in the UI's
   links out of the working directory not found out yet (`linkOut`), one
   opened as a folder with a link in it (`linkDirectory`), one opened as a
   file (`linkFile`), links that fail (`linkFailed`), the card disabled for
-  each reason, the device going offline while open, a file opened from a
+  each reason, the device going offline while open, a re-read timing out and the server going out of reach while open (`timeoutOpen`, `unreachableOpen`), a file opened from a
   tool card, a file outside the working directory, long names, a file's
   text searched with its matches marked (`find`), in the narrowest panel
   (`findNarrow`), a file's row shown from its tab by Show in Files

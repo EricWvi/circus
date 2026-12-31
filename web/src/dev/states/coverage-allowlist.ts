@@ -173,7 +173,6 @@ export const COVERAGE_ALLOWLIST: AllowGroup[] = [
       "Session files' refusals the mock's working directory doesn't give: the server busy past the client's limit of four reads and its retries (on a row, or in the top row's line on a re-read), a path over 4,096 bytes, a special file read as a directory, and an agent's session (whose page has no Files tab).",
     keys: [
       "files.reasons.busy",
-      "files.state.timeout",
       "files.state.busy",
       "files.reasons.invalidPath",
       "files.reasons.notRegular",
@@ -190,7 +189,6 @@ export const COVERAGE_ALLOWLIST: AllowGroup[] = [
       "files.file.loadFailed",
       "files.state.archived",
       "files.state.folder",
-      "files.state.unreachable",
       "files.unreadable",
       "files.file.unreadable",
     ],

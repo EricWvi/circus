@@ -1,7 +1,7 @@
 // The tab panel beside a session's conversation: the panel itself, its
 // terminals and its files.
 
-import { MAX_LISTED, setMockFilesOffline } from "@/api/mock/session-files"
+import { MAX_LISTED, setMockFilesOffline, setMockFilesRefusing } from "@/api/mock/session-files"
 import { DEEP_PATH, ETC_FILE, LINKS_OUT, LONG_DIRECTORY, LONG_FILE_NAME, SEARCH_DEMO, SHARED_LINK } from "@/api/mock/session-files-demo"
 import { LONG_TERMINAL_TITLE } from "@/api/mock/terminals-demo"
 import { isMacPlatform } from "@/lib/terminal-keys"
@@ -612,6 +612,8 @@ export const tabsEntries: Entry[] = [
       "files.reasons.pathNotFound",
       "files.reasons.timeout",
       "files.state.offline",
+      "files.state.timeout",
+      "files.state.unreachable",
       "files.file.notFound",
       "files.file.showInFiles",
       "files.file.outsideFiles",
@@ -1047,6 +1049,28 @@ export const tabsEntries: Entry[] = [
           await p.step("take the device's files offline", async () => setMockFilesOffline(true))
           await refreshFromMenu(p, p.t("tabPanel.files"))
           await p.findText(p.t("files.state.offline"))
+        },
+      },
+      {
+        id: "timeoutOpen",
+        title: { en: "A re-read timed out while open", zh: "打开时重读超时" },
+        play: async (p) => {
+          await filesTab(p)
+          await expand(p, "src")
+          await p.step("the device stops answering in time", async () => setMockFilesRefusing("timeout"))
+          await refreshFromMenu(p, p.t("tabPanel.files"))
+          await p.findText(p.t("files.state.timeout"))
+        },
+      },
+      {
+        id: "unreachableOpen",
+        title: { en: "Server out of reach while open", zh: "打开时连不上服务器" },
+        play: async (p) => {
+          await filesTab(p)
+          await expand(p, "src")
+          await p.step("the server goes out of reach", async () => setMockFilesRefusing("unreachable"))
+          await refreshFromMenu(p, p.t("tabPanel.files"))
+          await p.findText(p.t("files.state.unreachable"))
         },
       },
       {
