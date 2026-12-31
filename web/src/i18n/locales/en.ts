@@ -2206,6 +2206,8 @@ export const en = {
       wholeWord: "Whole word",
       regex: "Regular expression",
       searching: "Searching",
+      // The × at the search field's end: empties the field and forgets the results.
+      clear: "Clear search",
       results: "Search results",
       // The last row when more files match than a search answers (200).
       more: "More files match. Type more to narrow them down.",

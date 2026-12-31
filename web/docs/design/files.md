@@ -290,6 +290,15 @@ short.
 - **A spinner** at one place at the field's right end says a newer search
   waits or runs; the results already there stay, dimmed, until it comes
   back, so nothing jumps.
+- **An ×** takes the spinner's place (one 16px slot, so the field's text
+  and width never change as they swap) while something is typed and no
+  search waits or runs, whatever came back: results, none, a failure, a
+  query too long to send. With the field empty, nothing shows there. It
+  is a button after the field in the Tab order, named "Clear search" by
+  the app's tooltip. Pressing it empties the field, as Escape does: the
+  tree shows, search stays on with its mode and options, focus is in (or
+  stays in) the field, and the results are forgotten (see [What is
+  kept](#what-is-kept-1)). Typing again searches as usual.
 
 ### By name
 
@@ -346,14 +355,15 @@ too, while the field has focus) and named as the field's active option
 opens the marked row; by name the first result is marked at first, in
 Content none is, and Enter with none marked searches at once. While a
 newer search runs, Enter searches rather than opening a result of the
-earlier one. Escape empties the field; Escape in the empty field (or the
-Search button) turns search off and gives focus back to the tree's
+earlier one. Escape empties the field, as the × does; Escape in the empty
+field (or the Search button) turns search off and gives focus back to the tree's
 current row.
 
 ### States
 
-- **Nothing typed**: the tree.
+- **Nothing typed**: the tree; nothing at the field's end.
 - **Searching**: the spinner; the results there stay, dimmed.
+- **Come back** (any of the states below): the × at the spinner's place.
 - **None found**: "No files match." / "No results."
 - **A pattern the device can't compile** (`FILES_INVALID_QUERY` of a
   contents search): the server's message, ripgrep's own words meant for
@@ -389,6 +399,11 @@ an option changed, Enter in the field, or Refresh in the tab's menu
 Nothing searches again by itself, a turn's end included, so the list
 never changes under the user; results may be older than the files. A
 search that failed is not kept: it runs again when the tab shows.
+Emptying the field (the ×, Escape, or by hand) forgets the session's
+result at once, so it no longer takes one of the 8 places: the results
+in view go, a call still out is aborted and its answer, should one come,
+changes nothing, and a tab shown again shows the tree and searches
+nothing.
 
 ## A file's tab
 
@@ -825,7 +840,9 @@ shows only in the top row's tooltip. A failure is said by its reason in the UI's
   `src/components/files/files-search.test.tsx` (the search: on and off
   and focus, the wait and a newer search aborting the older call, a
   superseded answer, the highlight of terms and of UTF-16 ranges, the
-  keys from the field, each state, what is kept, and a file's tab opened
+  keys from the field, each state, what is kept, the × (when it shows,
+  what pressing it and emptying the field by hand forget, a late answer
+  of an aborted call), and a file's tab opened
   at a line: where it scrolls, the mark, a tab already open, a line past
   what is shown, Markdown's source),
   `src/components/session/tool-file.test.tsx` (a card's name opens or
@@ -852,7 +869,8 @@ shows only in the top row's tooltip. A failure is said by its reason in the UI's
   (`showInFiles`), the search on (`search`), files by name (`searchFiles`,
   `docs claude`), more than shown (`searchFilesMore`), in the contents
   with options and a file collapsed (`searchContent`), incomplete with a
-  cut line (`searchContentCut`), none found (`searchNone`), an invalid
+  cut line (`searchContentCut`), cleared by its × (`searchCleared`: the
+  tree, the field empty and focused), none found (`searchNone`), an invalid
   pattern (`searchInvalid`), too long (`searchTooLong`), no search on the
   device (`searchUnavailable`), timed out (`searchTimeout`), a file opened
   at a line (`searchLine`) and a line past what is shown
@@ -881,7 +899,10 @@ shows only in the top row's tooltip. A failure is said by its reason in the UI's
   overlap). Show in
   Files with a long listing above the file: its row ends in view. The
   top row and its buttons with search off and on, the search row in every
-  state, and the first result row while a newer search runs. A tree row
+  state, and the first result row while a newer search runs; the field,
+  the mode switch and the options with the slot at the field's end empty,
+  with the spinner and with the ×, and the first result row as they
+  swap; the × is what a click at its centre hits. A tree row
   and the rows around it before and while its menu is open, a tool card's
   title row before and while its name is pointed at, and a paragraph with
   a path (its box and its neighbours') before and while ⌘/Ctrl is held

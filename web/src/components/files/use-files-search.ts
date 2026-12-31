@@ -8,6 +8,9 @@
 // newer one comes back. A search that says nothing (replaced by a newer
 // one of the session, canceled) changes nothing. Nothing is sent for an
 // empty query (or a search by name of only spaces), nor for one too long.
+// Emptying the field (the ×, Escape, by hand) forgets the results: those
+// shown go at once, the session's kept one too, and a call still running
+// is aborted, so it can't bring them back.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 
@@ -17,7 +20,7 @@ import { MAX_SEARCH_PATTERN_BYTES, MAX_SEARCH_QUERY_BYTES, SESSION_FILE_REASONS 
 import type { SessionFileContentSearch, SessionFileSearch } from "@/api/types"
 import type { FilesSearchState } from "@/lib/tab-panel"
 
-import { keepSearch, keptSearch } from "./search-kept"
+import { dropSearch, keepSearch, keptSearch } from "./search-kept"
 
 /** How long a search waits after the last key, by name and in the contents. */
 export const SEARCH_DEBOUNCE_MS = { files: 200, content: 300 } as const
@@ -76,6 +79,16 @@ export function useFilesSearch(sessionId: string, search: FilesSearchState): Fil
   const [settled, setSettled] = useState<string | null>(resumed ? `${resumed.key}#0` : null)
   // Until another search starts, the resumed one isn't run.
   const resuming = useRef(resumed?.key ?? null)
+  // The field emptied: the results go, from view at once and from this page's memory.
+  const emptied = search.on && search.query === ""
+  // What settled goes too: the same query typed again waits (the spinner) until it comes back.
+  if (emptied && (outcome !== null || settled !== null)) {
+    setOutcome(null)
+    setSettled(null)
+  }
+  useEffect(() => {
+    if (emptied) dropSearch(sessionId)
+  }, [sessionId, emptied])
   useEffect(() => {
     if (outcome) keepSearch(sessionId, outcome)
   }, [sessionId, outcome])

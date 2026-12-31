@@ -2024,6 +2024,7 @@ export const zhCN = {
       wholeWord: "全字匹配",
       regex: "正则表达式",
       searching: "正在查找",
+      clear: "清除查找",
       results: "查找结果",
       more: "还有更多文件匹配，请输入更多文字来缩小范围。",
       summary: "{{results}}，共 {{files}}。",

@@ -123,9 +123,9 @@ async function searchContent(p: Play, pattern: string, options: ("files.find.mat
   await p.fill(field, pattern)
 }
 
-/** Waits until the search shows what it found and no newer one runs. */
+/** Waits until the search shows what it found and no newer one runs: the × in the spinner's place. */
 async function searched(p: Play, check: () => boolean) {
-  await p.until("the search's results", () => !document.querySelector("[data-files-search-spinner]") && check())
+  await p.until("the search's results", () => !document.querySelector("[data-files-search-spinner]") && !!document.querySelector("[data-files-search-clear]") && check())
 }
 
 /** Opens a contents search's line of `path` from the results. */
@@ -897,6 +897,19 @@ export const tabsEntries: Entry[] = [
           await searchContent(p, "Handler", ["files.find.matchCase", "files.find.wholeWord"])
           await searched(p, () => !!document.querySelector("[data-search-file='src/server/handler_test.go']"))
           await p.clickOn(document.querySelector("[data-search-file='src/server/handler_test.go'] [data-search-toggle]")!, "collapse handler_test.go")
+        },
+      },
+      {
+        id: "searchCleared",
+        title: { en: "Search: cleared by its ×", zh: "查找：用 × 清除" },
+        play: async (p) => {
+          await searchContent(p, "Handler")
+          await searched(p, () => !!document.querySelector("[data-search-file='src/server/handler.go']"))
+          await p.click("button", p.t("files.find.clear"))
+          await p.until("the tree, the field focused and empty", () => {
+            const field = document.querySelector<HTMLInputElement>("[data-files-search-input]")
+            return !document.querySelector("[data-files-search-results]") && field?.value === "" && document.activeElement === field
+          })
         },
       },
       {

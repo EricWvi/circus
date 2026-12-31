@@ -121,7 +121,8 @@ file has stopped changing.
 
 Search by name or content from the Files tab: press the magnifier in its
 top row, type, and switch between "Files" and "Content". Pressing a
-content result opens the file at that line. Both searches start at the
+content result opens the file at that line. The × at the end of the field
+clears the search and its results, and shows the tree again. Both searches start at the
 session's working directory and include hidden files in all subdirectories.
 They skip symbolic links and `.git` directories. Both respect `.ignore`,
 `.gitignore` and global Git excludes, even outside Git repositories.

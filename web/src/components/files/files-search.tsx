@@ -7,10 +7,12 @@
 // field keeps focus: Up and Down move through the results, Enter opens
 // the one marked (or, in Content with none marked, searches at once),
 // Escape empties the field and then turns search off. A newer search keeps
-// the results that are there, dimmed, until it comes back. The row's
-// height is the same in every state.
+// the results that are there, dimmed, until it comes back. At the field's
+// end, in one place: a spinner while a search waits or runs, else, with
+// something typed, an × that empties the field (the tree shows) and forgets
+// the results. The row's height is the same in every state.
 
-import { CaseSensitiveIcon, ChevronRightIcon, RegexIcon, WholeWordIcon } from "lucide-react"
+import { CaseSensitiveIcon, ChevronRightIcon, RegexIcon, WholeWordIcon, XIcon } from "lucide-react"
 import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react"
 import { useTranslation } from "react-i18next"
 
@@ -22,6 +24,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Spinner } from "@/components/ui/spinner"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
+import { lastInputWasKeyboard } from "@/lib/input-modality"
 import type { FilesSearchState } from "@/lib/tab-panel"
 import { cn } from "@/lib/utils"
 
@@ -204,9 +207,34 @@ export function FilesSearch({ sessionId, search, onChange, run, onOpen, onClose,
               onKeyDown={onKeyDown}
               data-files-search-input
             />
-            {/* At one place in the field: a newer search runs. */}
+            {/* At one place in the field: a newer search runs, or, once it has come back, the × that empties the field. */}
             <span className="pointer-events-none absolute top-1/2 right-2 flex size-4 -translate-y-1/2 items-center justify-center text-muted-foreground">
-              {run.pending && <Spinner className="size-3.5" aria-label={t("files.find.searching")} data-files-search-spinner />}
+              {run.pending ? (
+                <Spinner className="size-3.5" aria-label={t("files.find.searching")} data-files-search-spinner />
+              ) : (
+                search.query !== "" && (
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <Button
+                        variant="ghost"
+                        size="icon-xs"
+                        className="pointer-events-auto size-4 rounded-sm text-muted-foreground hover:text-foreground"
+                        aria-label={t("files.find.clear")}
+                        // A press keeps focus in the field.
+                        onMouseDown={(event) => event.preventDefault()}
+                        onClick={() => {
+                          onChange({ ...search, query: "" })
+                          input.current?.focus({ focusVisible: lastInputWasKeyboard() } as FocusOptions)
+                        }}
+                        data-files-search-clear
+                      >
+                        <XIcon className="size-3.5" />
+                      </Button>
+                    </TooltipTrigger>
+                    <TooltipContent>{t("files.find.clear")}</TooltipContent>
+                  </Tooltip>
+                )
+              )}
             </span>
           </div>
           <SegmentedSwitch

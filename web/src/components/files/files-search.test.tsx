@@ -19,7 +19,7 @@ import { advance, renderWithBackend } from "@/test/render"
 
 import { SessionFiles } from "./files-context"
 import type { FilesBlocker } from "./files-info"
-import { dropAllSearches } from "./search-kept"
+import { dropAllSearches, keptSearchOf } from "./search-kept"
 import { readsInFlight } from "./use-session-files"
 
 function Page({ blocker = null }: { blocker?: FilesBlocker | null }) {
@@ -626,6 +626,175 @@ describe("what the tab keeps of its search", () => {
     await type("é".repeat(1100), 50)
     await advance(500)
     expect([...kept().tabs[0].tree.search.query]).toHaveLength(1024)
+  })
+})
+
+describe("the search field's ×", () => {
+  const clear = () => panel().querySelector<HTMLButtonElement>("[data-files-search-clear]")
+  const spinner = () => panel().querySelector("[data-files-search-spinner]")
+
+  it("shows in the spinner's place once a search has come back, whatever came back; not with the field empty", async () => {
+    let gate: Promise<void> | null = null
+    let failure: ApiError | null = null
+    await renderPage((real) => ({
+      search: async (req) => {
+        if (gate) await gate
+        if (failure) throw failure
+        return real.search(req)
+      },
+    }))
+    await openFiles()
+    await turnOn()
+    expect(clear()).toBeNull()
+    expect(spinner()).toBeNull()
+    // Waiting for typing to stop, then running: the spinner, no ×.
+    let release!: () => void
+    gate = new Promise<void>((resolve) => (release = resolve))
+    await type("docs", 100)
+    expect(spinner()).not.toBeNull()
+    expect(clear()).toBeNull()
+    await advance(300)
+    expect(spinner()).not.toBeNull()
+    expect(clear()).toBeNull()
+    release()
+    gate = null
+    await advance(50)
+    // Results: the ×, in the same slot, a button named by the app's tooltip, after the field in the Tab order.
+    expect(spinner()).toBeNull()
+    expect(clear()).not.toBeNull()
+    expect(clear()!.parentElement).toBe(field()!.nextElementSibling)
+    expect(clear()!.getAttribute("aria-label")).toBe("Clear search")
+    expect(clear()!.hasAttribute("title")).toBe(false)
+    expect(clear()!.tabIndex).toBe(0)
+    // None found, a failure, too long to send: the × too.
+    await type("zzzz")
+    expect(results()!.textContent).toBe("No files match.")
+    expect(clear()).not.toBeNull()
+    failure = new ApiError("unavailable", "late", undefined, { reason: R.timeout })
+    await type("doc")
+    expect(results()!.textContent).toBe("The search took too long.Try again")
+    expect(clear()).not.toBeNull()
+    failure = null
+    await type("thumbnail ".repeat(30), 50)
+    expect(results()!.querySelector("[data-files-search-invalid]")).not.toBeNull()
+    expect(spinner()).toBeNull()
+    expect(clear()).not.toBeNull()
+  })
+
+  it("empties the field: the tree shows, the mode and the options stay, the field has focus, the kept result is forgotten", async () => {
+    const { calls } = await renderPage()
+    await openFiles()
+    await turnOn()
+    await contentMode()
+    fireEvent.click(within(panel()).getByRole("button", { name: "Whole word" }))
+    await type("Handler")
+    expect(results()!.querySelector("[data-search-file='src/server/handler.go']")).not.toBeNull()
+    expect(keptSearchOf("web-vite")).not.toBeNull()
+    // The pointer press keeps focus in the field (its default prevented), and the click empties it.
+    expect(fireEvent.mouseDown(clear()!)).toBe(false)
+    fireEvent.click(clear()!)
+    expect(field()!.value).toBe("")
+    expect(results()).toBeNull()
+    expect(tree()).not.toBeNull()
+    expect(document.activeElement).toBe(field())
+    expect(clear()).toBeNull()
+    expect(within(panel()).getByRole("button", { name: "Content" }).getAttribute("aria-pressed")).toBe("true")
+    expect(within(panel()).getByRole("button", { name: "Whole word" }).getAttribute("aria-pressed")).toBe("true")
+    expect(keptSearchOf("web-vite")).toBeNull()
+    await advance(500)
+    expect(kept().tabs[0].tree.search).toEqual({ on: true, query: "", mode: "content", caseSensitive: false, wholeWord: true, regex: false })
+    // Another tab, then back: nothing shows of the old results and nothing is searched.
+    calls.length = 0
+    fireEvent.click(within(panel()).getByRole("button", { name: "New tab" }))
+    await advance(50)
+    fireEvent.click(within(panel()).getByRole("tab", { name: "Files" }))
+    await advance(1000)
+    expect(calls).toEqual([])
+    expect(results()).toBeNull()
+    expect(field()!.value).toBe("")
+    // Typed again, the same query: a search like any other, the spinner until it comes back.
+    await type("Handler", 100)
+    expect(results()!.querySelector("[data-search-file]")).toBeNull()
+    expect(panel().querySelector("[data-files-search-spinner]")).not.toBeNull()
+    await advance(300)
+    expect(calls.map((c) => c.text)).toEqual(["Handler"])
+    expect(results()!.querySelector("[data-search-file='src/server/handler.go']")).not.toBeNull()
+    expect(clear()).not.toBeNull()
+  })
+
+  it("ends as emptying the field by hand or with Escape does", async () => {
+    await renderPage()
+    await openFiles()
+    await turnOn()
+    await type("docs")
+    expect(keptSearchOf("web-vite")).not.toBeNull()
+    await type("", 50)
+    expect(results()).toBeNull()
+    expect(keptSearchOf("web-vite")).toBeNull()
+    await type("docs")
+    expect(keptSearchOf("web-vite")).not.toBeNull()
+    await key("Escape")
+    expect(field()!.value).toBe("")
+    expect(keptSearchOf("web-vite")).toBeNull()
+  })
+
+  it("changes nothing for the late answer of a call it aborted", async () => {
+    let releaseLate: (() => void) | null = null
+    const { calls } = await renderPage((real) => ({
+      search: async (req) => {
+        // The answer comes after the call was aborted, with its results, as a transport may.
+        if (req.query === "hooks") {
+          await new Promise<void>((resolve) => (releaseLate = resolve))
+          return real.search({ ...req, signal: undefined })
+        }
+        return real.search(req)
+      },
+    }))
+    await openFiles()
+    await turnOn()
+    await type("readme")
+    // A newer search running: the spinner, no ×; emptied by hand, then the × is gone with it.
+    await type("hooks")
+    expect(calls.at(-1)!.text).toBe("hooks")
+    expect(panel().querySelector("[data-files-search-spinner]")).not.toBeNull()
+    await type("", 50)
+    expect(calls.at(-1)!.signal!.aborted).toBe(true)
+    expect(panel().querySelector("[data-files-search-spinner]")).toBeNull()
+    expect(clear()).toBeNull()
+    releaseLate!()
+    await advance(50)
+    expect(results()).toBeNull()
+    expect(keptSearchOf("web-vite")).toBeNull()
+  })
+
+  it("changes nothing for the late answer of a call aborted before the × was pressed", async () => {
+    let releaseLate: (() => void) | null = null
+    const { calls } = await renderPage((real) => ({
+      search: async (req) => {
+        if (req.query === "hooks") {
+          await new Promise<void>((resolve) => (releaseLate = resolve))
+          return real.search({ ...req, signal: undefined })
+        }
+        return real.search(req)
+      },
+    }))
+    await openFiles()
+    await turnOn()
+    // "hooks" runs; "hook" comes back, so the × shows while the older call's answer is still out.
+    await type("hooks")
+    await type("hook")
+    expect(calls.find((c) => c.text === "hooks")!.signal!.aborted).toBe(true)
+    fireEvent.click(clear()!)
+    await advance(50)
+    releaseLate!()
+    await advance(50)
+    expect(field()!.value).toBe("")
+    expect(results()).toBeNull()
+    expect(keptSearchOf("web-vite")).toBeNull()
+    // Typed again: only the new search's results.
+    await type("readme")
+    expect(results()!.querySelector("[data-search-path='README.md']")).not.toBeNull()
+    expect(results()!.querySelector("[data-search-path='src/lib/hooks.ts']")).toBeNull()
   })
 })
 

@@ -4,7 +4,8 @@
 // the tab shows again exactly as it was left and searches nothing. In this
 // page's memory only: a reload searches again. Results are a snapshot: they
 // are replaced when the search runs again (the query or an option changed,
-// Enter, Refresh in the tab's menu), never by themselves.
+// Enter, Refresh in the tab's menu), never by themselves; emptying the
+// field forgets them.
 
 import type { SearchOutcome } from "./use-files-search"
 
@@ -61,6 +62,11 @@ export function keepSearchView(sessionId: string, outcome: SearchOutcome | null,
 /** Forgets the session's result: its tab searches again when it shows next. */
 export function dropSearch(sessionId: string) {
   kept.delete(sessionId)
+}
+
+/** The session's kept result, whatever it was searched for (tests). */
+export function keptSearchOf(sessionId: string): SearchOutcome | null {
+  return kept.get(sessionId)?.outcome ?? null
 }
 
 /** Forgets everything (tests). */
