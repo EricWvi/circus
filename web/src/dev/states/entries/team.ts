@@ -53,9 +53,8 @@ export const teamEntries: Entry[] = [
       "session.note.ledgerSynced",
     ],
     play: async (p) => {
-      await p.click("button", p.t("session.tool.group", { count: 9 }))
+      await p.click("button", p.t("session.tool.group", { count: 8 }))
       await p.click("button", p.part(p.t("session.tool.agent.create.done", { name: "opus-12-review" })))
-      await p.click("button", p.part(p.t("session.tool.agent.create.done", { name: "lint-fixer" })))
       await p.click("button", p.t("session.tool.group", { count: 3 }))
       await openAll(p, endsWithState(p, "completed"))
       // A failure's text shows in developer mode only.
