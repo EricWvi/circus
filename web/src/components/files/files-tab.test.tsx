@@ -343,7 +343,7 @@ describe("the tree", () => {
     expect(cut.previousElementSibling).toBe(item(`${LONG_DIRECTORY}/${children.at(-1)!.split("/")[1]}`))
   })
 
-  it("reads its expanded directories again on Refresh, at a turn's end and when selected again, keeping what it shows", async () => {
+  it("reads its expanded directories again on Refresh and at a turn's end, keeping what it shows; selected again, only if a turn ran meanwhile", async () => {
     let extra = false
     const { calls } = await renderPage((real) => ({
       list: async (req) => {
@@ -376,14 +376,43 @@ describe("the tree", () => {
     setPage({ busy: false })
     await advance(50)
     expect(count("src")).toBe(before.src + 2)
-    // Selected again: what it read shows at once, and is read again.
+    // Selected again with nothing having run since: what it read shows at once, and nothing is read.
+    await advance(1000)
     fireEvent.click(within(panel()).getByRole("button", { name: "New tab" }))
     await advance(50)
     fireEvent.click(within(panel()).getByRole("tab", { name: "Files" }))
     expect(names()).toContain("src/new.ts")
     await advance(50)
-    expect(count("src")).toBe(before.src + 3)
+    expect([count(""), count("src"), count("src/server")]).toEqual([before.top + 2, before.src + 2, before.server + 2])
     expect(item("src/server").getAttribute("aria-expanded")).toBe("true")
+    // A turn ran and ended while it wasn't shown: selected again, it reads again.
+    fireEvent.click(within(panel()).getByRole("tab", { name: "New tab" }))
+    await advance(50)
+    setPage({ busy: true })
+    await advance(1000)
+    setPage({ busy: false })
+    await advance(50)
+    expect(count("src")).toBe(before.src + 2)
+    fireEvent.click(within(panel()).getByRole("tab", { name: "Files" }))
+    await advance(50)
+    expect([count(""), count("src"), count("src/server")]).toEqual([before.top + 3, before.src + 3, before.server + 3])
+    // While a turn runs, each showing reads again.
+    setPage({ busy: true })
+    await advance(1000)
+    fireEvent.click(within(panel()).getByRole("tab", { name: "New tab" }))
+    await advance(50)
+    fireEvent.click(within(panel()).getByRole("tab", { name: "Files" }))
+    await advance(50)
+    expect(count("src")).toBe(before.src + 4)
+    // Collapsed and expanded again by the user: read again, though nothing ran.
+    setPage({ busy: false })
+    await advance(1000)
+    const now = count("src/server")
+    fireEvent.click(item("src/server"))
+    await advance(50)
+    fireEvent.click(item("src/server"))
+    await advance(50)
+    expect(count("src/server")).toBe(now + 1)
   })
 
   it("keeps what it shows readable when the device goes offline, saying so once in its top row", async () => {
@@ -618,9 +647,10 @@ describe("the tree", () => {
     await advance(50)
     expect(count()).toEqual({ ...before, src: before.src + 1 })
 
-    // The tab selected again (after a file's): the same.
+    // The tab selected again (after a file's) while a turn runs: the same.
     fireEvent.click(item("README.md"))
     await advance(50)
+    setPage({ busy: true })
     before = count()
     fireEvent.click(within(panel()).getAllByRole("tab")[0]!)
     await advance(50)

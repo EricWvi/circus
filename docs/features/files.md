@@ -20,8 +20,11 @@ shown, and any other type says its size and that it has no preview.
 
 Nothing watches the device. What you see is what was there when it was
 read, and a file can change between the listing and opening it. The page
-reads again when you come back to the tab, when a turn ends, and when you
-choose Refresh in the tab's menu (right-click the tab).
+reads again when a turn ends and when you choose Refresh in the tab's menu
+(right-click the tab); when you come back to the tab, only if a turn ran
+while you were away or the session has a terminal open. Search results
+are what was found when the search ran: they stay as they are when you
+come back to the tab, and Enter in the field or Refresh searches again.
 
 A main session has one Files tab. Agent sessions have none.
 

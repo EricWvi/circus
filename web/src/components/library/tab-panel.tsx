@@ -331,13 +331,17 @@ export function TabPanelLayout({
       if (at < 0) return
       switch (action) {
         case "refresh": {
-          const { refresh } = kindOf(tab)
+          const { refresh, refreshUnshown } = kindOf(tab)
           if (!refresh) break
           // Shown, its content reads again; not shown (unmounted), the tab
-          // as kept lets go of what it holds back, and its next showing
-          // reads everything. Neither selects it nor moves focus.
+          // as kept lets go of what it holds back and what it read counts
+          // as old, so its next showing reads everything. Neither selects
+          // it nor moves focus.
           if (tab.id === latestSelected.current) setRefreshes((counts) => ({ ...counts, [tab.id]: (counts[tab.id] ?? 0) + 1 }))
-          else setState((s) => ({ ...s, tabs: s.tabs.map((kept) => (kept.id === tab.id ? (refresh(kept) as typeof kept) : kept)) }))
+          else {
+            setState((s) => ({ ...s, tabs: s.tabs.map((kept) => (kept.id === tab.id ? (refresh(kept) as typeof kept) : kept)) }))
+            refreshUnshown?.(sessionId)
+          }
           break
         }
         case "close":
@@ -357,7 +361,7 @@ export function TabPanelLayout({
           break
       }
     },
-    [closeOne, closeSeveral],
+    [closeOne, closeSeveral, sessionId],
   )
 
   // A notice's "Show attachments" finds this panel while it is on the page.

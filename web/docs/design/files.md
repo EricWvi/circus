@@ -375,9 +375,20 @@ current row.
 
 With the tab (bounded, through `setTree`): whether search is on, the
 query (at most 1024 characters, on one line), the mode and the three
-options. When the tab shows again, after a reload too, the search runs
-again at once, and the field has focus. The results and which files are
-collapsed are not kept.
+options. After a reload the search runs again at once, and the field has
+focus.
+
+The results are a snapshot, kept in the page's memory while the tab isn't
+shown (`search-kept.ts`, the last result of each of the 8 sessions
+searched most recently): a tab shown again, as after opening a match and
+coming back, shows them exactly as it left them (the results, which files
+are collapsed, the marked row, how far the list is scrolled) and searches
+nothing. They are replaced only when the search runs again: the query or
+an option changed, Enter in the field, or Refresh in the tab's menu
+(shown, it searches at once; not shown, its next showing searches).
+Nothing searches again by itself, a turn's end included, so the list
+never changes under the user; results may be older than the files. A
+search that failed is not kept: it runs again when the tab shows.
 
 ## A file's tab
 
@@ -666,14 +677,22 @@ a first read shows a spinner, in the top row's icon or a directory's
 row):
 
 - when the tab is selected again (its content mounts and shows what it
-  read before at once);
+  read before at once), but only if the files may have changed since it
+  read them, as far as the page can tell (`files-freshness.ts`): a turn
+  runs now or has ended since, or the session has a terminal (the user's
+  own commands change files), or the page was opened since. With none of
+  these it reads nothing: switching between tabs is frequent, and each
+  read is a call to the device. What last failed is read again
+  whichever (but for what timed out, below);
+- when the user expands a directory, though it was read before;
 - when a turn of the session ends;
 - on Refresh, the first item of the tab's menu (see [A tab's
   menu](tab-panel.md#a-tabs-menu)), which reads everything the tab shows,
   what timed out included. It acts on the tab the menu was opened on,
-  which need not be the selected one, and doesn't select it. A tab not
-  shown reads again when it is next selected anyway; Refresh on it lets go
-  of what it keeps as timed out, so that showing reads everything;
+  which need not be the selected one, and doesn't select it. On a tab not
+  shown it makes everything read of the session's files count as old and
+  lets go of what the tab keeps as timed out, so its next showing reads
+  everything;
 - when what the session page knows keeps the files out of reach goes (the
   device back online, the folder ready);
 - every 10 seconds while a failed read says the device or the session

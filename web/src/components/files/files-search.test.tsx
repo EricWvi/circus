@@ -19,6 +19,7 @@ import { advance, renderWithBackend } from "@/test/render"
 
 import { SessionFiles } from "./files-context"
 import type { FilesBlocker } from "./files-info"
+import { dropAllSearches } from "./search-kept"
 import { readsInFlight } from "./use-session-files"
 
 function Page({ blocker = null }: { blocker?: FilesBlocker | null }) {
@@ -545,6 +546,8 @@ describe("what the tab keeps of its search", () => {
     expect(kept().tabs[0].tree.search).toEqual({ on: true, query: "Handler", mode: "content", caseSensitive: false, wholeWord: true, regex: false })
     cleanup()
     calls.length = 0
+    // A reload: nothing of the results is in the page's memory.
+    dropAllSearches()
     const again = await renderPage()
     // Searched again at once, as the tab shows.
     expect(again.calls).toEqual([{ kind: "searchContents", text: "Handler", signal: expect.anything(), options: { ...options, wholeWord: true } }])
@@ -555,6 +558,65 @@ describe("what the tab keeps of its search", () => {
     fireEvent.click(within(panel()).getByRole("tab", { name: "Files" }))
     await advance(50)
     expect(document.activeElement).toBe(field())
+  })
+
+  it("shows again as it was left, searching nothing: the results, what is collapsed, the marked row", async () => {
+    const { calls } = await renderPage()
+    await openFiles()
+    await turnOn()
+    await contentMode()
+    await type("Handler")
+    fireEvent.click(results()!.querySelector("[data-search-file='src/server/handler.go'] [data-search-toggle]")!)
+    await key("ArrowDown")
+    const was = { marked: marked()!.textContent, rows: results()!.querySelectorAll("[role=option]").length }
+    expect(was.rows).toBeGreaterThan(0)
+    calls.length = 0
+    // Another tab, then back: as opening a match and coming back does.
+    fireEvent.click(within(panel()).getByRole("button", { name: "New tab" }))
+    await advance(50)
+    expect(results()).toBeNull()
+    fireEvent.click(within(panel()).getByRole("tab", { name: "Files" }))
+    // At once, not dimmed, and nothing was asked of the device.
+    expect(results()!.querySelectorAll("[role=option]").length).toBe(was.rows)
+    await advance(1000)
+    expect(calls).toEqual([])
+    expect(results()!.querySelector("[data-files-search-content]")!.className).not.toMatch(/opacity-50/)
+    expect(results()!.querySelector("[data-search-file='src/server/handler.go']")!.getAttribute("aria-expanded")).toBe("false")
+    expect(marked()!.textContent).toBe(was.marked)
+    // Enter on the field with a row marked opens it; with the query changed, it searches.
+    await type("Handle")
+    expect(calls.map((c) => c.text)).toEqual(["Handle"])
+    // Typed back: a search like any other (the kept result was replaced).
+    await type("Handler")
+    expect(calls.map((c) => c.text)).toEqual(["Handle", "Handler"])
+  })
+
+  it("searches again on Refresh in the tab's menu, shown or not", async () => {
+    const { calls } = await renderPage()
+    await openFiles()
+    await turnOn()
+    await contentMode()
+    await type("Handler")
+    calls.length = 0
+    const refresh = async () => {
+      fireEvent.contextMenu(within(panel()).getByRole("tab", { name: "Files" }).closest("[data-tab]")!, { clientX: 40, clientY: 40 })
+      await advance(50)
+      fireEvent.click(within(screen.getByRole("menu")).getByRole("menuitem", { name: "Refresh" }))
+      // The choice runs once the menu has gone; the search it asks for starts after.
+      await advance(100)
+      await advance(500)
+    }
+    await refresh()
+    expect(calls.map((c) => c.text)).toEqual(["Handler"])
+    // Not shown: nothing now, and its next showing searches.
+    fireEvent.click(within(panel()).getByRole("button", { name: "New tab" }))
+    await advance(50)
+    calls.length = 0
+    await refresh()
+    expect(calls).toEqual([])
+    fireEvent.click(within(panel()).getByRole("tab", { name: "Files" }))
+    await advance(500)
+    expect(calls.map((c) => c.text)).toEqual(["Handler"])
   })
 
   it("keeps a query of at most 1024 characters", async () => {

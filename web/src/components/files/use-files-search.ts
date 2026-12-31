@@ -1,7 +1,9 @@
 // Running a Files tab's search: by name (SearchSessionFiles) 200 ms after
 // typing stops, in the contents (SearchSessionFileContents) 300 ms after,
-// or at once (Enter, "Try again", the search kept with the tab when it
-// shows again). A newer search aborts the call of the one before; what
+// or at once (Enter, "Try again", Refresh in the tab's menu, the search
+// kept with the tab after a reload). A tab shown again with the result of
+// its search still in this page's memory (`search-kept.ts`) shows it and
+// searches nothing: results are a snapshot. A newer search aborts the call of the one before; what
 // came back last stays (shown dimmed while a newer one runs) until the
 // newer one comes back. A search that says nothing (replaced by a newer
 // one of the session, canceled) changes nothing. Nothing is sent for an
@@ -14,6 +16,8 @@ import { isApiError } from "@/api/errors"
 import { MAX_SEARCH_PATTERN_BYTES, MAX_SEARCH_QUERY_BYTES, SESSION_FILE_REASONS as R } from "@/api/session-files"
 import type { SessionFileContentSearch, SessionFileSearch } from "@/api/types"
 import type { FilesSearchState } from "@/lib/tab-panel"
+
+import { keepSearch, keptSearch } from "./search-kept"
 
 /** How long a search waits after the last key, by name and in the contents. */
 export const SEARCH_DEBOUNCE_MS = { files: 200, content: 300 } as const
@@ -66,8 +70,15 @@ export function useFilesSearch(sessionId: string, search: FilesSearchState): Fil
   const tooLong = request !== null && encoder.encode(request.query).length > (request.mode === "files" ? MAX_SEARCH_QUERY_BYTES : MAX_SEARCH_PATTERN_BYTES)
 
   const [now, setNow] = useState(0)
-  const [outcome, setOutcome] = useState<SearchOutcome | null>(null)
-  const [settled, setSettled] = useState<string | null>(null)
+  // The result this search left when its tab was last shown: shown again, not searched again.
+  const [resumed] = useState(() => keptSearch(sessionId, key))
+  const [outcome, setOutcome] = useState<SearchOutcome | null>(resumed)
+  const [settled, setSettled] = useState<string | null>(resumed ? `${resumed.key}#0` : null)
+  // Until another search starts, the resumed one isn't run.
+  const resuming = useRef(resumed?.key ?? null)
+  useEffect(() => {
+    if (outcome) keepSearch(sessionId, outcome)
+  }, [sessionId, outcome])
   // What started last (its key, and the `now` it started at): a new `now` searches at once.
   const started = useRef<{ key: string; now: number } | null>(null)
   // The search the tab came back with runs at once.
@@ -75,6 +86,8 @@ export function useFilesSearch(sessionId: string, search: FilesSearchState): Fil
 
   useEffect(() => {
     if (request === null || tooLong) return
+    if (resuming.current === request.key && now === 0) return
+    resuming.current = null
     const last = started.current
     const immediate = last === null ? request.key === mountKey || now > 0 : last.now !== now
     const token = `${request.key}#${now}`

@@ -2,6 +2,7 @@ import { afterEach, beforeEach } from "vitest"
 
 import { initI18n } from "@/i18n/i18n"
 import { resetServerClock } from "@/lib/server-clock"
+import { dropAllSearches } from "@/components/files/search-kept"
 import { resetPanelSidebar } from "@/components/library/panel-sidebar"
 import { TAB_PANEL_STORAGE_KEY } from "@/lib/tab-panel"
 import { DRAFTS_STORAGE_KEY } from "@/state/composer-drafts"
@@ -30,6 +31,8 @@ afterEach(() => {
   localStorage.removeItem(DRAFTS_STORAGE_KEY)
   localStorage.removeItem(TAB_PANEL_STORAGE_KEY)
   resetPanelSidebar()
+  // Nor do a Files tab's search results, kept in the page's memory while the tab isn't shown.
+  dropAllSearches()
   // Nor does the sidebar a test collapsed: the shell reads the setting when it loads.
   if (typeof document !== "undefined") document.cookie = "sidebar_state=; path=/; max-age=0"
 })

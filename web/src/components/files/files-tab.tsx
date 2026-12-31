@@ -45,7 +45,7 @@ import { FilesSearch } from "./files-search"
 import { useFilesSearch } from "./use-files-search"
 import { filesErrorText, lineBy, transientBy, unavailableBy, type FilesLine } from "./files-text"
 import { UnavailableLine } from "./unavailable-line"
-import { isTimedOut, useDirectories, useListLink, useMenuRefresh, useRefreshDirectories, useRereads } from "./use-session-files"
+import { isTimedOut, useDirectories, useListLink, useMenuRefresh, useRefreshDirectories, useRereadDirectory, useRereads } from "./use-session-files"
 
 /** How long the tree's focus and scroll wait before they are kept with the tab. */
 const KEEP_AFTER_MS = 300
@@ -266,7 +266,10 @@ function FilesTree({
     setActive(path)
     schedule()
   }
+  const rereadDirectory = useRereadDirectory(sessionId)
   const toggle = (path: string) => {
+    // Expanded by the user: read again, whether or not the files may have changed.
+    if (!expanded.includes(path)) rereadDirectory(path)
     setExpanded((list) => (list.includes(path) ? list.filter((p) => p !== path) : [...list, path]))
     pressed.current.delete(path)
     // Expanded again by the user: read again, though its last read timed out.
@@ -406,7 +409,11 @@ function FilesTree({
     const now = runLatest.current
     if (now.outcome && "error" in now.outcome && now.outcome.key === now.key && unavailableBy(now.outcome.error) !== null) now.runNow()
   }, searched)
-  useMenuRefresh(refreshes, refresh)
+  // Refresh reads the tree again, and searches again when a search shows.
+  useMenuRefresh(refreshes, () => {
+    refresh()
+    if (runLatest.current.key !== null) runLatest.current.runNow()
+  })
 
   // The row in the Tab order: the active one while it shows, else the first.
   const focusable = entries.find((row) => row.path === active)?.path ?? entries[0]?.path
@@ -596,6 +603,7 @@ function FilesTree({
         </HeaderTip>
       </header>
       <FilesSearch
+        sessionId={sessionId}
         search={search}
         onChange={changeSearch}
         run={run}

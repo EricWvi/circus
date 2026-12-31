@@ -16,6 +16,7 @@ import { ApiError, isApiError } from "@/api/errors"
 import { SESSION_FILE_REASONS } from "@/api/session-files"
 import type { LibraryPreview, SessionFileListing } from "@/api/types"
 
+import { filesMayHaveChanged } from "./files-freshness"
 import { useSessionFilesInfo } from "./files-info"
 
 type SessionFilePreview = LibraryPreview & { sizeBytes: number }
@@ -142,14 +143,24 @@ export async function limited<T>(signal: AbortSignal, read: () => Promise<T>): P
   }
 }
 
-const reads = {
-  staleTime: 0,
-  // Read again each time the tab shows (it mounts), and on the triggers below; not on window focus.
-  refetchOnMount: "always",
-  refetchOnWindowFocus: false,
-  // The query function retries by itself.
-  retry: false,
-} as const
+/**
+ * How a session's files are read. When a tab shows again (it mounts), what
+ * it read before is read again only if it may have changed since, as far
+ * as the page can tell (`filesMayHaveChanged`: a turn ran or runs, the
+ * session has a terminal), or if the last read failed; else it shows what
+ * it read. The triggers below read again too; window focus doesn't.
+ */
+const reads = (sessionId: string) =>
+  ({
+    staleTime: 0,
+    refetchOnMount: (query: { state: { data?: unknown; dataUpdatedAt: number } }) => {
+      const read = query.state.data as Read<unknown> | undefined
+      return read === undefined || read.error !== undefined || filesMayHaveChanged(sessionId, query.state.dataUpdatedAt)
+    },
+    refetchOnWindowFocus: false,
+    // The query function retries by itself.
+    retry: false,
+  }) as const
 
 /** A read that timed out (`FILES_TIMEOUT`). */
 export const isTimedOut = (error: unknown) => isApiError(error) && error.reason === SESSION_FILE_REASONS.timeout
@@ -188,7 +199,7 @@ export function useDirectories(sessionId: string, paths: readonly string[], time
       return {
         queryKey,
         queryFn: settle(queryClient, queryKey, (signal) => client.sessionFiles.list({ sessionId, path, signal })),
-        ...reads,
+        ...reads(sessionId),
         ...heldBack<SessionFileListing>(timedOut.has(path)),
       }
     }),
@@ -204,7 +215,7 @@ export function useSessionFile(sessionId: string, path: string, timedOut = false
   const query = useQuery({
     queryKey,
     queryFn: settle(queryClient, queryKey, (signal) => client.sessionFiles.preview({ sessionId, path, signal })),
-    ...reads,
+    ...reads(sessionId),
     // A file's text is up to 1 MiB: not kept long once no tab shows it.
     gcTime: 60_000,
     ...heldBack<SessionFilePreview>(timedOut),
@@ -305,6 +316,20 @@ export function useRefreshDirectories(sessionId: string, timedOut: ReadonlySet<s
 }
 
 /**
+ * Reads a directory again as the user expands it: what was read of it
+ * before shows at once, and is read again whether or not the files may
+ * have changed (expanding asks for it). Nothing to do for one never read:
+ * showing it reads it.
+ */
+export function useRereadDirectory(sessionId: string) {
+  const queryClient = useQueryClient()
+  return useCallback(
+    (path: string) => void queryClient.refetchQueries({ queryKey: directoryKey(sessionId, path), exact: true }),
+    [queryClient, sessionId],
+  )
+}
+
+/**
  * Finds out what the path of a link is by listing it: what was read of it
  * before is forgotten (its spinner shows, as a directory's first read), and
  * the listing is the one the tree shows of that path (the same query, the
@@ -321,7 +346,7 @@ export function useListLink(sessionId: string) {
       return queryClient.fetchQuery({
         queryKey,
         queryFn: settle(queryClient, queryKey, (signal) => client.sessionFiles.list({ sessionId, path, signal })),
-        ...reads,
+        ...reads(sessionId),
       })
     },
     [client, queryClient, sessionId],

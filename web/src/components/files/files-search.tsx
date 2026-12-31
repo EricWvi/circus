@@ -28,6 +28,7 @@ import { cn } from "@/lib/utils"
 import { FileMenu } from "./file-menu"
 import { isMenuKey, openFileMenu } from "./file-menu-paths"
 import { searchFailure } from "./files-text"
+import { keepSearchView, keptSearchView } from "./search-kept"
 import { fileItem, itemKey, itemsOf, lineItem, lineView, termRanges, termsOf, type Item, type Range } from "./search-text"
 import type { FilesSearchRun, SearchOutcome } from "./use-files-search"
 
@@ -53,6 +54,8 @@ function Highlighted({ text, ranges }: { text: string; ranges: readonly Range[] 
 }
 
 export interface FilesSearchProps {
+  /** The session: what its results' view keeps while the tab isn't shown is kept by it. */
+  sessionId: string
   search: FilesSearchState
   onChange: (search: FilesSearchState) => void
   run: FilesSearchRun
@@ -68,7 +71,7 @@ export interface FilesSearchProps {
   root: string
 }
 
-export function FilesSearch({ search, onChange, run, onOpen, onClose, focusRequest, children, root }: FilesSearchProps) {
+export function FilesSearch({ sessionId, search, onChange, run, onOpen, onClose, focusRequest, children, root }: FilesSearchProps) {
   const { t } = useTranslation()
   const baseId = useId()
   const input = useRef<HTMLInputElement>(null)
@@ -81,10 +84,21 @@ export function FilesSearch({ search, onChange, run, onOpen, onClose, focusReque
   }, [focusRequest])
 
   // Which files of these results are collapsed, and the row Up and Down marked: both go with the results.
-  const [collapsedFor, setCollapsed] = useState<{ outcome: SearchOutcome | null; paths: ReadonlySet<string> }>({ outcome: null, paths: new Set() })
+  // A tab shown again finds them, and how far the list was scrolled, as it left them (`search-kept.ts`).
+  const [collapsedFor, setCollapsed] = useState<{ outcome: SearchOutcome | null; paths: ReadonlySet<string> }>(() => {
+    const paths = keptSearchView(sessionId, outcome).collapsed
+    return paths ? { outcome, paths } : { outcome: null, paths: new Set() }
+  })
   const collapsed = useMemo(() => (collapsedFor.outcome === outcome ? collapsedFor.paths : new Set<string>()), [collapsedFor, outcome])
   const items = useMemo(() => itemsOf(outcome, collapsed), [outcome, collapsed])
-  const [marked, setMarked] = useState<{ outcome: SearchOutcome | null; key: string | null }>({ outcome: null, key: null })
+  const [marked, setMarked] = useState<{ outcome: SearchOutcome | null; key: string | null }>(() => {
+    const key = keptSearchView(sessionId, outcome).marked
+    return key === undefined ? { outcome: null, key: null } : { outcome, key }
+  })
+  useEffect(() => {
+    if (collapsedFor.outcome === outcome) keepSearchView(sessionId, outcome, { collapsed: collapsedFor.paths })
+    if (marked.outcome === outcome) keepSearchView(sessionId, outcome, { marked: marked.key })
+  }, [sessionId, outcome, collapsedFor, marked])
   // By name, the first file is marked at first (Enter opens it); in the contents, none (Enter searches).
   const defaultKey = outcome?.mode === "files" && items[0] ? itemKey(items[0]) : null
   const markedKey = marked.outcome === outcome ? marked.key : defaultKey
@@ -116,6 +130,12 @@ export function FilesSearch({ search, onChange, run, onOpen, onClose, focusReque
     if (top < box.scrollTop) box.scrollTop = top
     else if (top + row.offsetHeight > box.scrollTop + box.clientHeight) box.scrollTop = top + row.offsetHeight - box.clientHeight
   }, [markedIndex, items, optionId])
+
+  // Shown again, the list is where it was scrolled to (after the marked row's effect above, once).
+  useLayoutEffect(() => {
+    const top = keptSearchView(sessionId, latest.current.outcome).scrollTop
+    if (top !== undefined && results.current) results.current.scrollTop = top
+  }, [sessionId])
 
   const open = useCallback((item: Item) => (item.type === "file" ? latest.current.onOpen(item.path) : latest.current.onOpen(item.path, item.line)), [])
 
@@ -228,7 +248,12 @@ export function FilesSearch({ search, onChange, run, onOpen, onClose, focusReque
         </div>
         {showing && (
           <FileMenu root={root}>
-            <div ref={results} className="absolute inset-0 overflow-x-hidden overflow-y-auto" data-files-search-results>
+            <div
+              ref={results}
+              className="absolute inset-0 overflow-x-hidden overflow-y-auto"
+              onScroll={(event) => keepSearchView(sessionId, outcome, { scrollTop: event.currentTarget.scrollTop })}
+              data-files-search-results
+            >
               <Results
                 outcome={outcome}
                 dim={!current}

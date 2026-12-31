@@ -1,10 +1,15 @@
 // What a main session's page tells its Files and file tabs: the session,
 // its working directory's path (until a listing names it), what keeps its
 // device's files from being read now, and how many of its turns have ended
-// (each end reads again what the tabs show).
+// (each end reads again what the tabs show). It also tells
+// `files-freshness.ts` whether a turn runs and whether the session has a
+// terminal: what decides if a tab shown again reads again.
 
-import { useMemo, useState, type ReactNode } from "react"
+import { useLayoutEffect, useMemo, useState, type ReactNode } from "react"
 
+import { useSessionTerminals } from "@/state/use-terminals"
+
+import { forgetFilesActivity, setFilesActivity } from "./files-freshness"
 import { SessionFilesContext, type FilesBlocker, type SessionFilesInfo } from "./files-info"
 
 /**
@@ -38,6 +43,12 @@ export function SessionFiles({
     if (wasBusy) setTurnsEnded((n) => n + 1)
   }
   const info = useMemo(() => ({ sessionId, title, device, cwd, blocker, turnsEnded }), [sessionId, title, device, cwd, blocker, turnsEnded])
+  // Before the tabs' content mounts and decides whether to read again.
+  const terminals = useSessionTerminals(enabled ? sessionId : null).length > 0
+  useLayoutEffect(() => {
+    if (enabled) setFilesActivity(sessionId, { busy, terminals })
+  }, [enabled, sessionId, busy, terminals])
+  useLayoutEffect(() => () => forgetFilesActivity(sessionId), [sessionId])
   if (!enabled) return children
   return <SessionFilesContext.Provider value={info}>{children}</SessionFilesContext.Provider>
 }

@@ -23,7 +23,9 @@ import { useSessionTerminals, useTerminalManager, useTerminals } from "@/state/u
 
 import { fileName } from "@/api/session-files"
 import { FileTabContent } from "@/components/files/file-tab"
+import { markFilesChanged } from "@/components/files/files-freshness"
 import { FilesTabContent } from "@/components/files/files-tab"
+import { dropSearch } from "@/components/files/search-kept"
 
 import {
   AttachmentsTabContent,
@@ -93,11 +95,13 @@ export interface TabKind<T extends RowTab> {
    * Its tab's menu has "Refresh" first: everything the tab shows is read
    * again, what its reads that timed out held back included. Its content,
    * while shown, is told (`refreshes` of its props) and reads again itself.
-   * A tab not shown has no content mounted, and reads again by itself when
-   * it is shown next, but for what it holds back: this gives the tab as
-   * kept without that, so its next showing reads everything.
+   * A tab not shown has no content mounted: this gives the tab as kept
+   * without what it holds back, and `refreshUnshown` makes what it read
+   * count as old, so its next showing reads everything.
    */
   refresh?: (tab: T) => T
+  /** Refresh was chosen on a tab of this kind that isn't shown, in `sessionId`'s panel. */
+  refreshUnshown?: (sessionId: string) => void
 }
 
 type Kinds = { [K in PanelTab["kind"]]: TabKind<Extract<PanelTab, { kind: K }>> }
@@ -133,6 +137,11 @@ const TAB_KINDS: Kinds = {
     Content: FilesTabContent,
     keepMounted: false,
     refresh: (tab) => ({ ...tab, tree: boundTree({ ...tab.tree, timedOut: [] }) }),
+    // Its next showing reads the tree again and searches again.
+    refreshUnshown: (sessionId) => {
+      markFilesChanged(sessionId)
+      dropSearch(sessionId)
+    },
   },
   file: {
     Icon: FileTabIcon,
@@ -140,6 +149,7 @@ const TAB_KINDS: Kinds = {
     Content: FileTabContent,
     keepMounted: false,
     refresh: ({ timedOut: _held, ...tab }) => tab,
+    refreshUnshown: markFilesChanged,
   },
   pending: {
     Icon: PendingTabIcon,
