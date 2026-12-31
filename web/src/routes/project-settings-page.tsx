@@ -680,7 +680,7 @@ function DeleteRow({ project }: { project: Project }) {
                     ))}
                     {staying.map((f) => (
                       <p key={f.device} className="flex items-start gap-2.5 text-muted-foreground">
-                        <MonitorOffIcon className="mt-0.5 size-4 shrink-0" aria-hidden />
+                        <MonitorOffIcon className="line-icon-4" aria-hidden />
                         <span className="min-w-0 [overflow-wrap:anywhere]">
                           {t("projects.folderStaysOffline", { path: f.workspace.path, device: f.device })}
                         </span>

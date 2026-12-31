@@ -195,7 +195,7 @@ function Related({ title, projectId, refs, extra }: { title: string; projectId: 
               data-issue-ref={r.number}
               className={cn("-mx-1.5 flex min-w-0 items-start gap-2 rounded-md px-1.5 py-1 hover:bg-foreground/5", focusRing)}
             >
-              <IssueStateIcon open={r.open} className="mt-[3px] size-3.5" />
+              <IssueStateIcon open={r.open} className="line-icon-3.5" />
               <span className="min-w-0">
                 <span className="mr-1.5 font-mono text-xs text-muted-foreground">#{r.number}</span>
                 <span className={cn("[overflow-wrap:anywhere]", !r.open && "text-muted-foreground")}>{r.title}</span>

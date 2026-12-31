@@ -373,7 +373,7 @@ function DuplicateWarning() {
   const code = <code className="font-mono break-words text-foreground" style={INHERIT_SIZE} />
   return (
     <p className="flex items-start gap-2 px-4 pb-2.5 text-xs leading-5 text-amber-700 dark:text-amber-400">
-      <TriangleAlertIcon className="mt-1 size-3 shrink-0" aria-hidden />
+      <TriangleAlertIcon className="line-icon-3" aria-hidden />
       <span className="min-w-0 select-text">
         <Trans
           i18nKey="devices.duplicateMachine"

@@ -200,7 +200,7 @@ export function BgTaskEndRow({ event }: { event: BgTaskEndedEvent }) {
     event.exitCode === null || event.status === "stopped" || event.status === "lost"
       ? t(plain, { description })
       : t(withCode, { description, code: event.exitCode })
-  const iconClass = "mt-0.5 size-3 shrink-0"
+  const iconClass = "line-icon-3"
   let icon = <CircleCheckIcon className={iconClass} aria-hidden />
   if (event.status === "failed") icon = <CircleXIcon className={cn(iconClass, "text-destructive")} aria-hidden />
   else if (event.status === "stopped") icon = <CircleStopIcon className={iconClass} aria-hidden />

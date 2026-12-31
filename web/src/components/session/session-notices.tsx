@@ -92,7 +92,7 @@ export function BrokenCard({
   return (
     <section className="flex flex-col gap-3 border border-destructive/40 p-3 text-sm">
       <div className="flex gap-2">
-        <TriangleAlertIcon className="mt-0.5 size-4 shrink-0 text-destructive" aria-hidden />
+        <TriangleAlertIcon className="line-icon-4 text-destructive" aria-hidden />
         <div className="flex flex-col gap-1">
           <h2 className="font-medium text-destructive">{t("session.broken.title")}</h2>
           <p className="text-pretty text-muted-foreground select-text">{t("session.broken.body")}</p>
@@ -166,7 +166,7 @@ export function WorkerDisconnectedNotice() {
   const { t } = useTranslation()
   return (
     <div role="status" data-worker-disconnected className="flex gap-2 border px-3 py-2 text-sm text-muted-foreground">
-      <UnplugIcon className="mt-0.5 size-4 shrink-0" aria-hidden />
+      <UnplugIcon className="line-icon-4" aria-hidden />
       <p className="text-pretty select-text">{t("session.worker.disconnected")}</p>
     </div>
   )

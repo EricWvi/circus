@@ -115,6 +115,34 @@ centered another way (a button's own label that may wrap) takes
   balancing leaves such lines as they are.
 - The browser balances up to six lines; longer text wraps as usual.
 
+## An icon before a line of text
+
+A small icon at the start of a line of text that may wrap (a note in the
+conversation, a warning under a field, a notice's sentence) stands in the
+middle of the first line, whatever the row's font size and line height.
+The row is `flex items-start` with a gap, and the icon takes
+`line-icon-<n>` (`src/index.css`), the number as for `size-*`:
+`line-icon-3` is 12px, `line-icon-3.5` 14px, `line-icon-4` 16px. It sets
+the icon's size, keeps its width and puts it half the difference between
+the line's height and its own from the row's top, on a whole pixel.
+
+- Don't place such an icon by hand (`mt-px size-3`, `mt-0.5 size-4`): the
+  right margin depends on the row's line height, which follows the
+  interface size, and the same pair was written two ways.
+- The line height is the icon's own, inherited from the row: set the text
+  size on the row, not only on the text beside the icon. Where the row
+  can't take it (it holds texts of several sizes), give the icon the size
+  class of the text beside it (`line-icon-4 text-sm`).
+- An icon whose drawing sits high or low in its box (an arrow with its
+  head in a corner) may still look off; move that one in place with
+  `relative top-px` or `-top-px` and a comment saying which icon and why.
+  There is no table of such offsets.
+- A row whose text never wraps centers its icon with `items-center` and
+  needs none of this.
+- **Checking**: compare the middle of the icon's box with the middle of
+  the first line box of the text beside it (`getClientRects()` of a range
+  over its first character): within half a pixel.
+
 ## Keyboard shortcuts
 
 A shortcut written in the interface (a tooltip that names it, the hint by

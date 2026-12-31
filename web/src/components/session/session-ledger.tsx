@@ -190,7 +190,7 @@ function LedgerBody({
               const time = formatClock(m.changeset.updatedAtUnixMs)
               return (
                 <p key={m.changeset.changesetId} className="flex items-start gap-1.5 text-muted-foreground">
-                  <GitMergeIcon className="mt-[3px] size-3.5 shrink-0" aria-hidden />
+                  <GitMergeIcon className="line-icon-3.5" aria-hidden />
                   <span className="min-w-0" title={formatDateTime(m.changeset.updatedAtUnixMs)}>
                     {numbers.length > 0 ? (
                       <>
@@ -278,7 +278,7 @@ function StatusLine({ status, deviceOffline }: { status: SessionLedgerStatus | u
       )}
       {status.collectionDue && (
         <p className="flex items-start gap-1.5 text-xs text-muted-foreground" data-slot="ledger-collection-due">
-          <HourglassIcon className="mt-0.5 size-3 shrink-0" aria-hidden />
+          <HourglassIcon className="line-icon-3" aria-hidden />
           {deviceOffline ? t("sessionLedger.collectionDueOffline") : t("sessionLedger.collectionDue")}
         </p>
       )}
@@ -311,7 +311,7 @@ function Changes({ ledger, sessionId, projectId }: { ledger: SessionLedger; sess
         <ul className="flex flex-col gap-1 select-text" aria-label={t("sessionLedger.problems")} data-slot="ledger-problems">
           {problems.map((p, i) => (
             <li key={i} className="flex items-start gap-1.5 text-sm text-destructive">
-              <CircleAlertIcon className="mt-[3px] size-3.5 shrink-0" aria-hidden />
+              <CircleAlertIcon className="line-icon-3.5" aria-hidden />
               <span className="min-w-0 [overflow-wrap:anywhere]">
                 {p.path !== "" && (
                   <span className="font-mono text-xs">{t("sessionLedger.pathPrefix", { path: p.path })}</span>
@@ -326,7 +326,7 @@ function Changes({ ledger, sessionId, projectId }: { ledger: SessionLedger; sess
         <ul className="flex flex-col gap-1 select-text" aria-label={t("sessionLedger.warnings")} data-slot="ledger-warnings">
           {warnings.map((p, i) => (
             <li key={i} className="flex items-start gap-1.5 text-sm text-muted-foreground">
-              <TriangleAlertIcon className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+              <TriangleAlertIcon className="line-icon-3.5" aria-hidden />
               <span className="min-w-0 [overflow-wrap:anywhere]">
                 {p.path !== "" && (
                   <span className="font-mono text-xs">{t("sessionLedger.pathPrefix", { path: p.path })}</span>
@@ -472,13 +472,13 @@ function EntryRow({
           </p>
           {entry.problems.map((p, i) => (
             <p key={`p${i}`} className="flex items-start gap-1 text-xs text-destructive">
-              <CircleAlertIcon className="mt-px size-3 shrink-0" aria-hidden />
+              <CircleAlertIcon className="line-icon-3" aria-hidden />
               <span className="min-w-0 [overflow-wrap:anywhere]">{p}</span>
             </p>
           ))}
           {warnings.map((w, i) => (
             <p key={`w${i}`} className="flex items-start gap-1 text-xs text-muted-foreground">
-              <TriangleAlertIcon className="mt-px size-3 shrink-0" aria-hidden />
+              <TriangleAlertIcon className="line-icon-3" aria-hidden />
               <span className="min-w-0 [overflow-wrap:anywhere]">{w.message}</span>
             </p>
           ))}

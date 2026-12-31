@@ -324,7 +324,7 @@ function WebSearchRow({ item }: { item: Extract<CodexItem, { type: "webSearch" }
   }
   return (
     <p className="flex items-start gap-1.5 text-xs text-muted-foreground" data-codex-item="webSearch">
-      <GlobeIcon className="mt-px size-3 shrink-0" aria-hidden />
+      <GlobeIcon className="line-icon-3" aria-hidden />
       <span className="min-w-0 [overflow-wrap:anywhere]">{text}</span>
     </p>
   )
@@ -352,7 +352,7 @@ export function CodexRetryRow({ event, agent }: { event: CodexRetryEvent; agent:
   const { t } = useTranslation()
   return (
     <p className="flex items-start gap-1.5 text-xs text-muted-foreground" data-codex-retry>
-      <RotateCwIcon className="mt-px size-3 shrink-0" aria-hidden />
+      <RotateCwIcon className="line-icon-3" aria-hidden />
       <span className="min-w-0 break-words whitespace-pre-wrap">
         {t("session.codex.retrying", { agent: agentName(agent) })}
         {event.message && <DevOnly>{t("common.detailAfterClause", { detail: event.message })}</DevOnly>}

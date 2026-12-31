@@ -97,7 +97,7 @@ export function MemoryContent({
               data-memory-partial-line={partialLine || undefined}
               className="flex items-start gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2.5 text-sm"
             >
-              <EyeOffIcon className="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden />
+              <EyeOffIcon className="line-icon-4 text-amber-600 dark:text-amber-400" aria-hidden />
               <span className="min-w-0">{t(limitKey)}</span>
             </div>
             <section

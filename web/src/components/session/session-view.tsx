@@ -871,7 +871,7 @@ export function SessionView({
                   {/* A message just sent that wasn't kept says so before the session's own flag arrives. */}
                   {(session.viewTruncated || outboxMessages.some((m) => m.delivery === "not_kept")) && (
                     <p className="flex items-start gap-1.5 text-xs text-muted-foreground">
-                      <FileWarningIcon className="mt-px size-3 shrink-0" aria-hidden />
+                      <FileWarningIcon className="line-icon-3" aria-hidden />
                       {t("session.viewFull")}
                     </p>
                   )}
@@ -1149,7 +1149,7 @@ function QueueNotice({
   const choose = reason === "model_unavailable" && onChooseModel !== undefined
   return (
     <p role="status" data-queue-reason={reason} className="flex items-start gap-2 text-sm text-muted-foreground">
-      <HourglassIcon className="mt-[3px] size-3.5 shrink-0" aria-hidden />
+      <HourglassIcon className="line-icon-3.5" aria-hidden />
       <span className="min-w-0" title={reason === "model_unavailable" ? name.modelId : queueResetsTitle(queue)}>
         {text}
         {/* No space after Chinese punctuation, nor without an action after it. */}

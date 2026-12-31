@@ -310,7 +310,7 @@ function OfflineLocationNotice({ device, devices }: { device: string; devices: D
   if (devices?.find((d) => d.name === device)?.online !== false) return null
   return (
     <p role="status" className="flex items-start gap-2 px-2 text-xs text-muted-foreground">
-      <WifiOffIcon className="mt-px size-3.5 shrink-0" aria-hidden />
+      <WifiOffIcon className="line-icon-3.5" aria-hidden />
       <span className="min-w-0">{t("projects.locationOfflineNotice", { device })}</span>
     </p>
   )

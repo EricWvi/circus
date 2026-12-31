@@ -135,7 +135,7 @@ function AttachmentRow({
   ].join(t("library.panel.separator"))
   const label = (
     <>
-      <LibraryIcon name={a.name} kind={a.kind} className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+      <LibraryIcon name={a.name} kind={a.kind} className="line-icon-4 text-muted-foreground" />
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span className="flex min-w-0 items-baseline gap-2">
           <span className="min-w-0 flex-1 truncate" data-attachment-name>

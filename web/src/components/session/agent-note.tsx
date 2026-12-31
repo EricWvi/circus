@@ -88,7 +88,7 @@ export function AgentStoppedCard({ notification }: { notification: AgentNotifica
       </p>
       {speed && (
         <p className="flex items-start gap-1.5 text-xs text-muted-foreground" data-agent-note-speed={speed.speed}>
-          <ZapOffIcon className="mt-px size-3 shrink-0" aria-hidden />
+          <ZapOffIcon className="line-icon-3" aria-hidden />
           <span className="min-w-0 [overflow-wrap:anywhere]">{noteSpeedText(t, speed)}</span>
         </p>
       )}

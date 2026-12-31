@@ -340,9 +340,9 @@ function NoticeRow({
           className="flex items-start gap-2 rounded-md border bg-background py-1.5 pr-1.5 pl-3 text-sm shadow-sm"
         >
           {done ? (
-            <CircleCheckIcon className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />
+            <CircleCheckIcon className="line-icon-4 text-muted-foreground" aria-hidden />
           ) : (
-            <TriangleAlertIcon className="mt-0.5 size-4 shrink-0 text-destructive" aria-hidden />
+            <TriangleAlertIcon className="line-icon-4 text-destructive" aria-hidden />
           )}
           <p className="min-w-0 text-pretty [overflow-wrap:anywhere]">{text}</p>
           {action && (

@@ -85,6 +85,23 @@
     }
 }
 
+/*
+ * An icon at the start of a line of text that may wrap (`line-icon-3`, the
+ * number as for `size-*`): it stands in the middle of the first line, at
+ * whatever font size and line height its row has, and keeps its width. The
+ * row is `flex items-start`; the icon takes no margin of its own. See
+ * docs/design.md, "An icon before a line of text".
+ */
+@utility line-icon-* {
+    --line-icon-size: calc(var(--spacing) * --value(number));
+    width: var(--line-icon-size);
+    height: var(--line-icon-size);
+    flex-shrink: 0;
+    margin-top: calc((1lh - var(--line-icon-size)) / 2);
+    /* On a whole pixel, where the browser can round. */
+    margin-top: round(calc((1lh - var(--line-icon-size)) / 2), 1px);
+}
+
 @theme inline {
     /* The notification bell, when a floating notice went by itself: it swings
        from its top a few times, each swing smaller, and comes to rest. */

@@ -17,7 +17,7 @@ import { NoteDisclosure } from "./note-disclosure"
 // errors, as they end the turn.
 
 const ROW = "flex items-start gap-1.5 text-xs text-muted-foreground"
-const ICON = "mt-px size-3 shrink-0"
+const ICON = "line-icon-3"
 
 /** The context was compacted: one row that opens to the summary and the CLI's answer to /compact. */
 export function CompactionRow({ event }: { event: CompactionEvent }) {
@@ -39,7 +39,7 @@ export function CompactionRow({ event }: { event: CompactionEvent }) {
       <NoteDisclosure
         label={label}
         text={event.summary}
-        icon={<FoldVerticalIcon className="mt-0.5 size-3 shrink-0" aria-hidden />}
+        icon={<FoldVerticalIcon className="line-icon-3" aria-hidden />}
       >
         {event.commandOutput !== "" && (
           <p className="mt-2 font-mono text-xs whitespace-pre-wrap text-muted-foreground [overflow-wrap:anywhere]">
@@ -84,7 +84,7 @@ export function RateLimitRow({ event }: { event: RateLimitEvent }) {
         title={event.resetsAtUnixMs > 0 ? formatDateTime(event.resetsAtUnixMs) : undefined}
         data-rate-limit="rejected"
       >
-        <GaugeIcon className="mt-0.5 size-4 shrink-0" aria-hidden />
+        <GaugeIcon className="line-icon-4" aria-hidden />
         <span className="min-w-0 [overflow-wrap:anywhere]">{text}</span>
       </div>
     )

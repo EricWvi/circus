@@ -125,7 +125,7 @@ export function OwnerChangeItem({ projectId, entry }: { projectId: string; entry
   const to = { sessionId: change.newOwnerSessionId, name: change.newOwnerSessionName }
   return (
     <li className="flex min-w-0 items-start gap-2 px-1 py-0.5 text-xs text-muted-foreground" data-owner-change={kind} data-comment={entry.id}>
-      <Icon className="mt-px size-3.5 shrink-0" aria-hidden />
+      <Icon className="line-icon-3.5" aria-hidden />
       <span className="min-w-0 [overflow-wrap:anywhere]">
         <Trans
           i18nKey={`issues.ownerChange.${kind}`}

@@ -1116,7 +1116,7 @@ function Expired({ onGenerate, busy, blocked }: { onGenerate: () => void; busy: 
   return (
     <div className="flex flex-col items-start gap-3 border border-dashed px-4 py-4">
       <div className="flex items-start gap-3">
-        <TimerOffIcon className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />
+        <TimerOffIcon className="line-icon-4 text-muted-foreground" aria-hidden />
         <div className="flex flex-col gap-1">
           <p role="status" className="text-sm font-medium">
             {t("devices.add.expired")}

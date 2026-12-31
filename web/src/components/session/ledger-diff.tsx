@@ -120,7 +120,7 @@ export function DiffView({ diff, label }: { diff: SessionLedgerDiff; label: stri
 function Note({ text }: { text: string }) {
   return (
     <li data-diff-note className="flex items-start gap-1.5">
-      <FileWarningIcon className="mt-0.5 size-3 shrink-0" aria-hidden />
+      <FileWarningIcon className="line-icon-3" aria-hidden />
       {text}
     </li>
   )

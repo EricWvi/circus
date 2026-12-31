@@ -85,7 +85,7 @@ export function TurnErrorRow({
   else line = known ? t("session.turnError", { reason }) : t("session.turnFailed")
   return (
     <p className="flex items-start gap-1.5 text-xs text-destructive" data-turn-error={known ? code : ""} data-error-scope={scope}>
-      <CircleAlertIcon className="mt-px size-3 shrink-0" aria-hidden />
+      <CircleAlertIcon className="line-icon-3" aria-hidden />
       <span className="min-w-0 break-words">
         {line}
         {message && (
@@ -118,7 +118,7 @@ export function StepErrorRow({ message, code }: { message: string; code: string 
   const key = isStepErrorCode(code) ? code : "other"
   return (
     <p className="flex items-start gap-1.5 text-xs text-muted-foreground" data-step-error={key}>
-      <CircleAlertIcon className="mt-px size-3 shrink-0" aria-hidden />
+      <CircleAlertIcon className="line-icon-3" aria-hidden />
       <span className="min-w-0 [overflow-wrap:anywhere]">
         {t(`session.stepError.${key}`)}
         {message && <DevOnly>{t("common.detailAfterSentence", { detail: message })}</DevOnly>}
@@ -220,10 +220,10 @@ function NoteRow({ event, agent }: { event: NoteEvent; agent: AgentKind }) {
 
 /** A recorded change of the session's folder: one quiet line in the conversation. */
 export function WorkspaceRow({ workspace }: { workspace: WorkspaceStatus }) {
-  let icon = <FolderClockIcon className="mt-px size-3 shrink-0" aria-hidden />
-  if (workspace.state === "ready") icon = <FolderCheckIcon className="mt-px size-3 shrink-0" aria-hidden />
-  else if (workspace.state === "preparing") icon = <FolderSyncIcon className="mt-px size-3 shrink-0" aria-hidden />
-  else if (workspace.state === "failed") icon = <FolderXIcon className="mt-px size-3 shrink-0 text-destructive" aria-hidden />
+  let icon = <FolderClockIcon className="line-icon-3" aria-hidden />
+  if (workspace.state === "ready") icon = <FolderCheckIcon className="line-icon-3" aria-hidden />
+  else if (workspace.state === "preparing") icon = <FolderSyncIcon className="line-icon-3" aria-hidden />
+  else if (workspace.state === "failed") icon = <FolderXIcon className="line-icon-3 text-destructive" aria-hidden />
   const row = (
     <p className="flex items-start gap-1.5 text-xs text-muted-foreground">
       {icon}
@@ -249,7 +249,7 @@ export function SettingChangedRow({ event, agent }: { event: SettingChangedEvent
   else if (event.setting === "model" || event.setting === "effort") Icon = ArrowRightLeftIcon
   return (
     <p className="flex items-start gap-1.5 text-xs text-muted-foreground" data-setting-changed={event.setting}>
-      <Icon className="mt-px size-3 shrink-0" aria-hidden />
+      <Icon className="line-icon-3" aria-hidden />
       <span className="min-w-0 [overflow-wrap:anywhere]">
         {event.setting === "model" ? <ModelChangedText event={event} agent={agent} /> : settingChangedText(event, agent)}
         {reason && <DevOnly>{t("common.detailAfterClause", { detail: reason })}</DevOnly>}
@@ -270,7 +270,7 @@ export function LedgerRow({ event, projectId }: { event: LedgerEvent; projectId:
   if (event.change === "discarded") {
     return (
       <p className="flex items-start gap-1.5 text-xs text-muted-foreground" data-ledger-event="discarded">
-        <CircleSlashIcon className="mt-px size-3 shrink-0" aria-hidden />
+        <CircleSlashIcon className="line-icon-3" aria-hidden />
         <span className="min-w-0 [overflow-wrap:anywhere]">
           {event.reason
             ? t("session.ledgerDiscarded", { reason: event.reason })
@@ -282,7 +282,7 @@ export function LedgerRow({ event, projectId }: { event: LedgerEvent; projectId:
   return (
     <DecisionRefArea>
       <p className="flex items-start gap-1.5 text-xs text-muted-foreground" data-ledger-event="merged">
-        <GitMergeIcon className="mt-px size-3 shrink-0" aria-hidden />
+        <GitMergeIcon className="line-icon-3" aria-hidden />
         <span className="min-w-0 [overflow-wrap:anywhere]">
           {event.numbers.length > 0 ? (
             <>

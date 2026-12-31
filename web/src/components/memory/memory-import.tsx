@@ -254,7 +254,7 @@ function ImportFlow({
       body = (
         <div role="alert" className="flex flex-col gap-2 rounded-lg border border-destructive/40 bg-destructive/5 px-3 py-2.5 text-sm" data-import-failure={failure.code}>
           <p className="flex items-start gap-2">
-            <CircleAlertIcon className="mt-0.5 size-4 shrink-0 text-destructive" aria-hidden />
+            <CircleAlertIcon className="line-icon-4 text-destructive" aria-hidden />
             <span className="min-w-0 [overflow-wrap:anywhere]">{importFailureMessage(t, failure, location.device, locationPath(location))}</span>
           </p>
           {failure.nativeDir !== "" && (
@@ -277,7 +277,7 @@ function ImportFlow({
     case "error":
       body = (
         <p role="alert" className="flex items-start gap-2 text-sm text-destructive">
-          <CircleAlertIcon className="mt-0.5 size-4 shrink-0" aria-hidden />
+          <CircleAlertIcon className="line-icon-4" aria-hidden />
           {step.message}
         </p>
       )
@@ -324,7 +324,7 @@ function PreviewView({ preview: p, blocked }: { preview: MemoryImportPreview; bl
       </dl>
       {blocked !== null && (
         <p role="alert" className="flex items-start gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2.5 text-sm" data-import-blocked={blocked}>
-          <TriangleAlertIcon className="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden />
+          <TriangleAlertIcon className="line-icon-4 text-amber-600 dark:text-amber-400" aria-hidden />
           <span className="min-w-0">{t(blocked === "memory_not_empty" ? "memory.import.failure.memoryNotEmpty" : "memory.import.failure.nothingToImport")}</span>
         </p>
       )}
@@ -333,7 +333,7 @@ function PreviewView({ preview: p, blocked }: { preview: MemoryImportPreview; bl
           <h3 className="text-sm font-medium">{t("memory.import.filesTitle", { count: p.files.length })}</h3>
           {replacesIndex && (
             <p role="note" className="flex items-start gap-2 text-sm text-muted-foreground" data-import-replaces-index>
-              <InfoIcon className="mt-0.5 size-4 shrink-0" aria-hidden />
+              <InfoIcon className="line-icon-4" aria-hidden />
               <span className="min-w-0">{t("memory.import.replacesIndex")}</span>
             </p>
           )}

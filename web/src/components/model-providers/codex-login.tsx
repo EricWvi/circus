@@ -357,7 +357,7 @@ function LoginBody({
   )
   const failure = (text: string) => (
     <p role="alert" className="flex items-start gap-2 text-sm text-destructive">
-      <CircleAlertIcon className="mt-0.5 size-4 shrink-0" aria-hidden />
+      <CircleAlertIcon className="line-icon-4" aria-hidden />
       <span className="min-w-0 [overflow-wrap:anywhere]">{text}</span>
     </p>
   )
@@ -388,7 +388,7 @@ function LoginBody({
     case "expired":
       return (
         <p className="flex items-start gap-2 text-sm text-amber-700 dark:text-amber-400">
-          <TriangleAlertIcon className="mt-0.5 size-4 shrink-0" aria-hidden />
+          <TriangleAlertIcon className="line-icon-4" aria-hidden />
           {t("providers.login.expired")}
         </p>
       )

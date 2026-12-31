@@ -308,7 +308,7 @@ export const AddressGroup = memo(function AddressGroup({
       {problems.port && <FieldError id={`${id}-port-error`}>{problems.port}</FieldError>}
       {clearText && (
         <p className="flex items-start gap-2 text-xs text-amber-700 dark:text-amber-400">
-          <TriangleAlertIcon className="mt-px size-3.5 shrink-0" aria-hidden />
+          <TriangleAlertIcon className="line-icon-3.5" aria-hidden />
           {t("devices.add.httpWarning")}
         </p>
       )}

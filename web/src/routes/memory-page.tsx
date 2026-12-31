@@ -246,7 +246,8 @@ function FileRow({ projectId, file }: { projectId: string; file: MemoryFile }) {
   const Icon = index ? BrainIcon : FileTextIcon
   return (
     <li data-memory-file={file.path} className="relative flex min-w-0 items-start gap-3 px-3 py-2.5 hover:bg-foreground/5">
-      <Icon className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />
+      {/* The row sets no text size; the name beside the icon is text-sm, so the icon takes that line. */}
+      <Icon className="line-icon-4 text-sm text-muted-foreground" aria-hidden />
       <span className="flex min-w-0 flex-1 flex-col gap-1">
         <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
           <Link
@@ -443,7 +444,7 @@ function FileView({ projectId, path, at }: { projectId: string; path: string; at
           className="flex flex-col gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2.5 text-sm sm:flex-row sm:items-center sm:justify-between"
         >
           <span className="flex min-w-0 items-start gap-2">
-            <HistoryIcon className="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden />
+            <HistoryIcon className="line-icon-4 text-amber-600 dark:text-amber-400" aria-hidden />
             <span className="min-w-0">{t("memory.oldVersion", { path, commit: shortCommit(file.data.commit) })}</span>
           </span>
           {current && (

@@ -133,7 +133,7 @@ function DeleteMachine({
       <DialogBody>
         {target.online && (
           <p className="flex items-start gap-2 border border-destructive/40 bg-destructive/5 px-3 py-2 text-sm text-destructive">
-            <TriangleAlertIcon className="mt-0.5 size-4 shrink-0" aria-hidden />
+            <TriangleAlertIcon className="line-icon-4" aria-hidden />
             <span>{t("devices.delete.online", { name })}</span>
           </p>
         )}

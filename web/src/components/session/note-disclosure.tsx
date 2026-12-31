@@ -54,7 +54,7 @@ export function NoteDisclosure({
   children?: ReactNode
 }) {
   const row = "flex max-w-full items-start gap-1.5 text-left text-xs text-muted-foreground"
-  const shownIcon = icon ?? <MessageSquareShareIcon className="mt-0.5 size-3 shrink-0" aria-hidden />
+  const shownIcon = icon ?? <MessageSquareShareIcon className="line-icon-3" aria-hidden />
   if (text === "" && !children) {
     return (
       <p className={row}>
@@ -71,7 +71,7 @@ export function NoteDisclosure({
         {shownIcon}
         <span className="min-w-0 [overflow-wrap:anywhere]">{label}</span>
         <ChevronDownIcon
-          className="mt-0.5 size-3 shrink-0 transition-transform group-data-[state=open]/note:rotate-180"
+          className="line-icon-3 transition-transform group-data-[state=open]/note:rotate-180"
           aria-hidden
         />
       </CollapsibleTrigger>

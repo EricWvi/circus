@@ -115,7 +115,7 @@ function WorkerLine({
       >
         <span className="flex shrink-0 items-start gap-1.5">
           {/* On the first line's middle (the text's line height is 1rem). */}
-          <ChevronRightIcon className={cn("mt-0.5 size-3 shrink-0 transition-transform", open && "rotate-90")} aria-hidden />
+          <ChevronRightIcon className={cn("line-icon-3 transition-transform", open && "rotate-90")} aria-hidden />
           {head}
         </span>
         <span className="min-w-0 flex-1">
