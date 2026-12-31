@@ -79,7 +79,9 @@ describe("the search", () => {
 
 describe("the marks", () => {
   it("mark at most 1000 matches, the count all of them; past them only the current one is marked", () => {
-    const text = Array.from({ length: 1500 }, (_, i) => `line ${i}: Foo`).join("\n")
+    // 1500 matches on 150 lines, ten a line: the test's DOM sets a range's ends in a time that grows
+    // with the document's size, so one match a line (ten times the lines) took seconds on a busy machine.
+    const text = Array.from({ length: 150 }, (_, i) => `line ${i}:${" Foo".repeat(10)}`).join("\n")
     const { code, find, last } = engine(text)
     find.search(text, "foo")
     expect(last()).toEqual({ total: 1500, current: 0 })
@@ -91,7 +93,9 @@ describe("the marks", () => {
     expect(highlights.marked("find-match")).toHaveLength(MAX_MARKS)
     expect(highlights.marked("find-current")).toEqual(["Foo"])
     const current = [...CSS.highlights.get("find-current")!][0]!
-    expect(current.startContainer.parentElement!.closest("code > span")).toBe(code.children[1499])
+    expect(current.startContainer.parentElement!.closest("code > span")).toBe(code.children[149])
+    // The last match of that line.
+    expect(current.startOffset).toBe(current.startContainer.nodeValue!.lastIndexOf("Foo"))
   })
 
   it("draws the marks again over new line elements, and takes them all back when the query is emptied", () => {
