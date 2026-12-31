@@ -6,12 +6,16 @@ import { Brand } from "@/components/brand"
 import { Button } from "@/components/ui/button"
 import { SidebarHeader, useSidebar } from "@/components/ui/sidebar"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
+import { isMacPlatform } from "@/lib/terminal-keys"
 
 /**
  * The row at the top of every section's sidebar: the brand (home), then
  * search and the button that hides the sidebar. While the hidden sidebar
  * is shown over the page, the same button keeps it open instead.
  */
+/** A shortcut as the platform writes it: ⌘B on macOS, Ctrl+B elsewhere (docs/design.md, "Keyboard shortcuts"). */
+const shortcut = (key: string) => (isMacPlatform() ? `⌘${key}` : `Ctrl+${key}`)
+
 export function SidebarTop() {
   const { t } = useTranslation()
   const { isMobile, open, setOpenMobile, toggleSidebar } = useSidebar()
@@ -31,8 +35,9 @@ export function SidebarTop() {
             <SearchIcon />
           </Button>
         </TooltipTrigger>
-        {/* oxlint-disable-next-line i18next/no-literal-string -- a key glyph, the same in every language */}
-        <TooltipContent side="bottom">{t("sidebar.search")} ⌘K</TooltipContent>
+        <TooltipContent side="bottom">
+          {t("sidebar.search")} {shortcut("K")}
+        </TooltipContent>
       </Tooltip>
       <Tooltip>
         <TooltipTrigger asChild>
@@ -47,8 +52,9 @@ export function SidebarTop() {
             <PanelLeftIcon />
           </Button>
         </TooltipTrigger>
-        {/* oxlint-disable-next-line i18next/no-literal-string -- a key glyph, the same in every language */}
-        <TooltipContent side="bottom">{toggleLabel} ⌘B</TooltipContent>
+        <TooltipContent side="bottom">
+          {toggleLabel} {shortcut("B")}
+        </TooltipContent>
       </Tooltip>
     </SidebarHeader>
   )

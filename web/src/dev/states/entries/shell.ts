@@ -1,4 +1,6 @@
 import type { Play } from "../play"
+import { isMacPlatform } from "@/lib/terminal-keys"
+
 import type { Entry } from "../registry"
 
 import { pick } from "./library"
@@ -165,6 +167,15 @@ export const shellEntries: Entry[] = [
           await p.click("button", p.t("sidebar.collapse"))
           await p.hover("link", p.t("sidebar.sessions"))
           await p.find("button", p.t("sidebar.expand"))
+        },
+      },
+      {
+        id: "shortcutTip",
+        title: { en: "A tooltip that names a shortcut (⌘B)", zh: "写着快捷键的提示（⌘B）" },
+        // The shortcut's symbols stand as tall as the capitals beside them (docs/design.md, "Keyboard shortcuts").
+        play: async (p) => {
+          await p.hover("button", p.t("sidebar.collapse"))
+          await p.find("tooltip", `${p.t("sidebar.collapse")} ${isMacPlatform() ? "⌘B" : "Ctrl+B"}`)
         },
       },
       {

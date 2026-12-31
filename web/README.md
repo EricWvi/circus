@@ -141,6 +141,8 @@ the source and fallback) and Simplified Chinese (`zh-CN.ts`). Components use
 - UI text is Geist Mono; Chinese falls through to the platform's Simplified
   Chinese UI font (PingFang SC / Hiragino Sans GB, Microsoft YaHei, Noto Sans
   CJK SC / Source Han Sans SC), named in the stacks in `src/index.css`.
+  Keyboard symbols (⌘ ⇧ ⌥ ⌃ …) come before both, from fonts the app ships
+  (`src/fonts/`, see "Keyboard shortcuts" in [docs/design.md](docs/design.md)).
 - Code (`font-mono`, `pre`, `code`) uses `--code-font-family` and
   `--code-font-size` (from `--code-font-base`, which
   `src/settings/code-font.ts` sets on the root element from the user's

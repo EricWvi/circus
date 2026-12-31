@@ -100,6 +100,53 @@ centered another way (a button's own label that may wrap) takes
   balancing leaves such lines as they are.
 - The browser balances up to six lines; longer text wraps as usual.
 
+## Keyboard shortcuts
+
+A shortcut written in the interface (a tooltip that names it, the hint by
+the pointer over a path, a menu's or the command list's shortcut slot, a
+sentence) reads as the text around it: each key symbol is as tall as a
+capital letter, on the same baseline, and several in a row (⇧⌘F) read as
+one group, as macOS and VS Code show them.
+
+- **How to write one.** On macOS, the modifiers' symbols in macOS's order
+  (⌃ ⌥ ⇧ ⌘) and then the key, with nothing between them: ⌘B, ⇧⌘F. Elsewhere,
+  the keys' names joined by +: Ctrl+B, Ctrl+Shift+F. A key held while
+  clicking takes a + on both ("⌘+click", "Ctrl+click"). A shortcut that is
+  the same on every platform is written in words everywhere (Ctrl+`). The
+  code tells the platforms apart with `isMacPlatform` (`lib/terminal-keys.ts`),
+  and a sentence that differs has an entry per platform in the catalogs
+  (`files.pathHint` and `files.pathHintMac`).
+- **The symbols are plain text.** Write the character itself, in the catalog
+  or, for a shortcut alone after a label (the sidebar's "⌘B", "Ctrl+B" elsewhere), in the code.
+  No component, class, icon, font size or offset of its own. The interface
+  font draws them: "Circus Keys" (`src/fonts/README.md`), first in
+  `--font-sans`, covers only ⌘ ⇧ ⌥ ⌃ ⎋ ⇪ ↵ ⏎ ↩ ⌫ ⌦ ⇥ ⇤ ← → (Geist Mono
+  has ↑ ↓), drawn to Geist Mono's cap height and with its line metrics, so
+  the symbols look the same on every machine and a line with one is as tall
+  as a line without. Text built outside React (the hints by the pointer)
+  gets them the same way, as long as it is set in `font-sans`.
+- **A symbol not in that list** falls back to whatever font the machine has,
+  at that font's size and height. Add it to the font
+  (`scripts/build-key-font.py` and the `unicode-range` of the `@font-face`
+  rules in `src/index.css`); don't size or move it in place.
+- **Sentences stay whole.** A sentence with a shortcut is one catalog entry
+  per language with the symbol written in it. In Chinese a symbol takes a
+  space on each side between Chinese words, as Latin letters do
+  (「按住 ⌘ 点击打开文件」).
+- **Code areas** (code blocks, the editor, the terminal) are in the code
+  font and draw what the machine has: a shortcut the interface names goes in
+  interface text.
+- **Checking**: `shell.sidebar/shortcutTip` shows a tooltip with ⌘B (Ctrl+B off macOS), and
+  `tabs.terminal/pathClick` and `tabs.files/pathClick` the hints by a path.
+  The states scan's browser isn't a Mac's, so to see ⌘ there open the page
+  with a Mac user agent (in Playwright: `userAgent`, and `navigator.platform`
+  and `navigator.userAgentData` overridden in an init script). Render at a
+  device scale of 2 or more and compare the rows of ink of the symbol with
+  those of a capital beside it (Geist Mono's k, l and h are as tall as its
+  capitals): tops and bottoms within a device pixel. The tooltip's or hint's
+  height is the same as with a shortcut in words. DevTools' Rendered Fonts
+  for the element names Circus Keys for the symbol.
+
 ## A box that stands out
 
 A box that must stand out from its neighbours (a card that waits for the

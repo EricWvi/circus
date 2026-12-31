@@ -6,6 +6,48 @@
 @import "@fontsource/geist-mono/600.css";
 @import "@fontsource/geist-mono/700.css";
 
+/*
+ * Keyboard symbols (⌘ ⇧ ⌥ ⌃ ⎋ ⇪ ↵ ⌫ ⇥ …) drawn as tall as Geist Mono's
+ * capitals, on its baseline, from fonts of our own (fonts/README.md). Geist
+ * Mono lacks most of them, and a machine's fallback font draws them at its
+ * own size and height. "Circus Keys" comes first in --font-sans and covers
+ * only these code points (and no space, so Geist Mono still sets the line's
+ * metrics); text needs no markup. See docs/design.md, "Keyboard shortcuts".
+ * The code points are the ones scripts/build-key-font.py draws.
+ */
+@font-face {
+    font-family: "Circus Keys";
+    font-style: normal;
+    font-display: swap;
+    font-weight: 400;
+    src: url("./fonts/circus-keys-400.woff2") format("woff2");
+    unicode-range: U+2190, U+2192, U+21A9, U+21B5, U+21E4-21E5, U+21E7, U+21EA, U+2303, U+2318, U+2325-2326, U+232B, U+238B, U+23CE;
+}
+@font-face {
+    font-family: "Circus Keys";
+    font-style: normal;
+    font-display: swap;
+    font-weight: 500;
+    src: url("./fonts/circus-keys-500.woff2") format("woff2");
+    unicode-range: U+2190, U+2192, U+21A9, U+21B5, U+21E4-21E5, U+21E7, U+21EA, U+2303, U+2318, U+2325-2326, U+232B, U+238B, U+23CE;
+}
+@font-face {
+    font-family: "Circus Keys";
+    font-style: normal;
+    font-display: swap;
+    font-weight: 600;
+    src: url("./fonts/circus-keys-600.woff2") format("woff2");
+    unicode-range: U+2190, U+2192, U+21A9, U+21B5, U+21E4-21E5, U+21E7, U+21EA, U+2303, U+2318, U+2325-2326, U+232B, U+238B, U+23CE;
+}
+@font-face {
+    font-family: "Circus Keys";
+    font-style: normal;
+    font-display: swap;
+    font-weight: 700;
+    src: url("./fonts/circus-keys-700.woff2") format("woff2");
+    unicode-range: U+2190, U+2192, U+21A9, U+21B5, U+21E4-21E5, U+21E7, U+21EA, U+2303, U+2318, U+2325-2326, U+232B, U+238B, U+23CE;
+}
+
 /* Tailwind classes used inside the markdown renderer. */
 @source "../../node_modules/streamdown/dist/*.js";
 
@@ -72,7 +114,7 @@
         }
     }
     --font-heading: var(--font-sans);
-    --font-sans: Geist Mono, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", "Source Han Sans SC", monospace;
+    --font-sans: "Circus Keys", Geist Mono, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", "Source Han Sans SC", monospace;
     --color-sidebar-ring: var(--sidebar-ring);
     --color-sidebar-border: var(--sidebar-border);
     --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
@@ -182,7 +224,7 @@
     --sidebar-border: oklch(0.9219 0 0);
     --sidebar-ring: oklch(0.7090 0 0);
     --destructive-foreground: oklch(0.9702 0 0);
-    --font-sans: Geist Mono, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", "Source Han Sans SC", monospace;
+    --font-sans: "Circus Keys", Geist Mono, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", "Source Han Sans SC", monospace;
     --font-serif: Geist Mono, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", "Source Han Sans SC", monospace;
     --font-mono: var(--code-font-family, monospace);
     --shadow-color: hsl(0 0% 0%);
@@ -266,7 +308,7 @@
     --sidebar-ring: oklch(0.4386 0 0);
     --destructive-foreground: oklch(0.2686 0 0);
     --radius: 0rem;
-    --font-sans: Geist Mono, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", "Source Han Sans SC", monospace;
+    --font-sans: "Circus Keys", Geist Mono, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", "Source Han Sans SC", monospace;
     --font-serif: Geist Mono, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", "Source Han Sans SC", monospace;
     --font-mono: var(--code-font-family, monospace);
     --shadow-color: hsl(0 0% 0%);
