@@ -82,6 +82,18 @@ function classicScrollbars() {
   return width > 0
 }
 
+/**
+ * A Mac with a mouse or a trackpad, whose own scrollbars take no room but
+ * are thick and dark over the content: the thumbs are drawn there too, so
+ * the desktop platforms look alike. Not a phone or a tablet (an iPad may
+ * call itself a Mac: it has touch points), whose scrollbars stay its own.
+ */
+function macDesktop() {
+  const nav = navigator as Navigator & { userAgentData?: { platform?: string } }
+  const platform = nav.userAgentData?.platform || nav.platform || nav.userAgent || ""
+  return /mac/i.test(platform) && nav.maxTouchPoints === 0 && window.matchMedia?.("(hover: hover) and (pointer: fine)").matches === true
+}
+
 const remPixels = () => parseFloat(getComputedStyle(document.documentElement).fontSize) || 16
 
 const windowBox = (): Box => ({ left: 0, top: 0, right: window.innerWidth, bottom: window.innerHeight })
@@ -193,7 +205,7 @@ const atEnd = ({ view, content, scroll }: ReturnType<typeof scrollState>) => scr
  * sees it, and the drag runs from there. Returns the uninstaller.
  */
 export function installOverlayScrollbars() {
-  if (!classicScrollbars()) return () => {}
+  if (!classicScrollbars() && !macDesktop()) return () => {}
   const root = document.documentElement
   root.dataset.scrollbar = "thin"
   // The thumbs shown or fading; one that has faded is gone.

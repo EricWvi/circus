@@ -28,7 +28,8 @@ page:
   a command's output on its tool card (live while it runs), and how code
   loads and is colored without moving anything.
 - [Scrollbars](design/scrollbars.md): the thin thumbs drawn where the
-  platform's scrollbars take room, when they show, and how to check them.
+  platform's scrollbars take room and on a Mac, when they show, and how to
+  check them.
 - [The tab panel](design/tab-panel.md): the panel of tabs beside a
   session's conversation, its tab row, its kinds of tab and the new tab,
   a preview's one-row header, its state kept per session, focus, how to

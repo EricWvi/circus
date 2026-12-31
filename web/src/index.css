@@ -522,7 +522,7 @@ samp {
   box-shadow: none;
 }
 /*
- * Thin overlay scrollbars where the platform's take width (see
+ * Thin overlay scrollbars where the platform's take width, and on a Mac (see
  * lib/overlay-scrollbars.ts and docs/design/scrollbars.md): every native
  * scrollbar is hidden and a thumb hangs inside the far edge of whichever box
  * is moving. The script places its far side, which its thickness grows from,
@@ -532,6 +532,11 @@ samp {
 html[data-scrollbar="thin"],
 html[data-scrollbar="thin"] * {
   scrollbar-width: none;
+}
+/* Safari before 18.2 knows no scrollbar-width. */
+html[data-scrollbar="thin"]::-webkit-scrollbar,
+html[data-scrollbar="thin"] *::-webkit-scrollbar {
+  display: none;
 }
 html[data-scrollbar-dragging],
 html[data-scrollbar-dragging] * {

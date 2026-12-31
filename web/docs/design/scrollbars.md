@@ -7,13 +7,17 @@ Part of [Design rules](../design.md).
 Classic scrollbars (Windows, most Linux desktops, macOS set to always show
 them) stand on every box that scrolls and take room from its content. Where
 they do, the app hides them all and draws thin thumbs over the content
-instead. Where scrollbars take no room (macOS by default, phones), nothing
+instead. On a Mac with a mouse or a trackpad it does the same, though the
+system's scrollbars take no room by default: they are thick and dark over
+the content, and this way the desktop platforms look alike. On phones and
+tablets (touch screens, an iPad that calls itself a Mac included) nothing
 is installed and the platform's own stay.
 
 It is in [src/lib/overlay-scrollbars.ts](../../src/lib/overlay-scrollbars.ts),
 which `main.tsx` installs once, and in `.overlay-scrollbar` in
 `src/index.css`. Which kind the platform has is measured when the page loads
-(what a hidden box loses to its scrollbar), so a change of the system's
+(what a hidden box loses to its scrollbar; a Mac by its platform name, no
+touch points and a pointer that hovers), so a change of the system's
 setting shows after a reload.
 
 ## What a scrolling box needs

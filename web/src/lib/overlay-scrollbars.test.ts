@@ -35,6 +35,23 @@ it("leaves overlay scrollbars to the platform", () => {
   listen.mockRestore()
 })
 
+it("draws the thumbs on a Mac with a mouse or a trackpad, whose own scrollbars take no room", () => {
+  const platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("MacIntel")
+  const media = vi.fn((query: string) => ({ matches: query === "(hover: hover) and (pointer: fine)" }) as MediaQueryList)
+  vi.stubGlobal("matchMedia", media)
+  const uninstall = installOverlayScrollbars()
+  expect(document.documentElement.dataset.scrollbar).toBe("thin")
+  uninstall()
+  expect(document.documentElement.dataset.scrollbar).toBeUndefined()
+  // An iPad that calls itself a Mac has touch points: its scrollbars stay its own.
+  const touch = vi.spyOn(navigator, "maxTouchPoints", "get").mockReturnValue(5)
+  installOverlayScrollbars()()
+  expect(document.documentElement.dataset.scrollbar).toBeUndefined()
+  touch.mockRestore()
+  platform.mockRestore()
+  vi.unstubAllGlobals()
+})
+
 afterEach(() => {
   vi.useRealTimers()
 })
