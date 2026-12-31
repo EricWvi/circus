@@ -5,7 +5,7 @@
 // stay code: their SVG would go into the page.
 
 import { cjk } from "@streamdown/cjk"
-import { math } from "@streamdown/math"
+import { math } from "@/lib/markdown-math"
 import { ImageIcon } from "lucide-react"
 import { memo, useMemo, type ComponentProps, type ComponentType, type ReactNode } from "react"
 import { useTranslation } from "react-i18next"

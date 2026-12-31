@@ -21,7 +21,7 @@ import { useStreamdownTranslations } from "@/i18n/streamdown";
 import { messageRehypePlugins } from "@/lib/message-markdown";
 import { cn } from "@/lib/utils";
 import { cjk } from "@streamdown/cjk";
-import { math } from "@streamdown/math";
+import { math } from "@/lib/markdown-math";
 import { mermaid } from "@streamdown/mermaid";
 import type { UIMessage } from "ai";
 import type { ComponentProps, HTMLAttributes, ReactNode } from "react";
