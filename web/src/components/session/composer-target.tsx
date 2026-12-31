@@ -3,8 +3,8 @@
 // (`ComposerTargetProvider`) and says why the composer can't be typed in
 // (a read-only session, a broken one, one that is gone: the composer's own
 // words); the composer, while it is there, gives the target its way of
-// inserting text at the caret (`ComposerTargetBridge`). An agent's page has
-// no target.
+// inserting text at the caret (`ComposerTargetBridge`). Outside a session's
+// page (an agent's dialog) there is no target.
 
 import { useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react"
 

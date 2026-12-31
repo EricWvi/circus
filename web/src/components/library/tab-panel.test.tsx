@@ -29,10 +29,10 @@ const REFS: LibraryRef[] = [
 ]
 
 /** A session's page as far as the panel goes: its title row's buttons, then references and a text field. */
-function Page({ agent = false }: { agent?: boolean }) {
+function Page() {
   const { sessionId = "web-vite" } = useParams()
   return (
-    <TabPanelLayout key={sessionId} sessionId={sessionId} agent={agent}>
+    <TabPanelLayout key={sessionId} sessionId={sessionId}>
       <div data-testid="conversation">
         <header data-testid="title-row">
           <TabPanelToggle />
@@ -50,12 +50,11 @@ function Page({ agent = false }: { agent?: boolean }) {
 
 async function renderPanel({
   wrapClient,
-  agent = false,
   attachments = false,
-}: { wrapClient?: (client: CircusClient) => CircusClient; agent?: boolean; attachments?: boolean } = {}) {
+}: { wrapClient?: (client: CircusClient) => CircusClient; attachments?: boolean } = {}) {
   const router = createMemoryRouter(
     [
-      { path: "/p/circus/s/:sessionId", element: <Page agent={agent} /> },
+      { path: "/p/circus/s/:sessionId", element: <Page /> },
       { path: "/library", element: <p data-testid="library" /> },
       { path: "/library/items/:itemId", element: <p data-testid="folder" /> },
     ],
@@ -442,35 +441,6 @@ describe("the session page's tab panel", () => {
     await renderPanel()
     expect(tabTitles()).toEqual(["old.md"])
     expect(content()!.querySelector("[data-panel-message]")!.textContent).toBe("This file or folder is no longer in the Library.")
-  })
-
-  it("on an agent's page has only the previews its references open", async () => {
-    await renderPanel({ agent: true })
-    // No tabs: no toggle, and no shortcut.
-    expect(toggle()).toBeNull()
-    expect(screen.queryByRole("button", { name: "Attachments" })).toBeNull()
-    await press(window, SHORTCUT)
-    expect(panel()).toBeNull()
-    await openRef("notes.md")
-    expect(tabTitles()).toEqual(["notes.md"])
-    expect(within(panel()!).queryByRole("button", { name: "New tab" })).toBeNull()
-    expect(within(panel()!).getByRole("button", { name: "Maximize" })).toBeTruthy()
-    expect(await tipOf(hideButton())).toBe("Hide tabs")
-    await press(content()!, SHORTCUT)
-    expect(panel()).not.toBeNull()
-    // Hiding keeps the tab, and the toggle shows it again.
-    fireEvent.click(hideButton())
-    await advance(50)
-    expect(await tipOf(toggle()!)).toBe("Show tabs")
-    fireEvent.click(toggle()!)
-    await advance(50)
-    expect(tabTitles()).toEqual(["notes.md"])
-    // Closing the last hides it, and the toggle goes.
-    fireEvent.click(within(panel()!).getByRole("button", { name: "Close notes.md" }))
-    await advance(50)
-    expect(panel()).toBeNull()
-    expect(toggle()).toBeNull()
-    expect(document.activeElement).toBe(screen.getByTestId("conversation").parentElement)
   })
 
   it("is about 40 % of the page at first, resizes by its left edge and keeps the width in this browser", async () => {

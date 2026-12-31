@@ -25,8 +25,8 @@ import { BLOCKED_LINE_ID } from "./tab-panel-context"
 /** What a tab's content is given. */
 export interface TabContentProps<T> {
   tab: T
-  /** The session whose attachments the page has; null where it has none (an agent's). */
-  sessionId: string | null
+  /** The session whose attachments the page has. */
+  sessionId: string
   /** Shows another place in a kept tab (a preview's folder, a file opened from the attachments). */
   navigate: (place: PanelPlace) => void
   /** Turns a new tab into the attachments. */
@@ -117,7 +117,6 @@ export function PreviewTabContent({ tab, navigate }: TabContentProps<Preview>) {
 
 /** The attachments, or a file opened from them with the way back. */
 export function AttachmentsTabContent({ tab, sessionId, navigate }: TabContentProps<Attachments>) {
-  if (sessionId === null) return null
   return tab.place === "attachments" ? (
     <AttachmentsPane sessionId={sessionId} onOpen={(ref) => navigate({ ref, back: "attachments" })} />
   ) : (
@@ -160,7 +159,7 @@ export function NewTabContent({ tab, chooseAttachments, chooseTerminal, chooseFi
   )
 }
 
-/** The new tab's "Files" card: the session's working directory on its device. None where the page has no files (an agent's). */
+/** The new tab's "Files" card: the session's working directory on its device. None where the page has no files. */
 function FilesCard({ className, onChoose }: { className: string; onChoose: () => void }) {
   const { t } = useTranslation()
   const info = useSessionFilesInfo()

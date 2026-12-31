@@ -30,7 +30,9 @@
 //   boundary has refreshed its read. When the server refuses the shown
 //   session's stream as one too many for the user (its limit spans tabs),
 //   the connected background stream acted on longest ago stops, and the
-//   shown one tries again a moment later.
+//   shown one tries again a moment later. A stream shown outside the cache
+//   (an agent's dialog keeps its own watch, see `use-agent-watch`) takes the
+//   same path through `makeRoom`.
 // - Viewed sessions, every other one opened, have their watch stopped when
 //   the page leaves (no stream, no timers), keeping the transcript. At most
 //   `KEPT_VIEWED_SESSIONS` are kept, the ones shown now included; the least
@@ -160,6 +162,13 @@ export interface SessionWatchCache {
    * showed it. A read-only session isn't.
    */
   markWorking(owner: SessionWatchOwner, sessionId: string): void
+  /**
+   * The stream of a session shown outside the cache (an agent's dialog,
+   * whose watch is its own) was refused as one too many for the user: it
+   * takes the shown session's path, a background stream of this tab makes
+   * room and `retry` runs a moment later while `stillShown` holds.
+   */
+  makeRoom(owner: SessionWatchOwner, stillShown: () => boolean, retry: () => void): void
   /** Drops every kept watch; those shown now stop once released. */
   clear(): void
   /** Clears, and stops following the user and the network (module replaced in development). */
@@ -334,13 +343,13 @@ export function createSessionWatchCache({
   }
 
   /**
-   * The shown `entry`'s stream was refused as one too many: the connected
-   * background stream acted on longest ago makes room (one per refusal, and
-   * none again for a moment), and the shown one tries again once the
-   * server has let it go.
+   * A shown stream was refused as one too many: the connected background
+   * stream acted on longest ago makes room (one per refusal, and none again
+   * for a moment), and the shown one tries again (`retry`) once the server
+   * has let it go, if it is still shown then (`stillShown`).
    */
-  const exhausted = (entry: Entry) => {
-    if (!shown(entry) || Date.now() - lastRoomMadeAt < EXHAUSTED_DEMOTE_GAP_MS) return
+  const makeRoom = (stillShown: () => boolean, retry: () => void) => {
+    if (!stillShown() || Date.now() - lastRoomMadeAt < EXHAUSTED_DEMOTE_GAP_MS) return
     for (const sessionId of working) {
       const other = entries.get(sessionId)
       if (!other || !inBackground(sessionId) || other.watch.get().connection.kind !== "connected") continue
@@ -349,11 +358,18 @@ export function createSessionWatchCache({
       evict()
       const at = epoch
       setTimeout(() => {
-        if (at === epoch && shown(entry)) entry.watch.retryNow()
+        if (at === epoch && stillShown()) retry()
       }, EXHAUSTED_RETRY_DELAY_MS)
       return
     }
   }
+
+  /** The shown `entry`'s stream was refused as one too many. */
+  const exhausted = (entry: Entry) =>
+    makeRoom(
+      () => shown(entry),
+      () => entry.watch.retryNow(),
+    )
 
   /** The watch's state changed. */
   const changed = (entry: Entry) => {
@@ -485,6 +501,10 @@ export function createSessionWatchCache({
       working.delete(sessionId)
       working.add(sessionId)
       bound()
+    },
+    makeRoom(owner, stillShown, retry) {
+      own(owner)
+      makeRoom(stillShown, retry)
     },
     clear,
     close() {

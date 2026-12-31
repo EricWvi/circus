@@ -63,8 +63,8 @@ const TITLE = "Which Vite plugins the web app uses and why it needs each one"
 function Page() {
   const { blocker } = useSyncExternalStore(subscribe, () => page)
   return (
-    <TerminalSession sessionId="web-vite" enabled blocker={blocker}>
-      <SessionFiles sessionId="web-vite" title={TITLE} device="mac" cwd="/home/eric/src/circus" enabled blocker={blocker} busy={false}>
+    <TerminalSession sessionId="web-vite" blocker={blocker}>
+      <SessionFiles sessionId="web-vite" title={TITLE} device="mac" cwd="/home/eric/src/circus" blocker={blocker} busy={false}>
         <TabPanelLayout sessionId="web-vite">
           <TabPanelToggle />
         </TabPanelLayout>

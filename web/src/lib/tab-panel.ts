@@ -549,13 +549,10 @@ export function forgetSupplied(state: TabPanelState, row: readonly RowTab[], ids
   return next
 }
 
-/**
- * Shows the panel; with no tabs it shows a new tab where one may be
- * opened, and stays hidden where none may (an agent's page).
- */
-export function show(state: TabPanelState, row: readonly RowTab[], newTabs: boolean): TabPanelState {
+/** Shows the panel; with no tabs it shows a new tab. */
+export function show(state: TabPanelState, row: readonly RowTab[]): TabPanelState {
   if (row.length > 0) return { ...state, shown: true }
-  return newTabs ? openNewTab(state) : state
+  return openNewTab(state)
 }
 
 export const hide = (state: TabPanelState): TabPanelState => ({ ...state, shown: false })

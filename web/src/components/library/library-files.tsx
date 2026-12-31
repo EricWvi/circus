@@ -19,7 +19,7 @@ import type { UploadPickers } from "@/hooks/use-upload-pickers"
 import { folderPath, formatSize } from "@/lib/library"
 import { formatDateTime, formatRelative } from "@/lib/time"
 import { sessionTitle } from "@/lib/title"
-import { sessionPath } from "@/lib/tree"
+import { sessionLinkPath } from "@/lib/tree"
 import { cn } from "@/lib/utils"
 
 import { ItemMenu } from "./item-actions"
@@ -281,7 +281,7 @@ export function SourceSession({ sessionId, linked = true }: { sessionId: string;
           ) : (
             // oxlint-disable-next-line jsx-a11y/anchor-has-content -- Trans fills it
             <Link
-              to={sessionPath(session.data)}
+              to={sessionLinkPath(session.data)}
               title={title}
               className="relative z-10 rounded-sm text-foreground underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring/50"
             />

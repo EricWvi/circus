@@ -24,7 +24,7 @@ import { readsInFlight } from "./use-session-files"
 
 function Page({ blocker = null }: { blocker?: FilesBlocker | null }) {
   return (
-    <SessionFiles sessionId="web-vite" title="Vite" device="mac" cwd="/home/eric/src/circus" enabled blocker={blocker} busy={false}>
+    <SessionFiles sessionId="web-vite" title="Vite" device="mac" cwd="/home/eric/src/circus" blocker={blocker} busy={false}>
       <TabPanelLayout sessionId="web-vite">
         <TabPanelToggle />
       </TabPanelLayout>

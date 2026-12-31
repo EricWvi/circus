@@ -122,25 +122,15 @@ type FocusTarget = "content" | "tab" | "back" | null
 
 /**
  * The page's content with the panel beside it, and the control that opens
- * it for what is inside. `sessionId` names the session whose panel it is;
- * an agent's page (`agent`) has only the previews its references open: no
- * new tab, no attachments, no shortcut, and no toggle while it has no tabs.
+ * it for what is inside. `sessionId` names the session whose panel it is.
  */
-export function TabPanelLayout({
-  sessionId,
-  agent = false,
-  children,
-}: {
-  sessionId: string
-  agent?: boolean
-  children: ReactNode
-}) {
+export function TabPanelLayout({ sessionId, children }: { sessionId: string; children: ReactNode }) {
   const { t } = useTranslation()
   const mobile = useIsMobile()
   const [state, setState] = useState<TabPanelState>(() => loadPanel(sessionId))
   // Kept on each change, and on opening the page (the most recently opened stay).
   useEffect(() => savePanel(sessionId, state), [sessionId, state])
-  const supplied = useSuppliedTabs(agent ? null : sessionId)
+  const supplied = useSuppliedTabs(sessionId)
   const { loading, owns } = supplied
   // The source's ids in the order that it doesn't supply: still to come
   // while it is loading (they hold their places, as placeholders), gone for
@@ -161,13 +151,12 @@ export function TabPanelLayout({
   const row: PanelTab[] = useMemo(() => rowOf(state, suppliedTabs), [state, suppliedTabs])
   const selectedId = selectedOf(state, row)
   const selected = row.find((tab) => tab.id === selectedId) ?? null
-  const newTabs = !agent
   // Shown before the source listed its tabs, with none to show: the panel
   // shows, empty, and a new tab opens once the list has come with none.
   const [awaitingList, setAwaitingList] = useState(false)
   if (awaitingList && !loading) {
     setAwaitingList(false)
-    if (state.shown && row.length === 0 && newTabs) setState(openNewTab)
+    if (state.shown && row.length === 0) setState(openNewTab)
   }
   const shown = state.shown && (row.length > 0 || (awaitingList && loading))
   const maximized = shown && state.maximized && !mobile
@@ -215,14 +204,14 @@ export function TabPanelLayout({
   const hidePanel = useCallback(() => update(hide, focusInPanel() ? "back" : null), [update, focusInPanel])
   const showPanel = useCallback(() => {
     // Before the source listed its tabs, a new tab would come before them.
-    if (loading && row.length === 0 && newTabs) {
+    if (loading && row.length === 0) {
       setAwaitingList(true)
       update((s) => ({ ...s, shown: true }))
       return
     }
-    update((s) => show(s, rowOf(s, suppliedTabs), newTabs))
-  }, [update, suppliedTabs, newTabs, loading, row.length])
-  const toggle = shown ? hidePanel : row.length > 0 || newTabs ? showPanel : null
+    update((s) => show(s, rowOf(s, suppliedTabs)))
+  }, [update, suppliedTabs, loading, row.length])
+  const toggle = shown ? hidePanel : showPanel
 
   // Ctrl+` shows and hides it, wherever focus is (a text field too, a
   // popover or a menu), but not from behind a modal dialog of something
@@ -232,7 +221,6 @@ export function TabPanelLayout({
     shortcut.current = toggle
   })
   useEffect(() => {
-    if (agent) return
     const onKey = (event: KeyboardEvent) => {
       if (!isShortcut(event)) return
       if (underModalDialog(document.activeElement, sheetContent.current)) return
@@ -246,7 +234,7 @@ export function TabPanelLayout({
     }
     window.addEventListener("keydown", onKey, true)
     return () => window.removeEventListener("keydown", onKey, true)
-  }, [agent])
+  }, [])
 
   // Tabs being closed: pressing a close button again while its kind asks
   // (or closes at its source) does nothing.
@@ -365,22 +353,21 @@ export function TabPanelLayout({
   )
 
   // A notice's "Show attachments" finds this panel while it is on the page.
-  useEffect(() => (agent ? undefined : keepAttachmentsOpener(sessionId, () => update((s) => openAttachments(s)))), [agent, sessionId, update])
+  useEffect(() => keepAttachmentsOpener(sessionId, () => update((s) => openAttachments(s))), [sessionId, update])
 
   const control = useMemo<TabPanelControl>(
     () => ({
       open: (ref: LibraryRef) => update((s) => openPreview(s, ref)),
-      openFile: agent ? null : (path: string, line?: number) => update((s) => openSessionFile(s, path, undefined, line)),
-      openTerminal: agent ? null : (request: string, directory: string) => update((s) => openTerminalTab(s, request, directory)),
-      openAttachments: agent ? null : () => update((s) => openAttachments(s)),
+      openFile: (path: string, line?: number) => update((s) => openSessionFile(s, path, undefined, line)),
+      openTerminal: (request: string, directory: string) => update((s) => openTerminalTab(s, request, directory)),
+      openAttachments: () => update((s) => openAttachments(s)),
       current: shown && selected?.kind === "preview" ? selected.origin : null,
-      sessionId: agent ? null : sessionId,
+      sessionId,
       shown,
       toggle,
-      shortcut: !agent,
       takeToggle,
     }),
-    [update, agent, shown, selected, sessionId, toggle, takeToggle],
+    [update, shown, selected, sessionId, toggle, takeToggle],
   )
 
   // Focus after a change: what the newly selected tab shows (the control
@@ -464,7 +451,7 @@ export function TabPanelLayout({
 
   const contentProps = (tab: PanelTab) => ({
     tab,
-    sessionId: agent ? null : sessionId,
+    sessionId,
     navigate: (place: PanelPlace) => update((s) => navigate(s, tab.id, place)),
     chooseAttachments: () => update((s) => chooseAttachments(s, tab.id)),
     chooseTerminal: (request: string) => update((s) => chooseTerminal(s, tab.id, request)),
@@ -534,11 +521,10 @@ export function TabPanelLayout({
         onSelect={(id, focus) => update((s) => select(s, id), focus)}
         onClose={(tab) => void closeOne(tab)}
         onMenu={onMenu}
-        onNew={newTabs ? () => update(openNewTab) : null}
+        onNew={() => update(openNewTab)}
         maximized={state.maximized}
         onMaximize={mobile ? null : () => update((s) => setMaximized(s, !s.maximized), null)}
         onHide={hidePanel}
-        shortcut={!agent}
       />
       <div className="relative min-h-0 flex-1 border-t">
         {row.map((tab) => {
@@ -700,7 +686,6 @@ function TabRow({
   maximized,
   onMaximize,
   onHide,
-  shortcut,
 }: {
   row: PanelTab[]
   selectedId: string | null
@@ -708,13 +693,11 @@ function TabRow({
   onSelect: (id: string, focus: FocusTarget) => void
   onClose: (tab: PanelTab) => void
   onMenu: (action: TabMenuAction, tab: PanelTab) => void
-  /** Opens a new tab; null where there are none (an agent's page). */
-  onNew: (() => void) | null
+  onNew: () => void
   maximized: boolean
   /** Maximizes or restores; null where the panel is always whole (a phone). */
   onMaximize: (() => void) | null
   onHide: () => void
-  shortcut: boolean
 }) {
   const { t } = useTranslation()
   const list = useRef<HTMLDivElement>(null)
@@ -958,23 +941,21 @@ function TabRow({
           )
         })}
       </div>
-      {onNew && (
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              className={iconButton}
-              aria-label={t("tabPanel.newTab")}
-              onClick={onNew}
-              data-new-tab-button
-            >
-              <PlusIcon />
-            </Button>
-          </TooltipTrigger>
-          <TooltipContent side="bottom">{t("tabPanel.newTab")}</TooltipContent>
-        </Tooltip>
-      )}
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            className={iconButton}
+            aria-label={t("tabPanel.newTab")}
+            onClick={onNew}
+            data-new-tab-button
+          >
+            <PlusIcon />
+          </Button>
+        </TooltipTrigger>
+        <TooltipContent side="bottom">{t("tabPanel.newTab")}</TooltipContent>
+      </Tooltip>
       <div className="ml-auto flex shrink-0 items-center gap-0.5">
         {onMaximize && (
           <Tooltip>
@@ -1000,14 +981,14 @@ function TabRow({
               size="icon-sm"
               className={iconButton}
               aria-label={hideLabel}
-              aria-keyshortcuts={shortcut ? "Control+`" : undefined}
+              aria-keyshortcuts="Control+`"
               onClick={onHide}
               data-tab-panel-hide
             >
               <PanelRightCloseIcon />
             </Button>
           </TooltipTrigger>
-          <TooltipContent side="bottom">{shortcut ? t("tabPanel.withShortcut", { action: hideLabel, shortcut: SHORTCUT }) : hideLabel}</TooltipContent>
+          <TooltipContent side="bottom">{t("tabPanel.withShortcut", { action: hideLabel, shortcut: SHORTCUT })}</TooltipContent>
         </Tooltip>
       </div>
     </div>
@@ -1018,14 +999,14 @@ function TabRow({
  * The button at the end of the session's title row that shows the panel.
  * While the panel is shown beside the conversation the panel's own row
  * has the button (at the same place on the screen when it was last); on a
- * phone the sheet covers this one. None on an agent's page without tabs.
+ * phone the sheet covers this one.
  */
 export function TabPanelToggle() {
   const { t } = useTranslation()
   const panel = useTabPanel()
   const mobile = useIsMobile()
-  if (!panel?.toggle || (panel.shown && !mobile)) return null
-  const { toggle, shown, shortcut, takeToggle } = panel
+  if (!panel || (panel.shown && !mobile)) return null
+  const { toggle, shown, takeToggle } = panel
   const label = t("tabPanel.show")
   return (
     <Tooltip>
@@ -1036,14 +1017,14 @@ export function TabPanelToggle() {
           size="icon-sm"
           aria-label={label}
           aria-expanded={shown}
-          aria-keyshortcuts={shortcut ? "Control+`" : undefined}
+          aria-keyshortcuts="Control+`"
           onClick={toggle}
           data-tab-panel-toggle
         >
           <PanelRightOpenIcon />
         </Button>
       </TooltipTrigger>
-      <TooltipContent side="bottom">{shortcut ? t("tabPanel.withShortcut", { action: label, shortcut: SHORTCUT }) : label}</TooltipContent>
+      <TooltipContent side="bottom">{t("tabPanel.withShortcut", { action: label, shortcut: SHORTCUT })}</TooltipContent>
     </Tooltip>
   )
 }

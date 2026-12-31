@@ -1170,8 +1170,6 @@ export const en = {
         broken: "Broken",
         read_only: "Read-only",
       },
-      // Before a Codex agent's name, for assistive technology and on hover.
-      codexMark: "Codex",
       // Why a Codex agent is read-only, under its row.
       threadLost: "Its Codex thread was lost on its worker",
     },
@@ -1207,15 +1205,18 @@ export const en = {
       fromNoUser: "From the main session <name>{{name}}</name>",
       fromUnknown: "A message from another main session",
     },
-    // An agent's page.
+    // An agent's dialog over its main session's page.
+    agentDialog: {
+      // Why an approval or question in its conversation can't be decided there.
+      watchOnly: "Only its main session talks to this agent.",
+    },
+    // At the bottom of an agent's dialog, in the composer's place.
     agentPage: {
-      mark: "Agent",
       onlyMain: "Only its main session <main>{{name}}</main> sends this agent messages. You can watch it and stop its turn.",
       onlyMainUnnamed: "Only its <main>main session</main> sends this agent messages. You can watch it and stop its turn.",
       shutDown: "Its main session <main>{{name}}</main> shut this agent down. It is read-only.",
       shutDownUnnamed: "Its <main>main session</main> shut this agent down. It is read-only.",
       readOnly: "This agent's history is full. It is read-only.",
-      codexMark: "Codex agent",
       codexThreadLost:
         "Its worker no longer has this agent's Codex thread, so it can't continue. Its conversation stays readable.",
       stop: "Stop turn",

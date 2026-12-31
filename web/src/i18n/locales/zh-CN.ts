@@ -1122,7 +1122,6 @@ export const zhCN = {
         broken: "已损坏",
         read_only: "只读",
       },
-      codexMark: "Codex",
       threadLost: "它的 Codex 线程在 worker 上丢失了",
     },
     agentSpeed: {
@@ -1150,14 +1149,17 @@ export const zhCN = {
       fromNoUser: "来自主会话 <name>{{name}}</name>",
       fromUnknown: "另一个主会话发来的消息",
     },
+    // An agent's dialog over its main session's page.
+    agentDialog: {
+      // Why an approval or question in its conversation can't be decided there.
+      watchOnly: "只有它的主会话能与这个 agent 对话。",
+    },
     agentPage: {
-      mark: "Agent",
       onlyMain: "只有主会话 <main>{{name}}</main> 能给这个 agent 发消息。你可以查看它，也可以停止它的这一轮。",
       onlyMainUnnamed: "只有它的<main>主会话</main>能给这个 agent 发消息。你可以查看它，也可以停止它的这一轮。",
       shutDown: "主会话 <main>{{name}}</main> 已关闭这个 agent，它现在只读。",
       shutDownUnnamed: "它的<main>主会话</main>已关闭这个 agent，它现在只读。",
       readOnly: "这个 agent 的记录已满，它现在只读。",
-      codexMark: "Codex agent",
       codexThreadLost: "它的 worker 上已没有这个 agent 的 Codex 线程，无法继续。对话记录仍可查看。",
       stop: "停止这一轮",
     },

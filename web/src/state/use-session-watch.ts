@@ -11,11 +11,11 @@ import {
 } from "@/api/hooks"
 import { invalidateSessionAttachments } from "@/api/library-hooks"
 
-import { lostSince, LOST_NOTICE_MS } from "./connection"
+import { lostSince, LOST_NOTICE_MS, type Connection } from "./connection"
 import { createSessionWatch, type SessionWatchState } from "./session-watch"
 import { sessionWatches } from "./session-watch-cache"
 
-const browserOnline = () => typeof navigator === "undefined" || navigator.onLine !== false
+export const browserOnline = () => typeof navigator === "undefined" || navigator.onLine !== false
 
 type BoundaryListener = (kinds: ReadonlySet<SessionEventKind>, lastSeq: number) => void
 const boundaryListeners = new Map<string, Set<BoundaryListener>>()
@@ -100,7 +100,19 @@ export function useSessionWatch(sessionId: string): SessionWatchState & {
   }, [kept])
 
   const state = useSyncExternalStore(watch.subscribe, watch.get)
-  const lostAt = lostSince(state.connection)
+  return {
+    ...state,
+    lossNoticed: useLossNoticed(state.connection, shownAt),
+    retryNow: watch.retryNow,
+  }
+}
+
+/**
+ * Whether the current loss of `connection` has lasted long enough to show
+ * (see `LOST_NOTICE_MS`), counted from no earlier than `shownAt`.
+ */
+export function useLossNoticed(connection: Connection, shownAt: number): boolean {
+  const lostAt = lostSince(connection)
   const [noticedLoss, setNoticedLoss] = useState<number | null>(null)
   useEffect(() => {
     if (lostAt === null) return
@@ -110,10 +122,5 @@ export function useSessionWatch(sessionId: string): SessionWatchState & {
     )
     return () => window.clearTimeout(timer)
   }, [lostAt, shownAt])
-
-  return {
-    ...state,
-    lossNoticed: lostAt !== null && noticedLoss === lostAt,
-    retryNow: watch.retryNow,
-  }
+  return lostAt !== null && noticedLoss === lostAt
 }

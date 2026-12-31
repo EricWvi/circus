@@ -83,17 +83,14 @@ function focusTabOf(terminalId: string) {
 }
 
 /**
- * Around a session page's panel. `enabled`: a main session's page; an
- * agent's has no terminals, and this only renders its children.
+ * Around a session page's panel.
  */
 export function TerminalSession({
   sessionId,
-  enabled,
   blocker,
   children,
 }: {
   sessionId: string
-  enabled: boolean
   blocker: TerminalSessionInfo["blocker"]
   children: ReactNode
 }) {
@@ -102,10 +99,9 @@ export function TerminalSession({
   const showNotice = useShowNotice()
 
   useEffect(() => {
-    if (!enabled) return
     manager.showSession(sessionId)
     return () => manager.hideSession(sessionId)
-  }, [manager, sessionId, enabled])
+  }, [manager, sessionId])
 
   // The font: the terminal's own, else the code font's; sizes scale with the interface.
   const { appearance } = useAppearance()
@@ -212,7 +208,6 @@ export function TerminalSession({
   }
 
   const info = useMemo(() => ({ sessionId, blocker }), [sessionId, blocker])
-  if (!enabled) return children
   return (
     <TerminalSessionContext.Provider value={info}>
       {children}

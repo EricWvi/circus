@@ -20,15 +20,15 @@
 
 agent 没有自己的提供方：列表里写的是 agent 当前租约所用的提供方，没有租约时不写。
 
-以非 standard 速度创建的四个 agent（`agent_create` 调用中的 `speed`，即 `SessionConfig.speed`）带有其 CLI 报告的实际速度（`AgentInfo.speed`），列表行在模型旁标出所请求的速度（实际运行得更慢时加删除线）；`agent_list` 调用的结果里也有。`spike-quic` 的这一轮以 standard 速度运行，所以它的 `agent_stopped` 备注里有一行 `<speed>standard (extra_usage_disabled)</speed>`。在 agent 页面上停止它的轮次时，如果它最后一次报告的速度与请求的不同，发出的备注里同样有这一行。
+以非 standard 速度创建的四个 agent（`agent_create` 调用中的 `speed`，即 `SessionConfig.speed`）带有其 CLI 报告的实际速度（`AgentInfo.speed`），列表行在模型旁标出所请求的速度（实际运行得更慢时加删除线）；`agent_list` 调用的结果里也有。`spike-quic` 的这一轮以 standard 速度运行，所以它的 `agent_stopped` 备注里有一行 `<speed>standard (extra_usage_disabled)</speed>`。在 agent 的对话框里停止它的轮次时，如果它最后一次报告的速度与请求的不同，发出的备注里同样有这一行。
 
 `keen-lark`（[主会话](#主会话)）下的 agent 涵盖了这里没有展示的状态。
 
-这些 agent 收到的消息都来自 `brave-otter`（带 `sender`、没有客户端消息 id 的 `KIND_INPUT_ACCEPTED`）。服务器对 agent 会拒绝的请求，mock 也拒绝：用户给它发消息（`failed_precondition`）、归档它（`invalid_argument`）以及它的保活（`failed_precondition`）；`ListSessions` 只有带 `parent_session_id`（必须是主会话的 id，否则 `not_found`）时才列出 agent，并且每个都带配置，这一点和其他列表不同；删除主会话会一并删除它的 agent（删除对话框会给出 agent 数量，并说明运行中的 agent 会被中断）。停止 agent 的轮次（点它页面上的停止按钮）会给它的主会话发一条状态为 `stopped` 的 `agent_stopped` 备注，主会话随之开始一轮并给出简短回复，和 agent 正常完成一轮时一样。agent 的调度方式和主会话相同（排队原因也相同），运行在支持其 agent 类型的 worker 上，并以该 worker 的提供方持有租约。`e2e-flaky` 的 `quota_exhausted` 会一直保持，因为 mock 不判断用量。
+这些 agent 收到的消息都来自 `brave-otter`（带 `sender`、没有客户端消息 id 的 `KIND_INPUT_ACCEPTED`）。服务器对 agent 会拒绝的请求，mock 也拒绝：用户给它发消息（`failed_precondition`）、归档它（`invalid_argument`）以及它的保活（`failed_precondition`）；`ListSessions` 只有带 `parent_session_id`（必须是主会话的 id，否则 `not_found`）时才列出 agent，并且每个都带配置，这一点和其他列表不同；删除主会话会一并删除它的 agent（删除对话框会给出 agent 数量，并说明运行中的 agent 会被中断）。停止 agent 的轮次（点它对话框里的“停止这一轮”）会给它的主会话发一条状态为 `stopped` 的 `agent_stopped` 备注，主会话随之开始一轮并给出简短回复，和 agent 正常完成一轮时一样。agent 的调度方式和主会话相同（排队原因也相同），运行在支持其 agent 类型的 worker 上，并以该 worker 的提供方持有租约。`e2e-flaky` 的 `quota_exhausted` 会一直保持，因为 mock 不判断用量。
 
 ### Codex agent
 
-`thumb-cache`、`codex-migrate` 和 keen-lark 的 `thumb-resize` 运行的是 Codex（`src/api/mock/codex-team.ts`）：它们的列表行带有 Codex 标记，模型名称取自提供方的模型目录，页面用 Codex 渲染器绘制事件（`src/components/session/codex-item.tsx`）。它们的轮次按 Codex worker 的方式记录：主会话的输入（`KIND_INPUT_ACCEPTED`）、携带 app-server 的 item/completed 对象的 `KIND_CODEX_ITEM` 事件，以及 circus 自己的 `KIND_RESULT` JSON（`result`、`is_error`、`errors`、`duration_ms`、`usage`）。`thumb-cache` 的这一轮包含：推理摘要、评述、计划、一条搜索命令、一次网页搜索、一次 MCP 调用和一次失败的 MCP 调用、一次同时更新、新增和删除文件的文件改动、一次输出很长且失败的测试运行（退出码 1）、一个 Codex 会重试的错误（带 `willRetry` 的 `KIND_CODEX_ERROR`，显示为一行不显眼的提示）、一次修复、再次运行并通过、一次上下文压缩、一个 Web 没有对应卡片的 `imageView` 条目（一张收起的卡片，内含它的 JSON），以及最终回答，它的 `agent_stopped` 备注也带着这个回答。`codex-migrate` 的页面会说明它为什么只读。`thumb-resize` 的这一轮包含较少见的条目：一条被审批策略拒绝的命令、打开页面、在页面内查找以及不带查询词的网页搜索、一次应用失败的文件改动、一次移动文件的改动和一次没有 diff 的改动、一次不带消息的重试，以及一个 Codex 不会重试、导致本轮失败的错误（它的 RESULT 带 `is_error`，错误放在 `errors` 中）。mock 不流式发送 Codex 的 delta：它的 agent 不运行实时轮次，所以不会显示命令的流式输出，也不会显示因中断或条目过大而结束的条目。在开发者模式下，每个 Codex 轮次末尾有一行用量信息（会话的模型、缓存命中率、读取的 token 数和未命中缓存的 token 数，以及本轮耗时，均取自它的 RESULT）。`brave-otter` 用 `session_read` 读取 `thumb-cache` 的这一轮，结果是控制面为 Codex 轮次渲染出的文本（`[reasoning]`、`[tool]`、`[tool result]` 等行和 `[completed]`）。
+`thumb-cache`、`codex-migrate` 和 keen-lark 的 `thumb-resize` 运行的是 Codex（`src/api/mock/codex-team.ts`）：它们的列表行以 Codex 的图标开头，模型名称取自提供方的模型目录，对话框用 Codex 渲染器绘制事件（`src/components/session/codex-item.tsx`）。它们的轮次按 Codex worker 的方式记录：主会话的输入（`KIND_INPUT_ACCEPTED`）、携带 app-server 的 item/completed 对象的 `KIND_CODEX_ITEM` 事件，以及 circus 自己的 `KIND_RESULT` JSON（`result`、`is_error`、`errors`、`duration_ms`、`usage`）。`thumb-cache` 的这一轮包含：推理摘要、评述、计划、一条搜索命令、一次网页搜索、一次 MCP 调用和一次失败的 MCP 调用、一次同时更新、新增和删除文件的文件改动、一次输出很长且失败的测试运行（退出码 1）、一个 Codex 会重试的错误（带 `willRetry` 的 `KIND_CODEX_ERROR`，显示为一行不显眼的提示）、一次修复、再次运行并通过、一次上下文压缩、一个 Web 没有对应卡片的 `imageView` 条目（一张收起的卡片，内含它的 JSON），以及最终回答，它的 `agent_stopped` 备注也带着这个回答。`codex-migrate` 的对话框会说明它为什么只读。`thumb-resize` 的这一轮包含较少见的条目：一条被审批策略拒绝的命令、打开页面、在页面内查找以及不带查询词的网页搜索、一次应用失败的文件改动、一次移动文件的改动和一次没有 diff 的改动、一次不带消息的重试，以及一个 Codex 不会重试、导致本轮失败的错误（它的 RESULT 带 `is_error`，错误放在 `errors` 中）。mock 不流式发送 Codex 的 delta：它的 agent 不运行实时轮次，所以不会显示命令的流式输出，也不会显示因中断或条目过大而结束的条目。在开发者模式下，每个 Codex 轮次末尾有一行用量信息（会话的模型、缓存命中率、读取的 token 数和未命中缓存的 token 数，以及本轮耗时，均取自它的 RESULT）。`brave-otter` 用 `session_read` 读取 `thumb-cache` 的这一轮，结果是控制面为 Codex 轮次渲染出的文本（`[reasoning]`、`[tool]`、`[tool result]` 等行和 `[completed]`）。
 
 ## Codex 主会话
 
@@ -63,7 +63,7 @@ agent 没有自己的提供方：列表里写的是 agent 当前租约所用的�
 | agent | 状态 | 租约 | 速度 |
 | --- | --- | --- | --- |
 | `migration-review` | 已损坏：它这一轮的 transcript 没能保存 | | Fast，实际以 Standard 运行（`rate_limit`） |
-| `log-scan` | 历史已满而只读（原因 `transcript_full`；页面上会说明） | | Fast，实际以 Standard 运行，没有原因 |
+| `log-scan` | 历史已满而只读（原因 `transcript_full`；对话框里会说明） | | Fast，实际以 Standard 运行，没有原因 |
 | `profile-cpu` | 两轮后空闲 | | Fast，实际以 Standard 运行（`cooldown`，fast 模式已暂停） |
 | `profile-io` | 正在运行第二轮（第一轮随它的 worker 一起丢失） | Claude Max | Fast，尚未报告实际速度 |
 | `thumb-resize` | Codex：一次失败的轮次后空闲（[Codex agent](#codex-agent)） | | |

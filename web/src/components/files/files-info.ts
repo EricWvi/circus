@@ -19,5 +19,5 @@ export interface SessionFilesInfo {
 
 export const SessionFilesContext = createContext<SessionFilesInfo | null>(null)
 
-/** The page's session files; null where there are none (an agent's page). */
+/** The page's session files; null where there is no such provider (an agent's dialog). */
 export const useSessionFilesInfo = () => useContext(SessionFilesContext)

@@ -133,13 +133,12 @@ export function useSessionList(projectId?: string, { enabled = true }: { enabled
  * again at once when the view sees such a result or note
  * (`invalidateAgentSessions`).
  */
-export function useAgentSessions(parentSessionId: string, { enabled = true, live = false }: { enabled?: boolean; live?: boolean } = {}) {
+export function useAgentSessions(parentSessionId: string, { live = false }: { live?: boolean } = {}) {
   const client = useClient()
   return useQuery({
     queryKey: queryKeys.agentSessions(parentSessionId),
     queryFn: () => client.sessions.listAgents({ parentSessionId }),
     refetchInterval: (query) => (live || (query.state.data?.length ?? 0) > 0 ? SESSIONS_LIVE_INTERVAL_MS : false),
-    enabled,
   })
 }
 

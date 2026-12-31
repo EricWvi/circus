@@ -5,7 +5,6 @@ import { Link } from "react-router"
 
 import { useModelProviders } from "@/api/hooks"
 import type { SessionDetails } from "@/api/types"
-import { AgentMark } from "@/components/model-providers/provider-agent"
 import { Button } from "@/components/ui/button"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
@@ -13,10 +12,10 @@ import { useEffortName, useModelNames } from "@/hooks/use-models"
 import { agentRowState, agentSpeedMark, type AgentSpeedMark } from "@/lib/agent-sessions"
 import { agentSpeedText, speedLabel } from "@/lib/agent-speed"
 import { queueReasonText, queueResetsTitle } from "@/lib/queue-reason"
-import { sessionPath } from "@/lib/tree"
+import { AGENT_DIALOG_PUSHED, agentDialogPath } from "@/lib/tree"
 import { cn } from "@/lib/utils"
 
-import { AgentStateDot } from "./agent-session"
+import { AgentKindIcon } from "./agent-session"
 
 /**
  * "3 agents" in a main session's header, beside its background tasks,
@@ -24,8 +23,9 @@ import { AgentStateDot } from "./agent-session"
  * count. Hidden while the session has none. It opens the list of them all,
  * each with its state (and why it waits), its model (marked when the agent
  * asked for a speed other than standard), effort and the provider of its current lease (the
- * listing carries each agent's config); choosing one opens its page. A Codex agent is marked
- * as one, and one whose worker lost its thread says so.
+ * listing carries each agent's config); choosing one opens its dialog over
+ * the page. Each row starts with the icon of the CLI the agent runs, and
+ * one whose worker lost its thread says so.
  */
 export function AgentIndicator({ agents }: { agents: readonly SessionDetails[] }) {
   const { t } = useTranslation()
@@ -58,7 +58,6 @@ export function AgentIndicator({ agents }: { agents: readonly SessionDetails[] }
         <ul className="flex max-h-[min(24rem,60dvh)] flex-col overflow-y-auto" data-agent-list>
           {agents.map((agent) => {
             const state = agentRowState(agent)
-            const codex = agent.agent === "codex"
             const model = agent.model ? nameOf(agent.model).name : ""
             // Agents have no provider of their own: the one of the current lease, while there is one.
             const provider = agent.leaseProviderId ? providers?.find((p) => p.providerId === agent.leaseProviderId)?.name : undefined
@@ -68,19 +67,14 @@ export function AgentIndicator({ agents }: { agents: readonly SessionDetails[] }
             return (
               <li key={agent.sessionId}>
                 <Link
-                  to={sessionPath(agent)}
+                  to={agentDialogPath(agent.projectId, agent.parentSessionId, agent.name)}
+                  state={AGENT_DIALOG_PUSHED}
                   onClick={() => setOpen(false)}
                   className="flex min-w-0 flex-col gap-0.5 rounded-md px-2 py-1.5 outline-none hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring/50"
                   data-agent-item={agent.name}
                 >
                   <span className="flex min-w-0 items-center gap-2">
-                    <AgentStateDot state={state} />
-                    {codex && (
-                      <span className="flex shrink-0" title={t("session.agents.codexMark")} data-agent-kind="codex">
-                        <AgentMark agent="codex" className="size-3.5" />
-                        <span className="sr-only">{t("session.agents.codexMark")}</span>
-                      </span>
-                    )}
+                    <AgentKindIcon agent={agent.agent} className="size-3.5" />
                     <span className="min-w-0 truncate font-mono text-sm">{agent.name}</span>
                     <span className="ml-auto shrink-0 text-xs text-muted-foreground" data-agent-item-state={state}>
                       {t(`session.agents.state.${state}`)}
@@ -88,7 +82,7 @@ export function AgentIndicator({ agents }: { agents: readonly SessionDetails[] }
                   </span>
                   {state === "queued" && agent.queueReason !== "unspecified" && (
                     <span
-                      className="pl-4.5 text-xs text-pretty text-muted-foreground"
+                      className="pl-5.5 text-xs text-pretty text-muted-foreground"
                       title={queueResetsTitle({ reason: agent.queueReason, resetsAtUnixMs: agent.queueResetsAtUnixMs })}
                       data-agent-item-queue={agent.queueReason}
                     >
@@ -96,12 +90,12 @@ export function AgentIndicator({ agents }: { agents: readonly SessionDetails[] }
                     </span>
                   )}
                   {threadLost && (
-                    <span className="pl-4.5 text-xs text-pretty text-muted-foreground" data-agent-item-thread-lost>
+                    <span className="pl-5.5 text-xs text-pretty text-muted-foreground" data-agent-item-thread-lost>
                       {t("session.agents.threadLost")}
                     </span>
                   )}
                   {(model || speed || rest) && (
-                    <span className="flex min-w-0 items-center gap-1.5 pl-4.5 text-xs text-muted-foreground">
+                    <span className="flex min-w-0 items-center gap-1.5 pl-5.5 text-xs text-muted-foreground">
                       {model && <span className="min-w-0 truncate">{model}</span>}
                       {speed && <SpeedMark mark={speed} />}
                       {rest && <span className="min-w-0 truncate">{model || speed ? `· ${rest}` : rest}</span>}

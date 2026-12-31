@@ -127,6 +127,7 @@ A few dialogs differ, each for a reason tied to its content:
 | Dialog | What differs |
 | --- | --- |
 | Code preview (`ai-elements/code-preview.tsx`) | Fills the window; its header is a row (title, controls, room for ×) with a 14px monospace title; no buttons. |
+| An agent's dialog (`session/agent-dialog.tsx`) | A pane (`DialogContent pane`): it holds a conversation that scrolls on its own across the dialog's whole width, edge to edge. The dialog has no padding; its header pads itself (20px on the left, room for × on the right, its first row centered on ×) and its body fills the rest. One fixed size (see [An agent's dialog](agent-dialog.md)); under 768px a full-screen sheet. The spacing is in the `spacing.pane` table of `dialog.tsx`. |
 | Add a device, connected step (`devices/add-device-dialog.tsx`) | A centered status header with 16px more above and below. |
 | Provider form (`model-providers/provider-dialog.tsx`) | Its body grows to keep the form's height when switching to a provider with fewer fields, so the buttons don't jump. |
 | Library picker, memory import | The list or preview in the body scrolls on its own. |

@@ -115,11 +115,10 @@ describe("a session's tab panel", () => {
     expect(state).toMatchObject({ shown: false, tabs: [], order: [], selected: null })
   })
 
-  it("shows a new tab when shown without tabs, where new tabs may be opened", () => {
-    expect(titles(show(EMPTY_PANEL, [], true))).toEqual(["new"])
-    expect(show(EMPTY_PANEL, [], false)).toBe(EMPTY_PANEL)
+  it("shows a new tab when shown without tabs", () => {
+    expect(titles(show(EMPTY_PANEL, []))).toEqual(["new"])
     const hidden = { ...openPreview(EMPTY_PANEL, NOTES), shown: false }
-    expect(show(hidden, rowOf(hidden, []), true)).toMatchObject({ shown: true, tabs: hidden.tabs })
+    expect(show(hidden, rowOf(hidden, []))).toMatchObject({ shown: true, tabs: hidden.tabs })
   })
 
   it("merges supplied tabs into the row by the kept order, new ones at the end", () => {

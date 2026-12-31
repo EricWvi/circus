@@ -5,8 +5,7 @@
 // file's tab or selects it and shows the panel, and never toggles the
 // card; the card's own toggle keeps working by pointer and keyboard; both
 // are reached by the keyboard and named. A file inside the working
-// directory is the tree's tab, one outside keeps its absolute path. An
-// agent's page has no file tabs: its cards are as they were.
+// directory is the tree's tab, one outside keeps its absolute path.
 import { cleanup, fireEvent, screen, within } from "@testing-library/react"
 import { useState, type ReactNode } from "react"
 import { MemoryRouter } from "react-router"
@@ -74,11 +73,11 @@ function Group({ items }: { items: ToolGroupItem[] }) {
   )
 }
 
-/** On a main session's page (with its files), or an agent's (without). */
-async function renderOnPage(ui: ReactNode, { agent = false, blocker = null }: { agent?: boolean; blocker?: FilesBlocker | null } = {}) {
+/** On a main session's page, with its files. */
+async function renderOnPage(ui: ReactNode, { blocker = null }: { blocker?: FilesBlocker | null } = {}) {
   const state = seedState()
   const panel = (
-    <TabPanelLayout sessionId={SESSION} agent={agent}>
+    <TabPanelLayout sessionId={SESSION}>
       <div data-testid="conversation">
         <TabPanelToggle />
         {ui}
@@ -87,7 +86,7 @@ async function renderOnPage(ui: ReactNode, { agent = false, blocker = null }: { 
   )
   await renderWithBackend(
     <MemoryRouter>
-      {agent ? panel : <SessionFilesInfoProvider info={{ sessionId: SESSION, title: "Vite", device: "mac", cwd, blocker, turnsEnded: 0 }}>{panel}</SessionFilesInfoProvider>}
+      <SessionFilesInfoProvider info={{ sessionId: SESSION, title: "Vite", device: "mac", cwd, blocker, turnsEnded: 0 }}>{panel}</SessionFilesInfoProvider>
     </MemoryRouter>,
     { state },
   )
@@ -267,22 +266,6 @@ describe("a Codex file change's paths", () => {
     await advance(50)
     expect(card.getAttribute("data-state")).toBe("closed")
     expect(tabTitles()).toEqual(["README.md"])
-  })
-})
-
-describe("on an agent's page", () => {
-  it("shows the cards as they were: no file to press, the toggle the card's own child", async () => {
-    await renderOnPage(
-      <>
-        <Card event={call("a", "Read", { file_path: "/w/a.go" })} />
-        <Group items={[call("b", "Write", { file_path: "/w/b.go" })]} />
-        <CodexItemCard agent="codex" event={codex([change("c.go")])} />
-      </>,
-      { agent: true },
-    )
-    expect(document.querySelector("[data-tool-file], [data-tool-header]")).toBeNull()
-    expect(screen.getByRole("button", { name: /^Read\s+\/w\/a\.go/ }).parentElement!.hasAttribute("data-tool-call")).toBe(true)
-    expect(screen.getByText("c.go").tagName).toBe("SPAN")
   })
 })
 

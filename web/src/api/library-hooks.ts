@@ -94,7 +94,8 @@ export function useSourceSession(sessionId: string) {
     queryFn: async () => {
       try {
         const session = await client.sessions.getSession({ sessionId })
-        return { sessionId, projectId: session.projectId, title: session.title }
+        // An agent's opens its dialog: its main session and name say where.
+        return { sessionId, projectId: session.projectId, title: session.title, parentSessionId: session.parentSessionId, name: session.name }
       } catch (error) {
         if (isApiError(error, "not_found")) return null
         throw error

@@ -195,15 +195,12 @@ export interface SuppliedTabs {
   replacement: (tab: StoredTab) => string | null
 }
 
-/**
- * The tabs supplied for a session (null: a page that has none, an
- * agent's): its terminals, in creation order.
- */
-export function useSuppliedTabs(sessionId: string | null): SuppliedTabs {
+/** The tabs supplied for a session: its terminals, in creation order. */
+export function useSuppliedTabs(sessionId: string): SuppliedTabs {
   // Terminals are there only where the page has a terminal session (a main
   // session's page, from its first render).
   const session = useTerminalSession()
-  const active = sessionId !== null && session?.sessionId === sessionId
+  const active = session?.sessionId === sessionId
   const terminals = useSessionTerminals(active ? sessionId : null)
   const snapshot = useTerminals()
   const { creations, listed, unavailable } = snapshot

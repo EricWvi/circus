@@ -50,24 +50,14 @@ function Glyph({ state }: { state: SessionState }) {
   }
 }
 
-export function StatusDot({
-  state,
-  className,
-  label = true,
-}: {
-  state: SessionState
-  className?: string
-  /** Expose the state name to assistive technology. */
-  label?: boolean
-}) {
+export function StatusDot({ state, className }: { state: SessionState; className?: string }) {
   const { t } = useTranslation()
   return (
     <span
       className={cn("relative inline-flex size-2.5 shrink-0 items-center justify-center", className)}
-      role={label ? "img" : undefined}
-      aria-label={label ? t(`status.${state}`) : undefined}
-      aria-hidden={label ? undefined : true}
-      title={label ? t(`status.${state}`) : undefined}
+      role="img"
+      aria-label={t(`status.${state}`)}
+      title={t(`status.${state}`)}
       data-state={state}
     >
       <Glyph state={state} />

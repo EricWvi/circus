@@ -38,7 +38,7 @@ async function renderPage({ composer }: { composer?: { reason: string | null; in
   )
   await renderWithBackend(
     <MemoryRouter>
-      <SessionFiles sessionId="web-vite" title="Vite" device="mac" cwd={CWD} enabled blocker={null} busy={false}>
+      <SessionFiles sessionId="web-vite" title="Vite" device="mac" cwd={CWD} blocker={null} busy={false}>
         {composer ? (
           <ComposerTargetProvider reason={composer.reason}>
             {composer.inserted && <FakeComposer inserted={composer.inserted} />}

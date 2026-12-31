@@ -11,29 +11,26 @@ export interface TabPanelControl {
   open(ref: LibraryRef): void
   /**
    * Opens or selects a file's tab, by its path as a file's tab keeps it
-   * (`fileTabPath`); null where the page has no file tabs (an agent's).
-   * `line`: a 1-based line the tab shows and marks (see `openSessionFile`).
+   * (`fileTabPath`). `line`: a 1-based line the tab shows and marks (see
+   * `openSessionFile`).
    */
-  openFile: ((path: string, line?: number) => void) | null
+  openFile: (path: string, line?: number) => void
   /**
    * Opens a tab at the end that waits for the terminal `request` (a
    * CreateTerminal client request id, already made) creates in
-   * `directory` (a path in the Files tree, `""` the working directory);
-   * null where the page has no terminals (an agent's).
+   * `directory` (a path in the Files tree, `""` the working directory).
    */
-  openTerminal: ((request: string, directory: string) => void) | null
-  /** Shows the session's attachments' tab; null where the page has none (an agent's). */
-  openAttachments: (() => void) | null
+  openTerminal: (request: string, directory: string) => void
+  /** Shows the session's attachments' tab. */
+  openAttachments: () => void
   /** The reference whose tab is selected while the panel shows; null otherwise. */
   current: LibraryTarget | null
-  /** The session whose attachments the page's references name; null where there are none. */
-  sessionId: string | null
+  /** The session whose attachments the page's references name. */
+  sessionId: string
   /** The panel is shown. */
   shown: boolean
-  /** Shows or hides the panel; null where there is nothing to show (an agent's page without tabs). */
-  toggle: (() => void) | null
-  /** Ctrl+` shows and hides it (not on an agent's page). */
-  shortcut: boolean
+  /** Shows or hides the panel; Ctrl+` too. */
+  toggle: () => void
   /** Takes the title row's toggle, which gets focus back when the panel hides. */
   takeToggle: (button: HTMLButtonElement | null) => void
 }

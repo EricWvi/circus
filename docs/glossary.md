@@ -18,6 +18,7 @@ It works in an existing directory that its main session picks with
 worktree the main session made; agents may share one. The scheduler picks
 its provider for each lease. Its main session sends its messages and
 receives `agent_stopped` notes when its turns end or it fails to start.
+The Web UI shows it, read only, in a dialog over its main session's page.
 
 **Approval.** A request for the user's decision, recorded by the control
 plane and shown in the Web UI. A TOOL approval asks whether a tool
@@ -292,8 +293,7 @@ created again.
 **Tab panel.** The panel of tabs on the right of a session's page,
 beside the conversation. Its tabs show Library files and attachments
 opened from messages, the session's attachments, and terminals; "+" opens
-a new tab that offers what to open. An agent's page has preview tabs
-only. Code: `web/src/components/library/tab-panel.tsx`,
+a new tab that offers what to open. An agent has no panel. Code: `web/src/components/library/tab-panel.tsx`,
 `web/src/lib/tab-panel.ts`. See
 [web/docs/design/tab-panel.md](../web/docs/design/tab-panel.md).
 

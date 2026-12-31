@@ -20,22 +20,21 @@ const MARKDOWN = [
 ].join(" ")
 
 /** A panel's control that only records what is opened. */
-const control = (open: TabPanelControl["open"], sessionId: string | null): TabPanelControl => ({
+const control = (open: TabPanelControl["open"], sessionId: string): TabPanelControl => ({
   open,
-  openFile: null,
-  openTerminal: null,
-  openAttachments: null,
+  openFile: () => {},
+  openTerminal: () => {},
+  openAttachments: () => {},
   current: null,
   sessionId,
   shown: false,
-  toggle: null,
-  shortcut: false,
+  toggle: () => {},
   takeToggle: () => {},
 })
 
 async function show(ui: ReactNode, open = vi.fn()) {
   await renderWithBackend(
-    <TabPanelContext.Provider value={control(open, null)}>
+    <TabPanelContext.Provider value={control(open, "")}>
       {ui}
     </TabPanelContext.Provider>,
   )

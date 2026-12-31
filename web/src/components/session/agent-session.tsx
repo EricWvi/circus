@@ -1,22 +1,23 @@
 import { BotIcon, CheckIcon, LockIcon, SquareIcon } from "lucide-react"
 import { useState } from "react"
 import { Trans, useTranslation } from "react-i18next"
-import { Link } from "react-router"
 
+import type { AgentKind } from "@/api/types"
 import { DisabledReason } from "@/components/disabled-reason"
-import { AgentMark as AgentKindMark } from "@/components/model-providers/provider-agent"
-import { StatusDot } from "@/components/status-dot"
+import { AgentMark } from "@/components/model-providers/provider-agent"
 import { Button } from "@/components/ui/button"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { COPY_DONE_MS, COPY_FAILED_MS, useCopy } from "@/hooks/use-copy"
-import type { AgentRowState } from "@/lib/agent-sessions"
-import type { SessionState } from "@/lib/types"
+import { agentProductName } from "@/lib/agent-name"
+import { cn } from "@/lib/utils"
 
 /**
  * The session's name beside its title, small and quiet; pressing it copies
- * the name (the one its main session and agents know it by).
+ * the name (the one its main session and agents know it by). In a narrow
+ * header it gives way, unless `always` (an agent's dialog, where the name
+ * is what the user copies to talk about it).
  */
-export function SessionNameChip({ name }: { name: string }) {
+export function SessionNameChip({ name, always = false }: { name: string; always?: boolean }) {
   const { t } = useTranslation()
   const { state, copy } = useCopy(COPY_DONE_MS, COPY_FAILED_MS)
   const [tipOpen, setTipOpen] = useState(false)
@@ -31,7 +32,10 @@ export function SessionNameChip({ name }: { name: string }) {
       <TooltipTrigger asChild>
         <button
           type="button"
-          className="hidden shrink-0 items-center gap-1 rounded-sm font-mono text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 @xl:inline-flex"
+          className={cn(
+            "min-w-0 shrink-0 items-center gap-1 rounded-sm font-mono text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50",
+            always ? "inline-flex max-w-[40%]" : "hidden @xl:inline-flex",
+          )}
           aria-label={t("session.name.copyNamed", { name })}
           data-session-name={name}
           onClick={() => void copy(name)}
@@ -45,48 +49,28 @@ export function SessionNameChip({ name }: { name: string }) {
   )
 }
 
-/** The dot each agent state shows with, in the sessions' vocabulary. */
-const dots: Record<AgentRowState, SessionState> = {
-  running: "running",
-  idle: "idle",
-  queued: "queued",
-  shut_down: "read_only",
-  broken: "broken",
-  read_only: "read_only",
-}
-
-/** An agent's state as a dot, as the agent list shows it. */
-export function AgentStateDot({ state }: { state: AgentRowState }) {
-  return <StatusDot state={dots[state]} label={false} />
-}
-
 /**
- * Beside an agent's title: it is an agent, not a session the user talks
- * to. A Codex agent shows Codex's mark and says so.
+ * The icon of the CLI an agent runs (Claude Code's or Codex's mark), named
+ * for assistive technology and on hover by the product.
  */
-export function AgentMark({ codex = false }: { codex?: boolean }) {
-  const { t } = useTranslation()
-  const label = t(codex ? "session.agentPage.codexMark" : "session.agentPage.mark")
+export function AgentKindIcon({ agent, className }: { agent: AgentKind; className?: string }) {
+  const name = agentProductName(agent)
   return (
-    <span
-      title={label}
-      data-agent-mark={codex ? "codex" : ""}
-      className="inline-flex h-6 shrink-0 items-center gap-1.5 border px-1.5 text-xs whitespace-nowrap text-muted-foreground sm:px-2"
-    >
-      {codex ? <AgentKindMark agent="codex" className="size-3.5" /> : <BotIcon className="size-3.5" aria-hidden />}
-      <span className="max-sm:sr-only">{label}</span>
+    <span className={cn("inline-flex shrink-0", className)} title={name} data-agent-kind={agent}>
+      <AgentMark agent={agent} className="size-full" />
+      <span className="sr-only">{name}</span>
     </span>
   )
 }
 
 /**
- * Takes the composer's place on an agent's page: only its main session
- * (linked) sends it messages, so the user gets Stop for a running turn,
- * and a clear notice once the agent is shut down or otherwise read-only.
+ * At the bottom of an agent's dialog, where a session's composer would
+ * be: only its main session (the page under the dialog, named) sends it
+ * messages, so the user gets Stop for a running turn, and a clear notice
+ * once the agent is shut down or otherwise read-only.
  */
 export function AgentComposerNotice({
   mainName,
-  mainPath,
   shutDown,
   threadLost = false,
   readOnly,
@@ -96,7 +80,6 @@ export function AgentComposerNotice({
 }: {
   /** The main session's name; empty while unknown. */
   mainName: string
-  mainPath: string
   /** Its main session shut it down. */
   shutDown: boolean
   /** A Codex agent whose worker lost its thread's history. */
@@ -109,13 +92,9 @@ export function AgentComposerNotice({
   onStop: () => void
 }) {
   const { t } = useTranslation()
-  const main = (
-    <Link
-      to={mainPath}
-      className="rounded-sm font-mono text-foreground underline underline-offset-4 outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
-    />
-  )
   const named = mainName !== ""
+  // Plain text: the main session is the page under the dialog.
+  const main = <span className={cn("text-foreground", named && "font-mono")} />
   let text
   if (shutDown) {
     text = (
@@ -141,22 +120,19 @@ export function AgentComposerNotice({
   return (
     <div
       data-agent-notice={shutDown ? "shut_down" : threadLost ? "codex_thread_lost" : readOnly ? "read_only" : "active"}
-      className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 rounded-md border px-3 py-2 text-sm text-muted-foreground"
+      className="flex items-center gap-3 rounded-md border px-3 py-1 text-sm text-muted-foreground"
     >
-      <p className="flex min-w-0 items-center gap-2">
-        {readOnly ? (
-          <LockIcon className="size-3.5 shrink-0" aria-hidden />
-        ) : (
-          <BotIcon className="size-3.5 shrink-0" aria-hidden />
-        )}
+      {/* As tall as Stop on one line, so the notice is as tall with it as without. */}
+      <p className="flex min-w-0 flex-1 items-start gap-2 py-1.5">
+        {readOnly ? <LockIcon className="line-icon-3.5" aria-hidden /> : <BotIcon className="line-icon-3.5" aria-hidden />}
         <span className="text-pretty">{text}</span>
       </p>
-      {busy && !readOnly && (
-        <DisabledReason reason={stopDisabledReason}>
+      {busy && !readOnly ? (
+        <DisabledReason reason={stopDisabledReason} className="shrink-0">
           <Button
             variant="outline"
             size="sm"
-            className="ml-auto"
+            className="shrink-0"
             disabled={stopDisabledReason !== null}
             onClick={onStop}
             data-agent-stop
@@ -165,6 +141,16 @@ export function AgentComposerNotice({
             {t("session.agentPage.stop")}
           </Button>
         </DisabledReason>
+      ) : (
+        // Its room beside the sentence, kept while no turn runs, so the
+        // sentence wraps the same and the notice keeps its height as turns
+        // start and end.
+        !readOnly && (
+          <Button variant="outline" size="sm" className="invisible shrink-0" disabled tabIndex={-1} aria-hidden>
+            <SquareIcon className="fill-current" aria-hidden />
+            {t("session.agentPage.stop")}
+          </Button>
+        )
       )}
     </div>
   )

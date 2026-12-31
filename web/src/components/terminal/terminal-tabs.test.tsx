@@ -73,7 +73,7 @@ async function renderSession({
 } = {}) {
   await renderWithBackend(
     <MemoryRouter>
-      <TerminalSession sessionId={sessionId} enabled blocker={blocker}>
+      <TerminalSession sessionId={sessionId} blocker={blocker}>
         <TabPanelLayout sessionId={sessionId}>
           <TabPanelToggle />
         </TabPanelLayout>

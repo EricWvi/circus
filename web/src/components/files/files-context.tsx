@@ -13,16 +13,14 @@ import { forgetFilesActivity, setFilesActivity } from "./files-freshness"
 import { SessionFilesContext, type FilesBlocker, type SessionFilesInfo } from "./files-info"
 
 /**
- * Around a session page's panel. `enabled`: a main session's page; an
- * agent's has no Files tab, and this only renders its children. `busy`: a
- * turn runs; each time it stops running, `turnsEnded` counts one.
+ * Around a session page's panel. `busy`: a turn runs; each time it stops
+ * running, `turnsEnded` counts one.
  */
 export function SessionFiles({
   sessionId,
   title,
   device,
   cwd,
-  enabled,
   blocker,
   busy,
   children,
@@ -31,7 +29,6 @@ export function SessionFiles({
   title: string
   device: string
   cwd: string
-  enabled: boolean
   blocker: FilesBlocker | null
   busy: boolean
   children: ReactNode
@@ -44,12 +41,11 @@ export function SessionFiles({
   }
   const info = useMemo(() => ({ sessionId, title, device, cwd, blocker, turnsEnded }), [sessionId, title, device, cwd, blocker, turnsEnded])
   // Before the tabs' content mounts and decides whether to read again.
-  const terminals = useSessionTerminals(enabled ? sessionId : null).length > 0
+  const terminals = useSessionTerminals(sessionId).length > 0
   useLayoutEffect(() => {
-    if (enabled) setFilesActivity(sessionId, { busy, terminals })
-  }, [enabled, sessionId, busy, terminals])
+    setFilesActivity(sessionId, { busy, terminals })
+  }, [sessionId, busy, terminals])
   useLayoutEffect(() => () => forgetFilesActivity(sessionId), [sessionId])
-  if (!enabled) return children
   return <SessionFilesContext.Provider value={info}>{children}</SessionFilesContext.Provider>
 }
 

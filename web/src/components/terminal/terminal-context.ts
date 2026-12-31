@@ -11,7 +11,7 @@ export interface TerminalSessionInfo {
 
 export const TerminalSessionContext = createContext<TerminalSessionInfo | null>(null)
 
-/** The page's terminal session; null where there are no terminals (an agent's page). */
+/** The page's terminal session; null where there is no such provider (an agent's dialog). */
 export const useTerminalSession = () => useContext(TerminalSessionContext)
 
 /** A terminal's tab: supplied by the server's list, not kept by this browser. */

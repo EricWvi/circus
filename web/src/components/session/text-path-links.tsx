@@ -1,7 +1,8 @@
 // A main session's page: paths written in its conversation (messages, and
 // the commands, output and results of Bash, Grep and Glob cards) open in
 // a file's tab on ⌘/Ctrl+click (`lib/text-path-links.ts`). Inside the tab
-// panel's layout, where the panel opens files; nothing on an agent's page.
+// panel's layout, where the panel opens files; not in an agent's dialog,
+// which has no panel.
 
 import { useEffect, useRef, type RefObject } from "react"
 

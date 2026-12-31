@@ -40,7 +40,7 @@ From then on the shell is independent. Changing its directory affects
 neither the agent nor the session's other terminals.
 
 A main session can have up to 8 terminals. Agent sessions have none: an
-agent's page has no "+" and no new tab.
+agent shows in a dialog over its main session's page, without tabs.
 
 The "Terminal" card is disabled, with one line under the cards saying why,
 when:

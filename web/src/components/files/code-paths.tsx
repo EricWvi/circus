@@ -9,7 +9,7 @@
 // `lib/text-path-links.ts`, which leaves these alone.
 //
 // Three contexts say where it applies: the page's opener
-// (`CodePathsProvider`, null on an agent's page), the parts of the page
+// (`CodePathsProvider`, null without one, as in an agent's dialog), the parts of the page
 // whose code counts (`CodePathsHere`, a message's content), and what turns
 // it off inside them (`NoCodePaths`, a link's text). The opener's value
 // changes only with the working directory, so no message renders again for

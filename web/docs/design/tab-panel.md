@@ -125,7 +125,6 @@ with one tab, "Close tabs to the right" on the last tab).
   tab the menu was opened on: a dialog it asks with gives focus back
   there on Cancel, Refresh leaves it there, and closing sends focus where
   closing a tab does.
-- An agent's page has the same menu.
 
 ## Kinds of tab
 
@@ -177,7 +176,7 @@ with one tab, "Close tabs to the right" on the last tab).
   reached. These reasons come from one list in that order, so when both
   cards are disabled it is for the same reason, and the line says it once
   for both ("This session is archived, so it can't open a terminal or its
-  files."). An agent's page has no new tab, so no Files card either.
+  files.").
 
 The panes have no close buttons of their own: a tab closes by its close
 button. Their titles and other controls stay.
@@ -297,8 +296,8 @@ session: "don't collapse for the panel".
 - **Per session**: going to another session, by the sidebar, the floating
   list, a link, back or forward, applies that session's panel and flag at
   once, without the sidebar's animation; pages that aren't a session's
-  follow the user's setting alone. An agent's page follows the same rule,
-  and maximizing the panel doesn't change it.
+  follow the user's setting alone. Maximizing the panel doesn't change
+  it.
 - **No flash**: a session's page whose panel is shown has the sidebar
   collapsed from the first frame (what this browser keeps is read before
   the page renders), and switching sessions shows no sidebar in between.
@@ -318,13 +317,11 @@ session: "don't collapse for the panel".
   chose, and the shell reads it when the page loads, so a reload finds the
   sidebar as the user left it).
 
-## An agent's page
+## An agent
 
-An agent's page uses the same panel, with preview tabs only: there is no
-"+", no new tab, no attachments tab and no shortcut. With no tabs the
-panel is hidden and the title row has no toggle. The tab row still has
-Maximize and the hide button. Hiding keeps the tabs, and the title row's
-toggle shows while the page has tabs. Closing the last tab hides the panel.
+An agent has no page and no panel: its session shows in a dialog over its
+main session's page (see [An agent's dialog](agent-dialog.md)), where
+references and paths don't open.
 
 ## State per session
 
@@ -364,8 +361,7 @@ panels when it rebuilds its data, and the tests clear them after each test.
   tab gives focus to the tab that is selected next.
 - Hiding the panel while focus is in it (its button, the shortcut, closing
   the last tab) gives focus back to the title row's toggle, and never to the
-  document. On an agent's page without tabs, where there is no toggle,
-  focus goes to the page's content. The shortcut from outside the panel
+  document. The shortcut from outside the panel
   leaves focus where it is.
 - Focus goes to the same places after the mouse as after the keyboard;
   whether it shows a ring follows [Focus rings](focus.md).

@@ -67,10 +67,8 @@ const productTexts = new Set([
   "permissionMode.codexModes.fullAccess.description",
   "permissionMode.codexModes.ask.description",
   "permissionMode.codexModes.autoReview.description",
-  // A Codex agent's mark, its thread and Codex's own item types.
-  "session.agents.codexMark",
+  // A Codex agent's thread and Codex's own item types.
   "session.agents.threadLost",
-  "session.agentPage.codexMark",
   "session.agentPage.codexThreadLost",
   "session.codex.unknown",
 ])

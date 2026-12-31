@@ -214,6 +214,17 @@ export const COVERAGE_ALLOWLIST: AllowGroup[] = [
     reason: "A model with a faster speed but no efforts: the mock's Claude models without efforts (Haiku) have no Fast either.",
     keys: ["models.triggerLabelModelSpeed"],
   },
+  {
+    group: "gap",
+    reason:
+      "An agent's dialog over a main session without a name, which says \"its main session\" instead: the mock's main sessions with agents all have names.",
+    keys: ["session.agentPage.onlyMainUnnamed", "session.agentPage.shutDownUnnamed"],
+  },
+  {
+    group: "gap",
+    reason: "An approval or a question in an agent's dialog, which only its main session decides: the mock's agents ask none.",
+    keys: ["session.agentDialog.watchOnly"],
+  },
   // Values the server doesn't send.
   {
     group: "enum",

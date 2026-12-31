@@ -94,6 +94,7 @@
 | 对话框 | 不同之处 |
 | --- | --- |
 | 代码预览（`ai-elements/code-preview.tsx`） | 占满窗口；header 是一行（标题、控件、给 × 留的位置），标题用 14px 等宽字体；没有按钮。 |
+| agent 的对话框（`session/agent-dialog.tsx`） | 一个 pane（`DialogContent pane`）：里面是一段自己滚动、横跨对话框整个宽度、贴到两边的对话。对话框本身没有内边距；header 自己留边（左边 20px，右边给 × 留位置，第一行和 × 垂直居中对齐），body 占满其余部分。尺寸固定（见 [agent 的对话框](agent-dialog.zh.md)）；窄于 768px 时是全屏面板。间距在 `dialog.tsx` 的 `spacing.pane` 表里。 |
 | 添加设备的“已连接”步骤（`devices/add-device-dialog.tsx`） | 居中的状态 header，上下各多出 16px。 |
 | 提供方表单（`model-providers/provider-dialog.tsx`） | 切换到字段较少的提供方时，body 会撑高以保持表单原来的高度，这样按钮不会跳动。 |
 | 资料空间选择器、记忆导入 | body 里的列表或预览单独滚动。 |

@@ -10,7 +10,8 @@ import { useSessionFilesInfo } from "./files-info"
  * Opens the file at `path` (as a tool names it: absolute, or relative to
  * the session's working directory) in its tab, or selects the tab it has,
  * and shows the panel; `line` (1-based) is a line the tab shows and marks.
- * Null where it doesn't open: an agent's page (no file tabs), or a path
+ * Null where it doesn't open: outside a session's panel (an agent's
+ * dialog has no file tabs), or a path
  * that names no file a tab keeps. Whether the device's files can be read
  * now doesn't count: the tab says why not.
  */

@@ -36,7 +36,7 @@ with the speed asked for (struck while it runs slower); the `agent_list`
 call shows it too. `spike-quic`'s turn ran at standard speed, so its
 `agent_stopped` note has the line
 `<speed>standard (extra_usage_disabled)</speed>`. An agent's turn stopped
-from its page sends a note with that line too when its last report is
+from its dialog sends a note with that line too when its last report is
 another speed than it asked for.
 
 `keen-lark` ([Main sessions](#main-sessions)) has agents in the states
@@ -51,7 +51,7 @@ archiving it (`invalid_argument`) and its keepalive
 its config, unlike the other listings, and
 deleting the main session deletes its agents (its delete dialog counts
 them, and says a running agent is interrupted). Stopping an agent's turn
-(its page's Stop) sends its main session an `agent_stopped` note with the
+(its dialog's Stop) sends its main session an `agent_stopped` note with the
 status `stopped`, which starts a turn there with a short reply, as an
 agent's completed turn would. An agent is scheduled as a main session is (with the main sessions' queue
 reasons), on a worker of its own agent kind, and holds a lease with that
@@ -61,8 +61,8 @@ doesn't judge usage.
 ### Codex agents
 
 `thumb-cache`, `codex-migrate` and keen-lark's `thumb-resize` run Codex
-(`src/api/mock/codex-team.ts`): their list rows carry Codex's mark and their model's name from the
-provider's catalog, and their pages draw their events with the Codex
+(`src/api/mock/codex-team.ts`): their list rows start with Codex's icon and carry their model's name from the
+provider's catalog, and their dialogs draw their events with the Codex
 renderer (`src/components/session/codex-item.tsx`). Their turns are
 recorded as a Codex worker records them: the main session's input
 (`KIND_INPUT_ACCEPTED`), `KIND_CODEX_ITEM` events with app-server's
@@ -74,7 +74,7 @@ files, a test run that fails with long output (exit code 1), an error
 Codex retries (`KIND_CODEX_ERROR` with `willRetry`, a quiet row), a fix,
 the passing run, a context compaction, an `imageView` item the Web has no
 card for (a closed card with its JSON) and the final answer, which its
-`agent_stopped` note carries. `codex-migrate`'s page says why it is
+`agent_stopped` note carries. `codex-migrate`'s dialog says why it is
 read-only. `thumb-resize`'s turn has the rarer items: a command the
 approval policy declined, web searches that open a page, find in a page
 and search without a query, a file change that failed to apply, one that
@@ -219,7 +219,7 @@ states `brave-otter`'s don't show:
 | Agent | State | Lease | Speed |
 | --- | --- | --- | --- |
 | `migration-review` | broken: its turn's transcript couldn't be saved | | Fast, runs at Standard (`rate_limit`) |
-| `log-scan` | read-only with a full history (reason `transcript_full`; its page says so) | | Fast, runs at Standard, no reason |
+| `log-scan` | read-only with a full history (reason `transcript_full`; its dialog says so) | | Fast, runs at Standard, no reason |
 | `profile-cpu` | idle after two turns | | Fast, runs at Standard (`cooldown`, fast mode paused) |
 | `profile-io` | running its second turn (its first was lost with its worker) | Claude Max | Fast, not reported yet |
 | `thumb-resize` | Codex: idle after a failed turn ([Codex agents](#codex-agents)) | | |

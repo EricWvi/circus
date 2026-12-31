@@ -9,7 +9,8 @@ device as a tree, and its files read only, as tabs of the session's
 [tab panel](tab-panel.md): the Files tab and a tab per file, opened from
 it or from a tool card that names the file. Nothing watches the device:
 what a tab shows is read when it is shown, and again on the occasions
-below. An agent's page has no Files tab and no file tabs. The Files tab
+below. An agent's dialog has no Files tab and no file tabs (see
+[An agent's dialog](agent-dialog.md)). The Files tab
 searches the working directory by name and in its files' contents. A
 file can be taken off the device: downloaded, or saved as an attachment
 of the session (see [Taking a file](#taking-a-file)); a folder can open a
@@ -417,8 +418,8 @@ nothing.
   path on hover), and each path of a Codex file change (the title of a
   change of one file, each changed file's path in the card, and the file
   a move went to). Not a Windows path (`C:\x\y.ts`, `\\host\share`, a
-  relative path with a backslash). An agent's page has no file tabs: its
-  cards are as they were.
+  relative path with a backslash). In an agent's dialog there are no file
+  tabs: its cards are as they were.
 - **At a line**, when the call names one: a Read with an `offset` opens at
   that line; a Codex file change at its first changed line (an added
   file's first line; an update's first added or removed line, from its
@@ -524,7 +525,7 @@ the file's tab, at its line when it has one. There are two kinds:
   terminal tabs. It opens when it is clicked with ⌘ held on macOS, Ctrl
   elsewhere, as an editor's terminal does it.
 
-An agent's page has neither (it opens no files).
+An agent's dialog has neither (it opens no files).
 
 #### Inline code
 
@@ -914,7 +915,7 @@ shows only in the top row's tooltip. A failure is said by its reason in the UI's
   dotted API names, a bare file name and paths without a file's name at
   their end not, the bare name keeping
   Ctrl+click and its hint, the same element kept as a streaming span
-  becomes a path and stops being one, none on an agent's page, a plain click and Enter open at the line, a
+  becomes a path and stops being one, a plain click and Enter open at the line, a
   press that selects text opens nothing, a click inside a selection found
   there opens, a press doesn't focus it, Ctrl+click opens it once without
   the hint, prose, a command and a tool's output keep Ctrl+click, no
@@ -931,7 +932,7 @@ shows only in the top row's tooltip. A failure is said by its reason in the UI's
   what is shown, Markdown's source),
   `src/components/session/tool-file.test.tsx` (a card's name opens or
   selects the tab without toggling the card, the keyboard, a group's row,
-  Codex's paths, an agent's page unchanged), `src/api/session-files.test.ts`
+  Codex's paths), `src/api/session-files.test.ts`
   (one tab per file: inside relative, outside absolute, `..` and repeated
   slashes), `src/lib/tab-panel.test.ts` (the tabs and their storage,
   absolute paths, a file's path bound, the links found out), `src/components/files/files-text.test.ts` (each reason's

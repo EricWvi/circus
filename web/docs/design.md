@@ -45,6 +45,10 @@ page:
 - [Developer mode](design/developer-mode.md): what only developer mode
   shows, the component it goes through, how the mock marks it, and how to
   check it.
+- [An agent's dialog](design/agent-dialog.md): an agent's session in a
+  dialog over its main session's page, what it shows and doesn't, its
+  size, its address, its data being live only while open, and how to
+  check it.
 - [Focus rings](design/focus.md): rings only while the user navigates with
   the keyboard, the keys that start it, text fields as the exception, how
   components write rings and never hide one by moving focus, the states

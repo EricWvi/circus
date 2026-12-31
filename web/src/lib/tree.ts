@@ -19,6 +19,36 @@ export function sessionPath(session: Pick<SessionSummary, "sessionId" | "project
   return `/p/${encodeURIComponent(session.projectId)}/s/${encodeURIComponent(session.sessionId)}`
 }
 
+/** The search parameter of a main session's page that names the agent its dialog shows. */
+export const AGENT_PARAM = "agent"
+
+/** The search that opens the dialog of the main session's agent `name`. */
+export const agentSearch = (name: string) => `?${new URLSearchParams({ [AGENT_PARAM]: name }).toString()}`
+
+/**
+ * The history state of an entry pushed by opening an agent's dialog over
+ * its main session's page, from that page: closing the dialog goes back to
+ * the entry before, so Back afterwards doesn't open it again.
+ */
+export const AGENT_DIALOG_PUSHED = { agentDialogPushed: true } as const
+
+/** Whether the history state is `AGENT_DIALOG_PUSHED`'s. */
+export const pushedAgentDialog = (state: unknown) =>
+  typeof state === "object" && state !== null && (state as { agentDialogPushed?: unknown }).agentDialogPushed === true
+
+/** A main session's page with the dialog of its agent `name` open over it. */
+export const agentDialogPath = (projectId: string, mainSessionId: string, name: string) =>
+  `${sessionPath({ projectId, sessionId: mainSessionId })}${agentSearch(name)}`
+
+/**
+ * Where a session opens: a main session's page, or, for an agent, its
+ * dialog over its main session's page.
+ */
+export function sessionLinkPath(session: Pick<SessionSummary, "sessionId" | "projectId" | "parentSessionId" | "name">): string {
+  if (session.parentSessionId === "") return sessionPath(session)
+  return agentDialogPath(session.projectId, session.parentSessionId, session.name)
+}
+
 /** The root of a project's pages; it redirects to the new session page. */
 const projectRoot = (projectId: string) => `/p/${encodeURIComponent(projectId)}`
 

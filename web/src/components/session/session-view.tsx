@@ -1,13 +1,10 @@
-import { ArchiveIcon, ChevronDownIcon, FileWarningIcon, HourglassIcon, MonitorIcon, MonitorOffIcon } from "lucide-react"
+import { ArchiveIcon, ChevronDownIcon, MonitorIcon, MonitorOffIcon } from "lucide-react"
 import { useQueryClient } from "@tanstack/react-query"
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
 import { Link, useNavigate } from "react-router"
-import { useStickToBottomContext } from "use-stick-to-bottom"
 
-import { errorMessage, isApiError } from "@/api/errors"
 import { queryKeys } from "@/api/query-client"
-import { i18n } from "@/i18n/i18n"
 import {
   invalidateAgentSessions,
   invalidateSessionRead,
@@ -20,7 +17,6 @@ import {
   useSessionSettings,
   useResolveApproval,
   useRetryWorkspace,
-  useSession,
   useSessionLedgerFollows,
   useArchivedSessionList,
   useSessionList,
@@ -28,50 +24,32 @@ import {
   useSetSessionsRead,
   useStopBackgroundTask,
 } from "@/api/hooks"
-import type { AgentKind, MessageAttachment, Project, SessionDetails, Speed, WorkspaceStatus } from "@/api/types"
+import type { MessageAttachment, Project, SessionDetails, Speed, WorkspaceStatus } from "@/api/types"
 import type { ApprovalRequest, QuestionAnswer, QuestionEvent } from "@/lib/types"
-import {
-  Conversation,
-  ConversationContent,
-  ConversationScrollButton,
-} from "@/components/ai-elements/conversation"
 import { IssueProjectContext } from "@/components/issues/issue-context"
 import { CodePreviewProvider } from "@/components/ai-elements/code-preview"
-import { CodeScrollContext } from "@/components/ai-elements/code-preview-context"
 import { TabPanelLayout, TabPanelToggle } from "@/components/library/tab-panel"
 import { CodePathsProvider } from "@/components/files/code-paths"
 import { SessionFiles } from "@/components/files/files-context"
 import { TerminalSession } from "@/components/terminal/terminal-session"
-import { Shimmer } from "@/components/ai-elements/shimmer"
-import { DevOnly } from "@/components/dev-only"
 import { PageHeader } from "@/components/page-header"
-import { useAvailableModels, useModelNames } from "@/hooks/use-models"
+import { useAvailableModels } from "@/hooks/use-models"
 import { useOverlayFocus } from "@/hooks/use-overlay-focus"
 import { useSessionDelete } from "@/hooks/use-session-delete"
-import { useSeconds } from "@/hooks/use-seconds"
-import { useDeveloperMode } from "@/hooks/use-developer-mode"
 import { agentName } from "@/lib/agent-name"
 import { lastInputWasKeyboard, lastInputWasTouch } from "@/lib/input-modality"
 import { effortsFor, keptEffort, keptSpeed, loadSelection, modelName, runsOtherModel, saveSelection, speedsFor } from "@/lib/models"
 import { shownSpeed, shownPermissionMode, type SessionSettingsChange } from "@/lib/session-settings"
-import { retryReason, type LiveActivity } from "@/lib/session-events/sdk-notices"
-import { LIBRARY_SESSIONS_PATH } from "@/lib/library"
-import { agentRowState, agentToolOf, isAgentSession } from "@/lib/agent-sessions"
-import { currentQueueReason, queueReasonFix, queueReasonText, queueResetsTitle, type QueueState } from "@/lib/queue-reason"
+import { agentRowState, agentToolOf } from "@/lib/agent-sessions"
+import { currentQueueReason } from "@/lib/queue-reason"
 import { listedTasks } from "@/lib/session-events/bgtasks"
 import { withOutbox } from "@/lib/session-events/outbox"
-import { groupOpen, itemOpen, previewOpened, setGroupOpen, setItemOpen } from "@/lib/session-events/tool-cards"
-import { requestLines } from "@/lib/session-events/api-requests"
-import { anchoredLines } from "@/lib/session-events/keepalives"
-import { conversationRows } from "@/lib/session-events/tool-groups"
 import { firstSeqOf } from "@/lib/session-events/transcript"
-import { circusOrToolCall, codexCardOpens } from "@/lib/session-events/codex"
+import { circusOrToolCall } from "@/lib/session-events/codex"
 import { unreadLineRow } from "@/lib/unread-line"
-import { serverNow } from "@/lib/server-clock"
-import { approvalNoLongerPending, showsTurnFailure, turnRunning } from "@/lib/session-state"
+import { approvalNoLongerPending } from "@/lib/session-state"
 import { sessionTitle } from "@/lib/title"
-import { newSessionPath, newSessionState, sessionPath } from "@/lib/tree"
-import { developerOnlyRow } from "@/lib/turn-errors"
+import { newSessionPath, newSessionState } from "@/lib/tree"
 import { interruptedTurnMessage, latestInterruptId } from "@/lib/turns"
 import { sessionDraftKey } from "@/state/composer-drafts"
 import { useOutbox, useOutboxMessages } from "@/state/outbox-context"
@@ -80,7 +58,6 @@ import { currentCacheStatus } from "@/lib/prompt-cache"
 import { currentWorkspace, workspaceBlocks, workspaceEventText } from "@/lib/workspace"
 import { cn } from "@/lib/utils"
 import { stopBgTask, useBgTaskStops } from "@/state/bgtask-stops"
-import { codeScrollMemory, useToolCards } from "@/state/tool-cards"
 import { useModelSelectionOf } from "@/state/model-selections"
 import { useSessionWatch } from "@/state/use-session-watch"
 
@@ -89,19 +66,18 @@ import { TextPathLinks } from "./text-path-links"
 import { liveTaskPreview } from "./bgtask-preview"
 import { BgTaskContext, type BgTaskView } from "./bgtask-context"
 import { AgentLinksContext, type AgentLinks } from "./agent-context"
+import { AgentDialog } from "./agent-dialog"
 import { AgentIndicator } from "./agent-indicator"
-import { AgentComposerNotice, AgentMark, SessionNameChip } from "./agent-session"
+import { SessionNameChip } from "./agent-session"
 import { BgTaskIndicator } from "./bgtask-indicator"
 import { ConnectionBanner } from "./connection-banner"
 import { ContextRing } from "./context-ring"
-import { CodexEventItem } from "./codex-event"
-import { EventItem, TurnErrorRow } from "./event-list"
-import { KeepPlaceOnRegroup } from "./keep-place"
-import { AlwaysShowMessageActions, CONVERSATION_COLUMN } from "./message-actions"
-import { CodexTurnUsageLine, KeepaliveAttemptLine, RequestUsageLine } from "./request-usage"
 import type { DeleteSessionTarget } from "./delete-session-dialog"
+import { actionErrorMessage, QuestionResolveError } from "./session-actions"
+import { SessionConversation, type ConversationRowActions } from "./session-conversation"
 import { SessionMenu } from "./session-menu"
-import { CONVERSATION_GAP, ScrollToUnreadLine, UnreadLine } from "./unread-line"
+import { ScrollToUnreadLine } from "./unread-line"
+import { useConversation } from "./use-conversation"
 import { useReadMarking, type UnreadLine as UnreadLineFrom } from "./use-read-marking"
 
 import { RenameSessionDialog } from "@/components/rename-dialog"
@@ -109,7 +85,6 @@ import { BrokenCard, GoneNotice, ReadOnlyNotice, WorkerDisconnectedNotice } from
 import { SessionPrompt } from "./session-prompt"
 import { ModelPanel, ModelsLoadFailed } from "./model-panel"
 import { PermissionModePicker } from "./permission-mode"
-import { ToolGroup } from "./tool-group"
 import { LedgerButton, SessionLedgerSheet } from "./session-ledger"
 import { WorkspaceNotice } from "./workspace-notice"
 
@@ -128,20 +103,11 @@ export function SessionView({
   const { sessionId } = session
   const watch = useSessionWatch(sessionId)
   const { transcript, connection } = watch
-  // An agent: read-only to the user, who watches it and can stop its turn.
-  const agent = isAgentSession(session)
-  // Only to name the main session: not polled.
-  const mainSession = useSession(session.parentSessionId, { enabled: agent, poll: false }).data
   const outbox = useOutbox()
   const outboxMessages = useOutboxMessages(sessionId)
-  const developerMode = useDeveloperMode()
-  const events = useMemo(() => {
-    const all = withOutbox(transcript.events, outboxMessages)
-    // How the folder was made ready, and a turn's further failure lines, are details for developer mode.
-    // Where a session became read-only shows no row: the notice in the composer's place says it.
-    const rows = all.filter((e) => e.kind !== "session_read_only")
-    return developerMode ? rows : rows.filter((e) => !developerOnlyRow(e))
-  }, [transcript.events, outboxMessages, developerMode])
+  const all = useMemo(() => withOutbox(transcript.events, outboxMessages), [transcript.events, outboxMessages])
+  const conversation = useConversation(session, transcript, all)
+  const { events, busy, rows } = conversation
   // Messages the stream shows now leave the outbox (also once a send that
   // the stream answered first has finished).
   useEffect(() => {
@@ -179,8 +145,7 @@ export function SessionView({
   // A main session's agents, for the header's list, the links in its notes
   // and tool cards, and its delete dialog; polled once it has any or uses
   // its agent tools.
-  const agentList = useAgentSessions(sessionId, { enabled: !agent, live: usesAgents })
-  // Never read for an agent, which has no agents.
+  const agentList = useAgentSessions(sessionId, { live: usesAgents })
   const agents = useMemo(() => agentList.data ?? [], [agentList.data])
   // The project's main sessions, archived ones too, to link the ones its
   // notes and tool cards name (the list the sidebar polls anyway), once the
@@ -202,7 +167,8 @@ export function SessionView({
   const agentLinks = useMemo<AgentLinks>(
     () => ({
       projectId: project.projectId,
-      byName: new Map(agents.map((a) => [a.name, a.sessionId])),
+      mainSessionId: sessionId,
+      agents: new Set(agents.map((a) => a.name)),
       // Names are unique in a project; a session archived since the lists were read is in either.
       mainByName: new Map(
         [...(archivedList ?? []), ...(sessionList ?? [])]
@@ -210,17 +176,15 @@ export function SessionView({
           .map((s) => [s.name, s.sessionId]),
       ),
     }),
-    [project.projectId, agents, sessionList, archivedList],
+    [project.projectId, sessionId, agents, sessionList, archivedList],
   )
   const seenAgentEvents = useRef(agentEvents)
   const queryClientForAgents = useQueryClient()
   useEffect(() => {
-    if (agent || agentEvents === seenAgentEvents.current) return
+    if (agentEvents === seenAgentEvents.current) return
     seenAgentEvents.current = agentEvents
     invalidateAgentSessions(queryClientForAgents, sessionId)
-  }, [agent, agentEvents, queryClientForAgents, sessionId])
-  const [cards, updateCards] = useToolCards(sessionId)
-  const codeScroll = useMemo(() => codeScrollMemory(sessionId), [sessionId])
+  }, [agentEvents, queryClientForAgents, sessionId])
 
   const interrupt = useInterrupt()
   const removeSession = useSessionDelete(project.projectId)
@@ -310,13 +274,12 @@ export function SessionView({
   // The rename dialog, from the menu; a failure shows in it.
   const [renaming, setRenaming] = useState(false)
 
-  // Only a main session has a Ledger snapshot: an agent has no Ledger drawer or entry.
-  const ledger = agent ? undefined : session.ledger
+  const ledger = session.ledger
   useSessionLedgerFollows(sessionId, ledger?.updatedAtUnixMs ?? 0)
 
   const devices = useDevices()
   const composer = useRef<HTMLDivElement>(null)
-  const conversation = useRef<HTMLDivElement>(null)
+  const conversationRef = useRef<HTMLDivElement>(null)
   // After an action that hands the turn back to the user: a ring only when
   // the action came from the keyboard, and not at all after a touch, where
   // focusing a text field would pop up the on-screen keyboard.
@@ -376,20 +339,12 @@ export function SessionView({
   // the server no longer counts the request (`approvalNoLongerPending`).
   const lapsed = (approval: ApprovalRequest) => approvalNoLongerPending(approval, session)
 
-  const busy = turnRunning(transcript, session)
-  // The running turn's tool calls one by one, open; those of turns that
-  // ended in groups, closed (see tool-groups.ts and tool-cards.ts). A turn
-  // whose end never reached the stream ends when the server says so.
-  const openTurn = busy ? transcript.openTurnEvents : null
-  const rows = useMemo(() => conversationRows(events, openTurn), [events, openTurn])
   // The session stays read while the page shows it; the unread line marks
   // where the page found it read up to, and stays with its message.
-  // An agent is never unread: its page marks nothing.
-  const reading = useReadMarking({ session, fresh, lastSeq: transcript.lastSeq, enabled: !agent })
+  const reading = useReadMarking({ session, fresh, lastSeq: transcript.lastSeq })
   const [pin, setPin] = useState<{ line: UnreadLineFrom; seq: number } | null>(null)
   const pinned = pin && pin.line === reading.line ? pin.seq : null
-  // An agent is never unread: no line.
-  const unreadAt = reading.line && !agent
+  const unreadAt = reading.line
     ? unreadLineRow(
         rows,
         { first: (id) => firstSeqOf(transcript, id), request: (id) => transcript.requests.get(id) },
@@ -398,7 +353,7 @@ export function SessionView({
       )
     : null
   // Pinned to its message's seq once found.
-  if (reading.line && unreadAt && pinned === null && !agent) {
+  if (reading.line && unreadAt && pinned === null) {
     setPin({ line: reading.line, seq: unreadAt.seq })
   }
   // Marked unread from its own page, the session would be read again at
@@ -415,30 +370,6 @@ export function SessionView({
         setActionError(error)
       })
   }
-  // Developer mode: message times always, and each API request's cache use.
-  const lines = useMemo(() => (developerMode ? requestLines(rows) : null), [developerMode, rows])
-  // And each keepalive attempt, after the row it followed.
-  const keepalives = useMemo(
-    () => (developerMode ? anchoredLines(rows, transcript.keepalives) : null),
-    [developerMode, rows, transcript.keepalives],
-  )
-  // And each Codex turn's usage (Codex reports it per turn, not per request).
-  const codexTurns = useMemo(
-    () => (developerMode ? anchoredLines(rows, transcript.codexTurns) : null),
-    [developerMode, rows, transcript.codexTurns],
-  )
-  const keepaliveRows = (at: number) =>
-    (keepalives?.get(at) ?? []).map((attempt) => (
-      <DevOnly block key={`keepalive:${attempt.seq}`} className={cn("w-fit max-w-full", at >= 0 && "-mt-4")}>
-        <KeepaliveAttemptLine attempt={attempt} />
-      </DevOnly>
-    ))
-  const last = events.at(-1)
-  const streamingText = last?.kind === "assistant_text" && last.streaming && last.text !== ""
-  const lastIsTool =
-    (last?.kind === "tool_call" && (last.status === "running" || last.status === "awaiting_approval")) ||
-    (last?.kind === "question" && !last.async && (last.status === "asked" || last.status === "pending"))
-  const showWorking = busy && !streamingText && !lastIsTool
   // The folder isn't ready: no turn runs, messages wait. The latest of
   // GetSession and the stream says how far it is.
   const workspace = currentWorkspace(session.workspace, transcript.workspace)
@@ -524,6 +455,31 @@ export function SessionView({
     return disconnected
   }
 
+  const rowActions: ConversationRowActions = {
+    actionsDisabledReason: disconnected,
+    approvalDisabledReason: approvalBlocked,
+    questionDisabledReason: questionBlocked,
+    interruptedActions: (eventId) =>
+      eventId === interruptId
+        ? {
+            onRetry: () => {
+              const message = interruptedTurnMessage(events)
+              if (message !== null) send(message.text, message.attachments)
+              focusComposer()
+            },
+            onContinue: () => {
+              send(t("session.continuePrompt"), [])
+              focusComposer()
+            },
+            disabledReason: disconnected,
+          }
+        : undefined,
+    // A model the session's provider refused goes as the one chosen since.
+    onRetrySend: (clientMsgId) => void outbox.retry(clientMsgId, choice).catch(() => {}),
+    onDecide: (approvalId, approve) => act(resolveApproval, { sessionId, approvalId, approve }),
+    onResolveQuestion: resolveQuestion,
+  }
+
   // Background tasks: the header's list, Stop, and the preview of their output.
   const stopTask = useStopBackgroundTask()
   const listed = useMemo(() => listedTasks(transcript.bgtasks), [transcript.bgtasks])
@@ -564,7 +520,7 @@ export function SessionView({
       session.serverState === "running" ||
       listed.some((task) => task.status === "running") ||
       agents.some((a) => agentRowState(a) === "running"),
-    agents: agent ? 0 : agentList.data?.length,
+    agents: agentList.data?.length,
   }
   // A new session in the same project, on the same device and in the same
   // location: the project's new session page, with that location chosen.
@@ -594,8 +550,9 @@ export function SessionView({
   }
 
   return (
-    // "#12" in the messages is an issue of the session's project; plain
-    // text while the project's issues are off (reading them would fail).
+    <>
+    {/* "#12" in the messages is an issue of the session's project; plain
+        text while the project's issues are off (reading them would fail). */}
     <IssueProjectContext.Provider value={project.ledgerAndIssues ? project.projectId : null}>
     <AgentLinksContext.Provider value={agentLinks}>
     <BgTaskContext.Provider value={bgTaskView}>
@@ -603,9 +560,9 @@ export function SessionView({
       <CodePreviewProvider live={(preview) => liveTaskPreview(preview, transcript.bgtasks, t)}>
         {/* Attachments and Library references in the messages and the composer open in tabs beside the conversation. */}
         {/* A main session's terminals are tabs of the panel. */}
-        <TerminalSession sessionId={sessionId} enabled={!agent} blocker={deviceBlocker}>
+        <TerminalSession sessionId={sessionId} blocker={deviceBlocker}>
         {/* And its working directory on the device, as the Files tab. */}
-        <SessionFiles sessionId={sessionId} title={session.title} device={session.device} cwd={session.cwd} enabled={!agent} blocker={deviceBlocker} busy={busy}>
+        <SessionFiles sessionId={sessionId} title={session.title} device={session.device} cwd={session.cwd} blocker={deviceBlocker} busy={busy}>
         {/* Its composer, where the Files tab puts a path; why it can't be typed in, in its own words. */}
         <ComposerTargetProvider
           reason={
@@ -618,7 +575,7 @@ export function SessionView({
                   : null
           }
         >
-        <TabPanelLayout sessionId={sessionId} agent={agent}>
+        <TabPanelLayout sessionId={sessionId}>
         <div className="relative flex h-full min-h-0 flex-col">
           <PageHeader
             floating
@@ -649,20 +606,6 @@ export function SessionView({
             <span className="hidden text-muted-foreground @2xl:inline" aria-hidden>
               /
             </span>
-            {agent && (
-              <>
-                <Link
-                  to={sessionPath({ sessionId: session.parentSessionId, projectId: project.projectId })}
-                  className="hidden max-w-48 shrink truncate rounded-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 @3xl:inline"
-                  data-main-session-link
-                >
-                  {mainSession ? sessionTitle(mainSession.title) : session.parentSessionId}
-                </Link>
-                <span className="hidden text-muted-foreground @3xl:inline" aria-hidden>
-                  /
-                </span>
-              </>
-            )}
             {/* The title is the session's menu, as its trigger covers it. */}
             <div
               ref={menuTrigger}
@@ -687,20 +630,15 @@ export function SessionView({
                     target={deleteTarget}
                     archived={session.archivedAtUnixMs > 0}
                     onRename={() => setRenaming(true)}
-                    {...(agent
-                      ? {}
-                      : {
-                          onArchive: (archive: boolean) => act(setArchived, { sessionIds: [sessionId], archived: archive }),
-                          archiveHint: agents.length > 0 ? t("session.agents.archiveHint") : undefined,
-                          // An archived session shows no unread anywhere, so it can't be marked.
-                          onMarkUnread: session.archivedAtUnixMs > 0 ? undefined : markUnread,
-                        })}
+                    onArchive={(archive: boolean) => act(setArchived, { sessionIds: [sessionId], archived: archive })}
+                    archiveHint={agents.length > 0 ? t("session.agents.archiveHint") : undefined}
+                    // An archived session shows no unread anywhere, so it can't be marked.
+                    onMarkUnread={session.archivedAtUnixMs > 0 ? undefined : markUnread}
                   />
                 </>
               )}
             </div>
             {session.name && <SessionNameChip name={session.name} />}
-            {agent && <AgentMark codex={session.agent === "codex"} />}
             {session.archivedAtUnixMs > 0 && <ArchivedMark />}
           </PageHeader>
           <RenameSessionDialog
@@ -731,158 +669,43 @@ export function SessionView({
             {announcement}
           </span>
 
-          <CodeScrollContext.Provider value={codeScroll}>
-            <AlwaysShowMessageActions value={developerMode}>
-              {/* Paths written in it open in a file's tab on ⌘/Ctrl+click (a main session's page). */}
-              {!agent && <TextPathLinks target={conversation} />}
-              {/* A path written as inline code in a message opens on a plain click (a main session's page). */}
-              <CodePathsProvider>
-              <div ref={conversation} className="contents" data-conversation>
-              <Conversation className="min-h-0">
-                {/* content-size: the content size setting (index.css). The
-                    side padding is in rem, the composer's px-4 at any content
-                    size, so the column's edges line up with the composer's. */}
-                <ConversationContent
-                  className={cn(
-                    CONVERSATION_COLUMN,
-                    CONVERSATION_GAP,
-                    "content-size mx-auto w-full max-w-3xl px-[1rem] pt-18 pb-16",
-                  )}
-                >
-                  {events.length === 0 ? null : (
-                    rows.flatMap((row, index) => {
-                      // Each request's line right under the row it ends in,
-                      // as rows of their own: the row's element stays as it is.
-                      const after = [
-                        ...(lines?.get(index) ?? []).map((line) => (
-                          <DevOnly block key={`request:${line.id}`} className="-mt-4 w-fit max-w-full">
-                            <RequestUsageLine line={line} />
-                          </DevOnly>
-                        )),
-                        ...(codexTurns?.get(index) ?? []).map((turn) => (
-                          <DevOnly block key={`codex-turn:${turn.seq}`} className="-mt-4 w-fit max-w-full">
-                            <CodexTurnUsageLine turn={turn} model={session.model} />
-                          </DevOnly>
-                        )),
-                        ...keepaliveRows(index),
-                      ]
-                      // The unread line before its message, as a row of its own too.
-                      const before = [
-                        ...(index === 0 ? keepaliveRows(-1) : []),
-                        ...(unreadAt?.index === index ? [<UnreadLine key="unread-line" />] : []),
-                      ]
-                      if (row.kind === "tool_group") {
-                        return [
-                          ...before,
-                          <ToolGroup
-                            key={row.id}
-                            id={row.id}
-                            agent={session.agent}
-                            items={row.items}
-                            toolCalls={row.toolCalls}
-                            open={groupOpen(cards, row)}
-                            onOpenChange={(open) => updateCards((s) => setGroupOpen(s, row.id, open))}
-                            itemOpen={(item) => itemOpen(cards, item, false)}
-                            onItemOpenChange={(item, open) => updateCards((s) => setItemOpen(s, item.id, open, false))}
-                          />,
-                          ...after,
-                        ]
-                      }
-                      const { event, live } = row
-                      const card =
-                        event.kind === "tool_call" || event.kind === "reasoning" || codexCardOpens(event)
-                      // A Codex session's events go through the Codex renderer.
-                      const Item = session.agent === "codex" ? CodexEventItem : EventItem
-                      return [
-                        ...before,
-                        <Item
-                          key={event.id}
-                          event={event}
-                          agent={session.agent}
-                          open={card ? itemOpen(cards, event, live) : undefined}
-                          onOpenChange={card ? (open) => updateCards((s) => setItemOpen(s, event.id, open, live)) : undefined}
-                          onPreview={() => updateCards((s) => previewOpened(s, event.id, openTurn))}
-                          projectId={project.projectId}
-                          deviceName={session.device}
-                          actionsDisabledReason={disconnected}
-                          approvalDisabledReason={approvalBlocked}
-                          questionDisabledReason={questionBlocked}
-                          turnRunning={busy}
-                          interruptedActions={
-                            event.id === interruptId && !agent
-                              ? {
-                                  onRetry: () => {
-                                    const message = interruptedTurnMessage(events)
-                                    if (message !== null) send(message.text, message.attachments)
-                                    focusComposer()
-                                  },
-                                  onContinue: () => {
-                                    send(t("session.continuePrompt"), [])
-                                    focusComposer()
-                                  },
-                                  disabledReason: disconnected,
-                                }
-                              : undefined
-                          }
-                          onRetrySend={(clientMsgId) => {
-                            // A model the session's provider refused goes as the one chosen since.
-                            outbox.retry(clientMsgId, choice).catch(() => {})
-                          }}
-                          onDecide={(approvalId, approve) => act(resolveApproval, { sessionId, approvalId, approve })}
-                          onResolveQuestion={resolveQuestion}
-                        />,
-                        ...after,
-                      ]
-                    })
-                  )}
-                  <KeepPlaceOnRegroup turn={openTurn === null ? null : transcript.turnNo} />
-                  <ScrollToUnreadLine opening={reading.line?.opened && !agent ? reading.line.readSeq : null} />
-                  {showsTurnFailure(transcript, session, busy) && <TurnErrorRow scope="turn" message="" code="" agent={session.agent} />}
-                  {/* A typed /compact compacts before its turn starts. */}
-                  {transcript.activity ? (
-                    <ActivityLine activity={transcript.activity} />
-                  ) : (
-                    showWorking && (
-                      <div className="text-sm">
-                        <Shimmer>{t("session.working")}</Shimmer>
-                      </div>
-                    )
-                  )}
-                  {/* In the conversation, at its end: the line recording the outcome takes its place. */}
-                  {waitsForFolder && (
-                    <WorkspaceNotice
-                      workspace={workspace}
-                      retryDisabledReason={disconnected}
-                      retrying={retryWorkspace.isPending}
-                      onRetry={() => {
-                        setActionError(null)
-                        retryWorkspace.mutate({ sessionId }, { onError: setActionError, onSuccess: focusComposer })
-                      }}
-                    />
-                  )}
-                  {waiting && (
-                    <QueueNotice
-                      queue={queueReason}
-                      agent={session.agent}
-                      model={session.model}
-                      onChooseModel={disconnected === null ? () => openModels(true) : undefined}
-                    />
-                  )}
-                  {/* A message just sent that wasn't kept says so before the session's own flag arrives. */}
-                  {(session.viewTruncated || outboxMessages.some((m) => m.delivery === "not_kept")) && (
-                    <p className="flex items-start gap-1.5 text-xs text-muted-foreground">
-                      <FileWarningIcon className="line-icon-3" aria-hidden />
-                      {t("session.viewFull")}
-                    </p>
-                  )}
-                </ConversationContent>
-                <ConversationScrollButton aria-label={t("session.scrollToLatest")} />
-                <KeepBottomOnShrink />
-              </Conversation>
-              </div>
-              </CodePathsProvider>
-            </AlwaysShowMessageActions>
-          </CodeScrollContext.Provider>
+          {/* Paths written in it open in a file's tab on ⌘/Ctrl+click. */}
+          <TextPathLinks target={conversationRef} />
+          {/* A path written as inline code in a message opens on a plain click. */}
+          <CodePathsProvider>
+            <div ref={conversationRef} className="contents" data-conversation>
+              <SessionConversation
+                session={session}
+                transcript={transcript}
+                conversation={conversation}
+                projectId={project.projectId}
+                actions={rowActions}
+                unreadIndex={unreadAt?.index ?? null}
+                queue={
+                  waiting
+                    ? { state: queueReason, onChooseModel: disconnected === null ? () => openModels(true) : undefined }
+                    : null
+                }
+                // A message just sent that wasn't kept says so before the session's own flag arrives.
+                viewFull={session.viewTruncated || outboxMessages.some((m) => m.delivery === "not_kept")}
+                className="pt-18 pb-16"
+              >
+                <ScrollToUnreadLine opening={reading.line?.opened ? reading.line.readSeq : null} />
+                {/* In the conversation, at its end: the line recording the outcome takes its place. */}
+                {waitsForFolder && (
+                  <WorkspaceNotice
+                    workspace={workspace}
+                    retryDisabledReason={disconnected}
+                    retrying={retryWorkspace.isPending}
+                    onRetry={() => {
+                      setActionError(null)
+                      retryWorkspace.mutate({ sessionId }, { onError: setActionError, onSuccess: focusComposer })
+                    }}
+                  />
+                )}
+              </SessionConversation>
+            </div>
+          </CodePathsProvider>
 
           <div ref={composer} className="mx-auto flex w-full max-w-3xl shrink-0 flex-col gap-2 px-4 pb-4">
             {actionError !== null && (
@@ -893,23 +716,6 @@ export function SessionView({
             {notice}
             {watch.gone ? (
               <GoneNotice />
-            ) : agent ? (
-              <AgentComposerNotice
-                mainName={mainSession?.name ?? ""}
-                mainPath={sessionPath({ sessionId: session.parentSessionId, projectId: project.projectId })}
-                shutDown={
-                  agentRowState(session) === "shut_down" ||
-                  transcript.events.some((e) => e.kind === "session_read_only" && e.reason === "shutdown")
-                }
-                threadLost={
-                  session.agentInfo?.codexThreadLost === true ||
-                  transcript.events.some((e) => e.kind === "session_read_only" && e.reason === "codex_thread_lost")
-                }
-                readOnly={readOnly}
-                busy={busy}
-                stopDisabledReason={disconnected}
-                onStop={() => act(interrupt, { sessionId })}
-              />
             ) : readOnly ? (
               <ReadOnlyNotice onNewSession={newSessionHere} />
             ) : (
@@ -1004,39 +810,16 @@ export function SessionView({
     </BgTaskContext.Provider>
     </AgentLinksContext.Provider>
     </IssueProjectContext.Provider>
-  )
-}
-
-/**
- * What the session does that only the CLI's live notices tell, in the
- * place of "Working…", with or without a turn running: compacting the
- * context, or retrying the API (why, and which attempt; the HTTP status on
- * hover).
- */
-function ActivityLine({ activity }: { activity: LiveActivity }) {
-  const { t } = useTranslation()
-  if (activity.kind === "compacting") {
-    return (
-      <div className="text-sm" data-activity="compacting">
-        <Shimmer>{t("session.activity.compacting")}</Shimmer>
-      </div>
-    )
-  }
-  const hover = [
-    activity.errorStatus !== null && t("session.activity.httpStatus", { status: activity.errorStatus }),
-    activity.error,
-  ]
-    .filter(Boolean)
-    .join(" · ")
-  return (
-    <div className="text-sm" title={hover || undefined} data-activity="retry">
-      <Shimmer>
-        {t(`session.activity.retry.${retryReason(activity.error)}`, {
-          attempt: activity.attempt,
-          max: activity.maxRetries,
-        })}
-      </Shimmer>
-    </div>
+    {/* Outside the page's providers: the dialog has no tab panel, terminals or files. */}
+    <AgentDialog
+      project={project}
+      mainSession={session}
+      agents={agentList.data}
+      agentsCurrent={agentList.isFetchedAfterMount && !agentList.isFetching && agentList.status === "success"}
+      refetchAgents={() => void agentList.refetch()}
+      links={agentLinks}
+    />
+    </>
   )
 }
 
@@ -1059,13 +842,6 @@ function useWorkspaceAnnouncement(workspace: WorkspaceStatus | undefined, waits:
   return ""
 }
 
-/** A failed answer or dismissal of a question, told apart from other actions. */
-class QuestionResolveError extends Error {
-  constructor(readonly error: unknown) {
-    super("question resolve failed")
-  }
-}
-
 /** Beside an archived session's title. */
 function ArchivedMark() {
   const { t } = useTranslation()
@@ -1078,104 +854,6 @@ function ArchivedMark() {
       <ArchiveIcon className="size-3.5" aria-hidden />
       <span className="max-sm:sr-only">{t("session.archivedMark")}</span>
     </span>
-  )
-}
-
-/** Why a session action failed, by the server's answer. */
-function actionErrorMessage(error: unknown): string {
-  if (error instanceof QuestionResolveError) {
-    // Dismissed elsewhere, superseded, or expired as the session became read-only: the stream will say which.
-    if (isApiError(error.error, "failed_precondition")) return i18n.t("session.question.noLongerPending")
-    return actionErrorMessage(error.error)
-  }
-  // Read-only, no longer broken, an approval already decided: the view is behind.
-  if (isApiError(error, "failed_precondition")) return i18n.t("session.actionError.stale")
-  if (isApiError(error, "not_found")) return i18n.t("session.actionError.gone")
-  return errorMessage(error)
-}
-
-/**
- * When a banner or notice takes room from the conversation, a view that was
- * at the bottom stays there, so the latest messages don't slide out of sight.
- */
-function KeepBottomOnShrink() {
-  const { scrollRef } = useStickToBottomContext()
-  useEffect(() => {
-    const element = scrollRef.current
-    if (!element) return
-    let height = element.clientHeight
-    const observer = new ResizeObserver(() => {
-      const before = height
-      height = element.clientHeight
-      const wasAtBottom = element.scrollHeight - element.scrollTop - before <= 8
-      if (height < before && wasAtBottom) element.scrollTop = element.scrollHeight
-    })
-    // The border box: the conversation pads the end of the view's content
-    // box while it holds a clicked card in place.
-    observer.observe(element, { box: "border-box" })
-    return () => observer.disconnect()
-  }, [scrollRef])
-  return null
-}
-
-/**
- * Why the session waits for a worker, and what to do about it: the
- * providers on the Devices page for a provider's limit, secrets or used-up
- * quota (with when the earliest window resets, counting down, its time on
- * hover), the workers there for a missing agent or provider, another model
- * for one no provider offers.
- */
-function QueueNotice({
-  queue,
-  agent,
-  model,
-  onChooseModel,
-}: {
-  queue: QueueState
-  /** The session's agent kind: a missing agent or provider names its product. */
-  agent: AgentKind
-  model: string
-  onChooseModel?: () => void
-}) {
-  const { t } = useTranslation()
-  const nameOf = useModelNames()
-  const { reason } = queue
-  const now = useSeconds(reason === "quota_exhausted", serverNow, 30_000)
-  if (reason === "unspecified") return <p className="text-sm text-muted-foreground">{t("session.queued")}</p>
-  const action = "rounded-sm text-foreground underline underline-offset-4 outline-none hover:text-primary focus-visible:ring-2 focus-visible:ring-ring/50"
-  const fix = queueReasonFix(reason)
-  const name = nameOf(model)
-  const text = queueReasonText(reason, agent, name.name, queue.resetsAtUnixMs, now)
-  const choose = reason === "model_unavailable" && onChooseModel !== undefined
-  return (
-    <p role="status" data-queue-reason={reason} className="flex items-start gap-2 text-sm text-muted-foreground">
-      <HourglassIcon className="line-icon-3.5" aria-hidden />
-      <span className="min-w-0" title={reason === "model_unavailable" ? name.modelId : queueResetsTitle(queue)}>
-        {text}
-        {/* No space after Chinese punctuation, nor without an action after it. */}
-        {(fix !== null || choose) && !/[。！？]$/.test(text) ? " " : ""}
-        {fix === "providers" && (
-          <Link to="/devices#providers" className={action}>
-            {t("session.queue.openProviders")}
-          </Link>
-        )}
-        {fix === "devices" && (
-          <Link to="/devices" className={action}>
-            {t("session.queue.openDevices")}
-          </Link>
-        )}
-        {fix === "library" && (
-          <Link to={LIBRARY_SESSIONS_PATH} className={action}>
-            {t("session.queue.openLibrary")}
-          </Link>
-        )}
-        {choose && (
-          <button type="button" className={action} onClick={onChooseModel}>
-            {t("session.queue.chooseModel")}
-          </button>
-        )}
-      </span>
-    </p>
   )
 }
 

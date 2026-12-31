@@ -1,10 +1,11 @@
 // @vitest-environment happy-dom
-import { act, cleanup, fireEvent, screen } from "@testing-library/react"
+import { act, cleanup, fireEvent, screen, within } from "@testing-library/react"
 import { createMemoryRouter, RouterProvider } from "react-router"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { ApiError } from "@/api/errors"
 import { addSettingsDemo, SETTINGS_DEMO_ID } from "@/api/mock/conversation-seeds"
+import { TEAM_MAIN_ID } from "@/api/mock/agent-team"
 import { addTeamDemo, SEED_OWNER_ID, seedState, type MockState } from "@/api/mock/state"
 import type { CircusClient, SessionDetails, SessionService } from "@/api/types"
 import { SidebarProvider } from "@/components/ui/sidebar"
@@ -355,11 +356,13 @@ describe("the CLI's notices", () => {
 })
 
 describe("an agent", () => {
-  it("has neither control: its permission mode and speed are fixed at creation", async () => {
+  it("has neither control in its dialog: its permission mode and speed are fixed at creation", async () => {
     const state = seedState()
     addTeamDemo(state, Date.now())
-    await renderSession("agent-opus-review", { state })
-    expect(screen.queryByRole("combobox", { name: "Permission mode of the session" })).toBeNull()
-    expect(document.querySelector("[data-model-panel-trigger]")).toBeNull()
+    await renderSession(`${TEAM_MAIN_ID}?agent=opus-12-review`, { state })
+    const dialog = document.querySelector<HTMLElement>("[data-agent-dialog]")!
+    expect(dialog).toBeTruthy()
+    expect(within(dialog).queryByRole("combobox", { name: "Permission mode of the session" })).toBeNull()
+    expect(dialog.querySelector("[data-permission-mode], textarea")).toBeNull()
   })
 })

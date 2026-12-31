@@ -4,7 +4,7 @@
 // panel is shown and the session doesn't keep the sidebar; opening it while
 // only the panel collapses it sets the session's flag. Per session (another
 // session, from the sidebar, the floating list or a link, applies its own
-// at once), kept across a reload, on an agent's page too; the user's own
+// at once), kept across a reload; the user's own
 // setting (its cookie) is never written by the automatic collapse.
 import { cleanup, fireEvent, screen, within } from "@testing-library/react"
 import { createMemoryRouter, RouterProvider, useParams } from "react-router"
@@ -16,11 +16,11 @@ import { advance, renderWithBackend } from "@/test/render"
 
 import { AppShell } from "./app-shell"
 
-/** A session's page: its panel and the title row's toggle; `agent-*` ids are agents' pages. */
+/** A session's page: its panel and the title row's toggle. */
 function SessionPage() {
   const { sessionId } = useParams()
   return (
-    <TabPanelLayout key={sessionId} sessionId={sessionId!} agent={sessionId!.startsWith("agent-")}>
+    <TabPanelLayout key={sessionId} sessionId={sessionId!}>
       <h1>{sessionId}</h1>
       <TabPanelToggle />
     </TabPanelLayout>
@@ -209,13 +209,6 @@ describe("the sidebar beside a session's tab panel", () => {
   it("doesn't keep a session whose panel has no tabs and no flag", async () => {
     await renderShell("/p/circus/s/web-vite")
     expect(stored("web-vite")).toBeUndefined()
-  })
-
-  it("holds on an agent's page, whose panel has previews only", async () => {
-    keep({ "agent-review": { shown: true, tabs: [preview], order: ["p1"] } })
-    await renderShell("/p/circus/s/agent-review")
-    expect(panelShown()).toBe(true)
-    expect(sidebarState()).toBe("collapsed")
   })
 
   it("is the same with the panel maximized", async () => {

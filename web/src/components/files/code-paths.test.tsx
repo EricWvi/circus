@@ -84,21 +84,17 @@ function Conversation({ markdown }: { markdown: string }) {
   )
 }
 
-async function renderPage({ agent = false, markdown = MARKDOWN } = {}) {
+async function renderPage({ markdown = MARKDOWN } = {}) {
   const conversation = (
-    <TabPanelLayout sessionId={SESSION} agent={agent}>
+    <TabPanelLayout sessionId={SESSION}>
       <Conversation markdown={markdown} />
     </TabPanelLayout>
   )
   await renderWithBackend(
     <MemoryRouter>
-      {agent ? (
-        conversation
-      ) : (
-        <SessionFilesInfoProvider info={{ sessionId: SESSION, title: "Vite", device: "mac", cwd, blocker: null, turnsEnded: 0 }}>
-          {conversation}
-        </SessionFilesInfoProvider>
-      )}
+      <SessionFilesInfoProvider info={{ sessionId: SESSION, title: "Vite", device: "mac", cwd, blocker: null, turnsEnded: 0 }}>
+        {conversation}
+      </SessionFilesInfoProvider>
     </MemoryRouter>,
     { state: seedState() },
   )
@@ -175,12 +171,6 @@ describe("a path written as inline code in a message", () => {
     expect(plain.hasAttribute("role")).toBe(false)
     expect(plain.hasAttribute("tabindex")).toBe(false)
     for (const name of plain.classList) expect(code.classList.contains(name)).toBe(true)
-  })
-
-  it("marks none on an agent's page", async () => {
-    await renderPage({ agent: true })
-    expect(marked()).toEqual([])
-    expect(document.querySelectorAll("code[role=link]")).toHaveLength(0)
   })
 
   it("opens the file's tab at its line on a plain click", async () => {

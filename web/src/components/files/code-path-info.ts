@@ -11,7 +11,7 @@ export interface CodePathOpener {
   open: (tabPath: string, line?: number) => void
 }
 
-/** The page's opener: null on an agent's page. */
+/** The page's opener: null where there is no `CodePathsProvider` (an agent's dialog). */
 export const PageOpener = createContext<CodePathOpener | null>(null)
 /** The opener where inline code counts (a message's content), null elsewhere. */
 export const ScopeOpener = createContext<CodePathOpener | null>(null)

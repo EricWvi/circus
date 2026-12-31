@@ -73,10 +73,10 @@ function keep(panel: { order: string[]; selected: string | null; tabs?: unknown[
 }
 const stored = () => JSON.parse(localStorage.getItem(TAB_PANEL_STORAGE_KEY) ?? "{}")["web-vite"]
 
-async function renderPanel(agent = false) {
+async function renderPanel() {
   await renderWithBackend(
     <MemoryRouter>
-      <TabPanelLayout sessionId="web-vite" agent={agent}>
+      <TabPanelLayout sessionId="web-vite">
         <div data-testid="conversation">
           <TabPanelToggle />
         </div>
@@ -108,7 +108,7 @@ async function renderWithFiles() {
   })
   await renderWithBackend(
     <MemoryRouter>
-      <SessionFiles sessionId="web-vite" title="Vite" device="mac" cwd="/home/eric/src/circus" enabled blocker={null} busy={false}>
+      <SessionFiles sessionId="web-vite" title="Vite" device="mac" cwd="/home/eric/src/circus" blocker={null} busy={false}>
         <TabPanelLayout sessionId="web-vite">
           <TabPanelToggle />
         </TabPanelLayout>
@@ -206,16 +206,6 @@ describe("a tab's menu", () => {
     fireEvent.keyDown(tab, { key: "ContextMenu" })
     await advance(50)
     expect(screen.getByRole("menu").getAttribute("data-tab-menu")).toBe("b")
-  })
-
-  it("shows on an agent's page, which has preview tabs only", async () => {
-    keep({
-      order: ["p"],
-      selected: "p",
-      tabs: [{ id: "p", kind: "preview", origin: { itemId: "i1", name: "notes.md" }, view: { ref: { itemId: "i1", name: "notes.md" } } }],
-    })
-    await renderPanel(true)
-    expect(items(await openMenu("notes.md"))).toHaveLength(5)
   })
 })
 

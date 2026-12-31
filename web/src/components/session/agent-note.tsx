@@ -18,7 +18,7 @@ import type { AgentNotification, AgentStopStatus } from "@/lib/agent-sessions"
 import { noteSpeedText } from "@/lib/agent-speed"
 import { cn } from "@/lib/utils"
 
-import { useSessionNamePath } from "./agent-context"
+import { useSessionNameLink } from "./agent-context"
 
 const statusIcons: Record<AgentStopStatus, typeof CircleCheckIcon> = {
   completed: CircleCheckIcon,
@@ -30,16 +30,17 @@ const statusIcons: Record<AgentStopStatus, typeof CircleCheckIcon> = {
 }
 
 /**
- * A session's name (an agent's, or another main session's), linked to its
- * page while the main session's view knows it.
+ * A session's name (an agent's, or another main session's), linked while
+ * the main session's view knows it: an agent's opens its dialog, a main
+ * session's its page.
  */
 export function SessionName({ name, className }: { name: string; className?: string }) {
-  const path = useSessionNamePath(name)
+  const link = useSessionNameLink(name)
   const text = <span className={cn("font-mono", className)}>{name}</span>
-  if (!path) return text
+  if (!link) return text
   return (
     <Link
-      to={path}
+      {...link}
       className={cn(
         "rounded-sm font-mono text-foreground underline decoration-muted-foreground/50 underline-offset-4 outline-none hover:decoration-foreground focus-visible:ring-2 focus-visible:ring-ring/50",
         className,
@@ -53,7 +54,7 @@ export function SessionName({ name, className }: { name: string; className?: str
 
 /**
  * An agent's agent_stopped note in its main session's view: a compact card
- * naming the agent (linked to its page) and how its turn ended, a quiet
+ * naming the agent (opening its dialog) and how its turn ended, a quiet
  * line when the turn ran at another speed than the agent asked for, and
  * its final reply collapsed below (Markdown).
  */

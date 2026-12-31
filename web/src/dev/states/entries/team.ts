@@ -106,7 +106,6 @@ export const teamEntries: Entry[] = [
       "session.agents.state.read_only",
       "session.queue.quota_exhausted",
       "session.queue.quotaResetsIn",
-      "session.agents.codexMark",
       "session.agents.threadLost",
       "session.agents.state.broken",
       "models.speeds.fast",
@@ -134,54 +133,86 @@ export const teamEntries: Entry[] = [
     ],
   },
   {
-    id: "team.agentPages",
+    id: "team.agentDialog",
     category: "team",
-    title: { en: "Agent pages", zh: "Agent 页面" },
+    title: { en: "Agent dialog", zh: "Agent 对话框" },
     presets: ["team"],
-    route: "/p/circus/s/agent-docs-sweep",
+    narrow: true,
+    route: "/p/circus/s/agent-team?agent=docs-sweep",
     keys: [
-      "session.agentPage.mark",
-      "session.agentPage.codexMark",
       "session.agentPage.onlyMain",
       "session.agentPage.stop",
       "session.agentPage.shutDown",
       "session.agentPage.codexThreadLost",
+      "session.agentPage.readOnly",
+      "session.agents.state.idle",
+      "session.agents.state.running",
+      "session.agents.state.queued",
+      "session.agents.state.shut_down",
+      "session.agents.state.broken",
+      "session.agents.state.read_only",
+      "session.name.copy",
       "session.queue.quota_exhausted",
       "session.queue.quotaResetsIn",
       "session.queue.openProviders",
       "session.fromMainSession",
       "session.turnFailed",
-      "session.agentPage.readOnly",
-      "session.broken.title",
       "session.turnStopped",
       "session.agentNote.status.stopped",
-      "session.rename",
-      "session.delete.menu",
     ],
+    play: async (p) => {
+      await p.find("dialog")
+    },
     subStates: [
-      { id: "running", title: { en: "Running, with Stop", zh: "运行中，可停止" }, route: "/p/circus/s/agent-opus-review" },
-      { id: "queued", title: { en: "Queued, quota used up", zh: "排队，额度已用完" }, route: "/p/circus/s/agent-e2e-flaky" },
-      { id: "shutDown", title: { en: "Shut down", zh: "已关停" }, route: "/p/circus/s/agent-quic" },
-      { id: "codex", title: { en: "Codex agent", zh: "Codex agent" }, route: "/p/circus/s/agent-thumb-cache" },
-      { id: "codexLost", title: { en: "Codex thread lost", zh: "Codex 线程丢失" }, route: "/p/circus/s/agent-codex-legacy" },
-      { id: "broken", title: { en: "Broken", zh: "已损坏" }, route: "/p/circus/s/agent-migration-review" },
-      { id: "historyFull", title: { en: "History full", zh: "历史已满" }, route: "/p/circus/s/agent-log-scan" },
+      { id: "running", title: { en: "Running, with Stop", zh: "运行中，可停止" }, route: "/p/circus/s/agent-team?agent=opus-12-review" },
+      { id: "queued", title: { en: "Queued, quota used up", zh: "排队，额度已用完" }, route: "/p/circus/s/agent-team?agent=e2e-flaky" },
+      { id: "shutDown", title: { en: "Shut down", zh: "已关停" }, route: "/p/circus/s/agent-team?agent=spike-quic" },
+      { id: "codex", title: { en: "Codex agent", zh: "Codex agent" }, route: "/p/circus/s/agent-team?agent=thumb-cache" },
+      { id: "codexLost", title: { en: "Codex thread lost", zh: "Codex 线程丢失" }, route: "/p/circus/s/agent-team?agent=codex-migrate" },
+      { id: "broken", title: { en: "Broken", zh: "已损坏" }, route: "/p/circus/s/team-calls?agent=migration-review" },
+      { id: "historyFull", title: { en: "History full", zh: "历史已满" }, route: "/p/circus/s/team-calls?agent=log-scan" },
       {
-        id: "menu",
-        title: { en: "Agent menu: Rename and Delete only", zh: "Agent 菜单：只有重命名和删除" },
+        id: "phone",
+        title: { en: "On a phone (view it 390 px wide)", zh: "手机上（以 390 px 宽查看）" },
+        route: "/p/circus/s/agent-team?agent=opus-12-review",
+      },
+      {
+        id: "loading",
+        title: { en: "Loading (turn on the slow network)", zh: "加载中（打开慢速网络）" },
+        route: "/p/circus/s/agent-team?agent=thumb-cache",
+        // What shows at once, before its conversation comes.
+        landmark: "session.agentPage.onlyMain",
+      },
+      {
+        id: "enlarged",
+        title: { en: "A code block enlarged over it", zh: "在它之上放大的代码块" },
+        route: "/p/circus/s/agent-team?agent=thumb-cache",
         play: async (p) => {
-          await p.click("button", p.t("session.actions"))
-          await p.find("menu")
+          // Its whole turn first (it streams in after the dialog opens): the imageView item comes last but one.
+          await p.until("the agent's turn", () => document.querySelector('[data-agent-dialog] [data-codex-item="unknown"]') !== null)
+          await p.clickAll("button", anyGroup(p))
+          await p.click("button", p.part("go test ./internal/thumbs/..."), { index: 0 })
+          await p.click("button", p.t("session.tool.enlarge", { title: p.t("session.tool.output") }))
+          await p.find("dialog", p.t("session.tool.output"))
+        },
+      },
+      {
+        id: "fromNote",
+        title: { en: "Opened from an agent's name in a note", zh: "从通知里的 agent 名字打开" },
+        route: "/p/circus/s/agent-team",
+        play: async (p) => {
+          await p.click("link", "docs-sweep", { index: 0 })
+          await p.find("dialog")
         },
       },
       {
         id: "stopped",
         title: { en: "Stopped, with its note to the main session", zh: "被停止，以及发给主会话的通知" },
-        route: "/p/circus/s/agent-opus-review",
+        route: "/p/circus/s/agent-team?agent=opus-12-review",
         play: async (p) => {
           await p.click("button", p.t("session.agentPage.stop"))
           await p.findText(p.t("session.turnStopped"))
-          await p.navigate("/p/circus/s/agent-team")
+          await p.click("button", p.t("common.close"))
           await p.findText(p.t("session.agentNote.status.stopped"), { timeout: 20_000 })
         },
       },
@@ -192,7 +223,7 @@ export const teamEntries: Entry[] = [
     category: "team",
     title: { en: "Codex agent items", zh: "Codex agent 的条目" },
     presets: ["team"],
-    route: "/p/circus/s/agent-thumb-cache",
+    route: "/p/circus/s/agent-team?agent=thumb-cache",
     keys: [
       "session.fromMainSession",
       "session.reasoning.thoughtBriefly",
@@ -226,7 +257,7 @@ export const teamEntries: Entry[] = [
       {
         id: "failedTurn",
         title: { en: "Declined, failed and moved items, a failed turn", zh: "被拒、失败和移动的条目，失败的回合" },
-        route: "/p/circus/s/agent-thumb-resize",
+        route: "/p/circus/s/team-calls?agent=thumb-resize",
         play: async (p) => {
           await p.clickAll("button", anyGroup(p))
           await openAll(p, endsWithState(p, "completed", "error"))
@@ -237,7 +268,7 @@ export const teamEntries: Entry[] = [
       {
         id: "threadLost",
         title: { en: "Thread lost", zh: "线程丢失" },
-        route: "/p/circus/s/agent-codex-legacy",
+        route: "/p/circus/s/agent-team?agent=codex-migrate",
         play: async (p) => {
           await p.clickAll("button", anyGroup(p))
         },

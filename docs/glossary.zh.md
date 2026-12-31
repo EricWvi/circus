@@ -6,7 +6,7 @@
 
 **Agent。** worker 为会话运行的编码 agent；目前只有 Claude Code（`AGENT_KIND_CLAUDE_CODE`）。worker 不随附 agent，并在用户请求时安装它。代码：`proto/circus/v1/agent.proto`、`worker/src/agents`。另见 *worker agent*。
 
-**Agent 会话。** 编排者创建的具名子会话。它在主会话用 `agent_create` 的 `cwd` 指定的已有目录里工作，比如主会话自己的目录，或主会话建好的 worktree；多个 agent 可以共用一个目录。调度器在每次租约时为它选择提供方。主会话给它发消息，并在它的轮次结束或启动失败时收到 `agent_stopped` 备注。
+**Agent 会话。** 编排者创建的具名子会话。它在主会话用 `agent_create` 的 `cwd` 指定的已有目录里工作，比如主会话自己的目录，或主会话建好的 worktree；多个 agent 可以共用一个目录。调度器在每次租约时为它选择提供方。主会话给它发消息，并在它的轮次结束或启动失败时收到 `agent_stopped` 备注。Web UI 在主会话页面上方的对话框里以只读方式显示它。
 
 **批准。** 对用户决定的请求，由控制面记录并显示在 Web UI 中。TOOL 审批询问是否允许调用工具。在 Claude Code 中，worker 通过 `canUseTool` 发起审批。回调前被拦下的调用不会触发审批。QUESTION 批准携带模型的 `AskUserQuestion`。待处理的批准没有时限（每个会话最多 32 个）。批准 TOOL 请求会创建一个*授权*和一条重试输入。拒绝时两者都不会创建。代码：`internal/controlplane/sessions` 中的 `RequestApproval`、`worker/src/runner/approvals.ts`；wire："Rejections and field caps"、"User-side API"。
 
@@ -96,7 +96,7 @@
 
 **超级用户。** 第一个 Web 用户，在首次启动时通过设置链接创建。最多只有一个；它创建一次后无法再次创建。
 
-**标签页面板。** 会话页面右侧、对话旁边的一组标签页。标签页可以显示从消息中打开的资料空间文件和附件、会话的附件列表以及终端；“+”新建一个标签页，在里面选择要打开什么。agent 的页面只有预览标签页。代码：`web/src/components/library/tab-panel.tsx`、`web/src/lib/tab-panel.ts`。参见 [web/docs/design/tab-panel.zh.md](../web/docs/design/tab-panel.zh.md)。
+**标签页面板。** 会话页面右侧、对话旁边的一组标签页。标签页可以显示从消息中打开的资料空间文件和附件、会话的附件列表以及终端；“+”新建一个标签页，在里面选择要打开什么。agent 没有面板。代码：`web/src/components/library/tab-panel.tsx`、`web/src/lib/tab-panel.ts`。参见 [web/docs/design/tab-panel.zh.md](../web/docs/design/tab-panel.zh.md)。
 
 **终端。** 主会话设备上的交互式登录 shell，由设备 daemon 在会话的目录中启动，在会话标签页面板的一个标签页里使用。它属于会话而不属于页面，在被关闭、shell 退出、会话被归档或删除，或者 daemon 停止时结束。每个主会话最多 8 个。circus 不保存它的任何输入或输出，模型也永远看不到它。代码：`proto/circus/v1/terminal.proto`、`internal/controlplane/terminal`、`internal/daemon/terminal`。参见 [features/terminal.zh.md](features/terminal.zh.md)。
 

@@ -11,7 +11,7 @@ session's [tab panel](tab-panel.md) and should feel like an editor's
 integrated terminal. A terminal belongs to its session, not to the page: it
 keeps running while no page shows it, and ends when it is closed, its shell
 exits, its session is archived or deleted, or the device's daemon exits. An
-agent's page has no terminals.
+agent has none: its dialog has no tab panel.
 
 The interface is `proto/circus/v1/terminal.proto`: `TerminalService`
 creates and closes terminals, and one WebSocket per page (the terminal

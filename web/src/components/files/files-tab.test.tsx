@@ -39,7 +39,7 @@ const subscribe = (l: () => void) => {
 function Page() {
   const { blocker, busy } = useSyncExternalStore(subscribe, () => page)
   return (
-    <SessionFiles sessionId="web-vite" title="Vite" device="mac" cwd="/home/eric/src/circus" enabled blocker={blocker} busy={busy}>
+    <SessionFiles sessionId="web-vite" title="Vite" device="mac" cwd="/home/eric/src/circus" blocker={blocker} busy={busy}>
       <TabPanelLayout sessionId="web-vite">
         <TabPanelToggle />
       </TabPanelLayout>

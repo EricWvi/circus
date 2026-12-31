@@ -34,11 +34,11 @@ export function SessionMenu({
   target: DeleteSessionTarget
   archived: boolean
   onRename: () => void
-  /** Archives the session (`archive`) or unarchives it; unset for an agent, which can't be archived. */
-  onArchive?: (archive: boolean) => void
+  /** Archives the session (`archive`) or unarchives it. */
+  onArchive: (archive: boolean) => void
   /** Under Archive: what archiving also does (a main session's agents' turns stop). */
   archiveHint?: string
-  /** Marks it unread, or read when it is `unread`. Unset for an agent, which is never unread. */
+  /** Marks it unread, or read when it is `unread`. Unset for an archived session, which shows no unread. */
   onMarkUnread?: () => void
   /** It is unread, where that can be (a list): the menu then marks it read. */
   unread?: boolean
@@ -71,21 +71,19 @@ export function SessionMenu({
               {t(unread ? "sessionList.markRead" : "session.markUnread")}
             </DropdownMenuItem>
           )}
-          {onArchive && (
-            <DropdownMenuItem onSelect={() => onArchive(!archived)} className={archiveHint && !archived ? "items-start" : undefined}>
-              {archived ? <ArchiveRestoreIcon /> : <ArchiveIcon className={archiveHint ? "mt-0.5" : undefined} />}
-              {archiveHint && !archived ? (
-                <span className="flex flex-col gap-0.5">
-                  {t("session.archive")}
-                  <span className="max-w-56 text-xs text-muted-foreground" data-archive-hint>
-                    {archiveHint}
-                  </span>
+          <DropdownMenuItem onSelect={() => onArchive(!archived)} className={archiveHint && !archived ? "items-start" : undefined}>
+            {archived ? <ArchiveRestoreIcon /> : <ArchiveIcon className={archiveHint ? "mt-0.5" : undefined} />}
+            {archiveHint && !archived ? (
+              <span className="flex flex-col gap-0.5">
+                {t("session.archive")}
+                <span className="max-w-56 text-xs text-muted-foreground" data-archive-hint>
+                  {archiveHint}
                 </span>
-              ) : (
-                t(archived ? "session.unarchive" : "session.archive")
-              )}
-            </DropdownMenuItem>
-          )}
+              </span>
+            ) : (
+              t(archived ? "session.unarchive" : "session.archive")
+            )}
+          </DropdownMenuItem>
           <DropdownMenuSeparator />
           <DropdownMenuItem variant="destructive" onSelect={() => change(true)}>
             <Trash2Icon />

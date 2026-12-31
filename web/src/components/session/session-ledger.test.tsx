@@ -167,26 +167,26 @@ describe("the header entry", () => {
     expect(entryButton()).toBeNull()
   })
 
-  it("isn't there for an agent, nor its drawer, even with a snapshot status; its main session keeps both", async () => {
+  it("isn't in an agent's dialog, nor its drawer, even with a snapshot status; its main session's page keeps both", async () => {
     const state = seedState()
     addTeamDemo(state)
     const agent = state.sessions.find((s) => s.sessionId === TEAM_AGENT_IDS["docs-sweep"])!
     expect(agent.parentSessionId).toBe(TEAM_MAIN_ID)
-    // A status the server never sends for an agent: the page still offers no Ledger.
+    // A status the server never sends for an agent: the dialog still offers no Ledger.
     agent.ledger = readyLedger(agent.sessionId, Date.now())
+    state.sessions.find((s) => s.sessionId === TEAM_MAIN_ID)!.ledger = readyLedger(TEAM_MAIN_ID, Date.now())
     const reads: string[] = []
-    await renderSession(`/p/circus/s/${agent.sessionId}`, {
+    await renderSession(`/p/circus/s/${TEAM_MAIN_ID}?agent=docs-sweep`, {
       state,
       wrapClient: patch({ ledger: (mock) => ({ getSessionLedger: (req, o) => (reads.push(req.sessionId), mock.getSessionLedger(req, o)) }) }),
     })
-    expect(screen.getByRole("heading", { level: 1 })).toBeTruthy()
-    expect(entryButton()).toBeNull()
-    expect(document.querySelector("[data-session-ledger]")).toBeNull()
-    expect(reads).toEqual([])
-    cleanup()
-
-    state.sessions.find((s) => s.sessionId === TEAM_MAIN_ID)!.ledger = readyLedger(TEAM_MAIN_ID, Date.now())
-    await renderSession(`/p/circus/s/${TEAM_MAIN_ID}`, { state })
+    const dialog = document.querySelector<HTMLElement>("[data-agent-dialog]")!
+    expect(dialog.querySelector("h2")).toBeTruthy()
+    expect(dialog.querySelector("[data-ledger-entry], [data-session-ledger]")).toBeNull()
+    expect(reads).not.toContain(agent.sessionId)
+    // The page under it, its main session's, has both.
+    fireEvent.click(within(dialog).getByRole("button", { name: "Close" }))
+    await advance(200)
     expect(entryButton()).toBeTruthy()
     await openDrawer()
     expect(drawer()).toBeTruthy()

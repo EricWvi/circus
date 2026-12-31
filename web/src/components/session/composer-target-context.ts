@@ -33,7 +33,7 @@ export const ComposerTargetContext = createContext<ComposerTarget | null>(null)
 /**
  * What can be put in the page's composer now: `insert` while it can be
  * typed in, else `reason` (why not). Null where the page has no composer
- * target (an agent's page, a page without a session).
+ * target (an agent's dialog, a page without a session).
  */
 export function useComposerTarget(): { insert: ComposerInsert | null; reason: string | null } | null {
   const target = useContext(ComposerTargetContext)

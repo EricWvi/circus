@@ -10,7 +10,7 @@ import { useSession } from "@/api/hooks"
 import type { Issue, IssueComment, IssueOwnerChange } from "@/api/types"
 import { ownerChangeKind, type OwnerChangeKind } from "@/lib/issue-owner"
 import { formatDateTime, formatTimeAgo } from "@/lib/time"
-import { sessionPath } from "@/lib/tree"
+import { sessionLinkPath } from "@/lib/tree"
 import { cn } from "@/lib/utils"
 
 /**
@@ -41,7 +41,8 @@ export function SessionNameRef({
   }
   return (
     <Link
-      to={sessionPath({ projectId, sessionId })}
+      // An agent's opens its dialog over its main session's page.
+      to={sessionLinkPath(session)}
       className={cn(
         "rounded-sm font-mono text-foreground underline decoration-muted-foreground/50 underline-offset-4 outline-none hover:decoration-foreground focus-visible:ring-2 focus-visible:ring-ring/50",
         className,

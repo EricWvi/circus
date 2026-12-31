@@ -5,7 +5,8 @@ import { isApiError } from "@/api/errors"
 import { useProjects, useSession } from "@/api/hooks"
 import { SessionView } from "@/components/session/session-view"
 import { Button } from "@/components/ui/button"
-import { newSessionPath } from "@/lib/tree"
+import { isAgentSession } from "@/lib/agent-sessions"
+import { newSessionPath, sessionLinkPath } from "@/lib/tree"
 
 import { BarePage, LoadError } from "./page-states"
 
@@ -30,6 +31,8 @@ export function SessionPage() {
 
   const project = projects.data.find((p) => p.projectId === projectId)
   if (!project || session.data.projectId !== projectId) return <Navigate to="/" replace />
+  // An agent has no page of its own: its dialog, over its main session's page.
+  if (isAgentSession(session.data)) return <Navigate to={sessionLinkPath(session.data)} replace />
 
   return <SessionView key={sessionId} project={project} session={session.data} fresh={session.isFetchedAfterMount} />
 }

@@ -39,7 +39,8 @@ afterEach(async () => {
 
 const links: AgentLinks = {
   projectId: "circus",
-  byName: new Map([["docs-sweep", "agent-docs-sweep"]]),
+  mainSessionId: TEAM_MAIN_ID,
+  agents: new Set(["docs-sweep"]),
   mainByName: new Map([
     ["brave-otter", TEAM_MAIN_ID],
     ["quiet-heron", TEAM_PEER_ID],
@@ -304,7 +305,7 @@ describe("a session_read card", () => {
     await renderInView(<ToolCall agent="claude_code" event={call("session_read", { name: "docs-sweep", turn: 2 }, { output: "Turn 2 of 2" })} />)
     expect(header()).toContain("Read turn 2 of docs-sweep")
     const session = screen.getByText("Session").parentElement!
-    expect(within(session).getByRole("link", { name: "docs-sweep" }).getAttribute("href")).toBe("/p/circus/s/agent-docs-sweep")
+    expect(within(session).getByRole("link", { name: "docs-sweep" }).getAttribute("href")).toBe(`/p/circus/s/${TEAM_MAIN_ID}?agent=docs-sweep`)
     cleanup()
     await renderInView(<ToolCall agent="claude_code" event={call("session_read", { name: "quiet-heron" }, { output: "Turn 3 of 3" })} />)
     expect(header()).toContain("Read the last turn of quiet-heron")

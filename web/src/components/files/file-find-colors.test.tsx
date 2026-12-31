@@ -45,7 +45,7 @@ it("draws the marks again over the lines when their colors come after them", asy
   savePanel("web-vite", { shown: true, maximized: false, tabs: [{ id: "file-1", kind: "file", path: "src/server/handler.go" }], order: ["file-1"], selected: "file-1" })
   await renderWithBackend(
     <MemoryRouter>
-      <SessionFiles sessionId="web-vite" title="Vite" device="mac" cwd="/home/eric/src/circus" enabled blocker={null} busy={false}>
+      <SessionFiles sessionId="web-vite" title="Vite" device="mac" cwd="/home/eric/src/circus" blocker={null} busy={false}>
         <TabPanelLayout sessionId="web-vite">
           <TabPanelToggle />
         </TabPanelLayout>

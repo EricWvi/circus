@@ -25,6 +25,12 @@ import { useTranslation } from "react-i18next"
  * DialogForm when the footer's submit button submits the form (Enter in a
  * field too); a form around one field inside the body doesn't need it.
  * A dialog taller than the window scrolls as a whole.
+ *
+ * A pane (`DialogContent pane`) holds a view that scrolls on its own across
+ * the dialog's whole width, edge to edge (an agent's conversation): the
+ * dialog has no padding, its header pads itself (one or two rows, the
+ * first one centered on the close button) and its body fills the rest.
+ * Under 768px it is a full-screen sheet. The dialog sets its own size.
  */
 const spacing = {
   content: "px-5 pt-5 pb-3",
@@ -32,7 +38,19 @@ const spacing = {
   paragraphs: "[&>p+p]:mt-2",
   body: "mt-4 gap-4",
   footer: "mt-3",
+  pane: {
+    content: "p-0",
+    header: "gap-0.5 pt-3 pr-12 pb-2 pl-5",
+    body: "min-h-0 flex-1",
+  },
 }
+
+/** A pane's phone form: the whole window. */
+const paneSheet =
+  "max-md:top-0 max-md:left-0 max-md:h-dvh max-md:max-h-none max-md:w-full max-md:max-w-none max-md:translate-x-0 max-md:translate-y-0 max-md:rounded-none max-md:ring-0"
+
+/** Whether the parts are a pane's. */
+const PaneContext = React.createContext(false)
 
 function Dialog({
   ...props
@@ -78,9 +96,12 @@ function DialogContent({
   className,
   children,
   showCloseButton = true,
+  pane = false,
   ...props
 }: React.ComponentProps<typeof DialogPrimitive.Content> & {
   showCloseButton?: boolean
+  /** A pane: see `spacing` above. */
+  pane?: boolean
 }) {
   const { t } = useTranslation()
   return (
@@ -90,12 +111,12 @@ function DialogContent({
         data-slot="dialog-content"
         className={cn(
           "fixed top-1/2 left-1/2 z-50 flex max-h-[calc(100dvh-2rem)] w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 flex-col overflow-y-auto rounded-xl bg-popover text-sm text-popover-foreground ring-1 ring-foreground/10 duration-100 outline-none sm:max-w-sm data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
-          spacing.content,
+          pane ? cn(spacing.pane.content, "overflow-hidden", paneSheet) : spacing.content,
           className
         )}
         {...props}
       >
-        {children}
+        <PaneContext.Provider value={pane}>{children}</PaneContext.Provider>
         {showCloseButton && (
           <DialogPrimitive.Close data-slot="dialog-close" asChild>
             <Button
@@ -116,10 +137,11 @@ function DialogContent({
 
 /** The title, then the description. */
 function DialogHeader({ className, ...props }: React.ComponentProps<"div">) {
+  const pane = React.useContext(PaneContext)
   return (
     <div
       data-slot="dialog-header"
-      className={cn("flex flex-col", spacing.header, className)}
+      className={cn("flex flex-col", pane ? spacing.pane.header : spacing.header, className)}
       {...props}
     />
   )
@@ -130,10 +152,11 @@ function DialogHeader({ className, ...props }: React.ComponentProps<"div">) {
  * With nothing in it (a failure that isn't there) it takes no space.
  */
 function DialogBody({ className, ...props }: React.ComponentProps<"div">) {
+  const pane = React.useContext(PaneContext)
   return (
     <div
       data-slot="dialog-body"
-      className={cn("flex min-w-0 flex-col empty:hidden", spacing.body, className)}
+      className={cn("flex min-w-0 flex-col empty:hidden", pane ? spacing.pane.body : spacing.body, className)}
       {...props}
     />
   )
