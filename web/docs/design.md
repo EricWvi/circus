@@ -75,6 +75,20 @@ below may move then.
   bottom of the page (the composer and the options over it), a notice goes
   above the row, so the row stays where it is; below a row anchored to the
   top, it goes below.
+- **Following the end is painted with the growth.** While a conversation
+  follows its end, the content's growth (a new card or message, streamed
+  text, a live output, a code fence) and the scroll that keeps the end in
+  view land in the same frame: `ConversationContent` scrolls in its own
+  ResizeObserver on the content, before the frame is painted, as the
+  library would only follow in its next animation frame (`followsNow` in
+  `conversation.tsx` says when). **Checking it** takes every
+  painted frame: a sample taken in `requestAnimationFrame` sees the layout
+  before that frame's ResizeObserver callbacks run, so it shows the growth
+  a frame ahead of the scroll even when both are painted together. Sample
+  in a ResizeObserver on the content made after the app's (it runs after
+  them, just before the paint), or compare the screenshots of a Chrome
+  trace (`browser.startTracing(page, { screenshots: true })`): no frame may
+  show the new content below with the rest not moved yet.
 - **Checking**: on a panel that switches between states, and on a row of
   controls with a notice that comes and goes beside it, switch each state
   and measure the controls' positions and the container's height with the

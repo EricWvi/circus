@@ -6,7 +6,7 @@ import type { StickToBottomContext } from "use-stick-to-bottom"
 
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
 
-import { Conversation, ConversationContent, ConversationScrollButton, endPadding } from "./conversation"
+import { Conversation, ConversationContent, ConversationScrollButton, endPadding, followsNow } from "./conversation"
 
 /** The library's context, to see whether the view follows the end. */
 const context = createRef<StickToBottomContext>()
@@ -362,6 +362,76 @@ describe("Conversation", () => {
     fireEvent.click(screen.getByRole("button", { name: "copy" }))
     expect(view.scroll.style.overflowAnchor).toBe("")
     expect(stick().state.isAtBottom).toBe(true)
+  })
+  describe("following the end", () => {
+    // The view is at the end of its content (scrolled 400 of 400).
+    const atEnd = async () => {
+      vi.stubGlobal("ResizeObserver", FakeResizeObserver)
+      render(<View />)
+      const view = fakeLayout({ clientHeight: 300, height: 700, triggerAt: 100, scrollTop: 400 })
+      await frames()
+      expect(stick().state.isAtBottom).toBe(true)
+      return view
+    }
+
+    it("scrolls with the content's growth as it is observed, not a frame later", async () => {
+      const view = await atEnd()
+      view.resize(800)
+      view.observe()
+      // As far as the library goes, a pixel short of the end.
+      expect(view.scroll.scrollTop).toBe(499)
+    })
+
+    it("leaves a reader who scrolled up just before the growth where they are", async () => {
+      const view = await atEnd()
+      // A scroll the library hasn't taken in yet (it does after a timeout).
+      view.scroll.scrollTop = 300
+      fireEvent.scroll(view.scroll)
+      view.resize(800)
+      view.observe()
+      expect(view.scroll.scrollTop).toBe(300)
+    })
+
+    it("leaves a view that was short of the end where it is as content grows above it", async () => {
+      const view = await atEnd()
+      view.scroll.scrollTop = 350
+      fireEvent.scroll(view.scroll)
+      // Scroll anchoring keeps what the reader sees by scrolling past it.
+      view.insertAbove(100)
+      view.scroll.scrollTop = 450
+      view.observe()
+      expect(view.scroll.scrollTop).toBe(450)
+    })
+  })
+})
+
+describe("followsNow", () => {
+  // At the end of the content as it was last laid out.
+  const before = { scrollTop: 400, scrollHeight: 700, clientHeight: 300 }
+  const view = { following: true, holding: false, pointerDown: false, scrollTop: 400, before }
+
+  it("follows a view that was at the end and hasn't moved up since", () => {
+    expect(followsNow(view)).toBe(true)
+    // The library stops a pixel short of the end.
+    expect(followsNow({ ...view, scrollTop: 399, before: { ...before, scrollTop: 399 } })).toBe(true)
+    // Scroll anchoring moved it down with content that grew above.
+    expect(followsNow({ ...view, scrollTop: 450 })).toBe(true)
+  })
+
+  it("leaves a view that was away from the end, even within the library's reach", () => {
+    expect(followsNow({ ...view, before: { ...before, scrollTop: 390 } })).toBe(false)
+    // Moved down only by scroll anchoring.
+    expect(followsNow({ ...view, scrollTop: 450, before: { ...before, scrollTop: 350 } })).toBe(false)
+  })
+
+  it("leaves a view the reader moved up since", () => {
+    expect(followsNow({ ...view, scrollTop: 350 })).toBe(false)
+  })
+
+  it("leaves it to the library while it doesn't follow, a card is held, or a pointer is down", () => {
+    expect(followsNow({ ...view, following: false })).toBe(false)
+    expect(followsNow({ ...view, holding: true })).toBe(false)
+    expect(followsNow({ ...view, pointerDown: true })).toBe(false)
   })
 })
 

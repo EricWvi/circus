@@ -75,6 +75,41 @@ export const endPadding = ({
     ? Math.max(0, Math.ceil(scrollTop + clientHeight - contentHeight))
     : 0;
 
+// How far from the end a view still is at it: the library stops a pixel
+// short of the end, and layout sizes are fractional.
+const AT_END_SLACK = 2;
+
+/**
+ * Whether the view is to follow the end of its content now, as the content
+ * changed size, and not a frame later: the library follows only in its next
+ * animation frame, so the grown content would be painted once below the fold
+ * first. Only while it follows the end (`following`: the library says it is at
+ * the bottom and nothing stopped it), and no held element is to stay where it
+ * is (`holding`); not while a pointer is down in it (a selection being dragged,
+ * the scrollbar), which the library waits for; and only when the view was at the
+ * end of the content as it was last laid out (`before`) and hasn't moved up
+ * since (`scrollTop`), so a reader who scrolled away, even in this frame, is
+ * left there. Otherwise the library does what it does.
+ */
+export const followsNow = ({
+  following,
+  holding,
+  pointerDown,
+  scrollTop,
+  before,
+}: {
+  following: boolean;
+  holding: boolean;
+  pointerDown: boolean;
+  scrollTop: number;
+  before: { scrollTop: number; scrollHeight: number; clientHeight: number };
+}): boolean =>
+  following &&
+  !holding &&
+  !pointerDown &&
+  before.scrollHeight - before.clientHeight - before.scrollTop <= AT_END_SLACK &&
+  scrollTop >= before.scrollTop - AT_END_SLACK;
+
 const topIn = (scroll: Element, element: Element) =>
   element.getBoundingClientRect().top - scroll.getBoundingClientRect().top;
 
@@ -130,6 +165,10 @@ export const useConversationHold = () => useContext(ConversationHoldContext);
  * content's end is below the view again, so the reader can scroll down into
  * it and catch up with the end. The element is held until the reader
  * scrolls (or reaches for the view) or something else scrolls it.
+ *
+ * At the same point, a view that follows the end is scrolled to its end
+ * (see `followsNow`), so the content's growth and the scroll that keeps the
+ * end in view are painted together rather than a frame apart.
  */
 const useHeldCard = (
   scrollRef: RefObject<HTMLElement | null>,
@@ -161,6 +200,9 @@ const useHeldCard = (
     let padding = 0;
     let lastHeight = content.getBoundingClientRect().height;
     let lastScrollTop = scroll.scrollTop;
+    let lastScrollHeight = scroll.scrollHeight;
+    let lastClientHeight = scroll.clientHeight;
+    let pointerDown = false;
     const release = () => {
       held.current = null;
       // The browser's own scroll anchoring would move the view while the
@@ -235,6 +277,30 @@ const useHeldCard = (
       if (scrollTop !== scroll.scrollTop) {
         scroll.scrollTop = scrollTop;
       }
+      // Following the end in the frame the content grew in.
+      const target = state.calculatedTargetScrollTop;
+      if (
+        scroll.scrollTop < target &&
+        followsNow({
+          following: state.isAtBottom && !state.escapedFromLock,
+          holding: held.current !== null && !held.current.following,
+          pointerDown,
+          scrollTop: scroll.scrollTop,
+          before: {
+            scrollTop: lastScrollTop,
+            scrollHeight: lastScrollHeight,
+            clientHeight: lastClientHeight,
+          },
+        })
+      ) {
+        // A card held as it closed while the view followed the end is let
+        // go, as the library's own scroll would.
+        release();
+        // Through the library, which then takes the scroll for its own.
+        state.scrollTop = target;
+      }
+      lastScrollHeight = scroll.scrollHeight;
+      lastClientHeight = clientHeight;
       lastHeight = height;
       lastScrollTop = scroll.scrollTop;
       if (held.current) {
@@ -263,18 +329,33 @@ const useHeldCard = (
       }
       release();
     };
+    const onPointerDown = () => {
+      pointerDown = true;
+    };
+    const onPointerUp = () => {
+      pointerDown = false;
+    };
     const intents = ["wheel", "touchstart", "pointerdown", "keydown"];
+    const ups = ["pointerup", "pointercancel"];
     const observer = new ResizeObserver(settle);
     observer.observe(content);
     scroll.addEventListener("scroll", settle, { passive: true });
     for (const type of intents) {
       scroll.addEventListener(type, onIntent, { passive: true });
     }
+    scroll.addEventListener("pointerdown", onPointerDown, { passive: true });
+    for (const type of ups) {
+      window.addEventListener(type, onPointerUp, { capture: true, passive: true });
+    }
     return () => {
       observer.disconnect();
       scroll.removeEventListener("scroll", settle);
       for (const type of intents) {
         scroll.removeEventListener(type, onIntent);
+      }
+      scroll.removeEventListener("pointerdown", onPointerDown);
+      for (const type of ups) {
+        window.removeEventListener(type, onPointerUp, { capture: true });
       }
       held.current = null;
       scroll.style.paddingBottom = "";
