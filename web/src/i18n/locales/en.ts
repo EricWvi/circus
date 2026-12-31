@@ -1421,7 +1421,7 @@ export const en = {
       model_not_found: "The provider can't use the session's model. Switch model.",
     },
     truncated: "Too large to show here.",
-    viewFull: "This session's history grew too large to keep in full: new messages and replies no longer show here.",
+    viewFull: "This session's history grew too large to keep in full: new messages and replies won't show here after a reload.",
     actionError: {
       stale: "That no longer applies; the session moved on.",
       gone: "This session no longer exists.",
@@ -1475,7 +1475,6 @@ export const en = {
     delivery: {
       sending: "Sending",
       accepted: "Sent",
-      notKept: "Sent. This session's history is full, so it won't show here after a reload.",
       tooMany: "Not sent: too many messages are waiting to be delivered.",
       readOnly: "Not sent: this session's history is full.",
       unreachable: "Not sent: can't reach the server.",

@@ -212,7 +212,7 @@ export function addSettingsDemo(state: MockState, now: number) {
  * `view-full` in circus, whose durable view filled: an earlier response
  * too large to keep shows as a placeholder, and from the fill on only the
  * turn boundaries are kept (`Recorder.durable`). A message sent now is
- * taken but not kept: it shows as "won't show after reload".
+ * taken but not kept: it shows as sent, over the line that the history is full.
  */
 export function addViewFullDemo(state: MockState, now: number) {
   const made = added(state, now, seed(VIEW_FULL_DEMO_ID, "View full demo: the session's history filled", 20))

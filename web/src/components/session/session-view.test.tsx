@@ -249,7 +249,14 @@ describe("sending", () => {
     })
     await type("Into a full view")
     await advance(10)
-    expect(screen.getByText("Sent. This session's history is full, so it won't show here after a reload.")).toBeTruthy()
+    // It reads as sent; the one line at the conversation's end says the history is full,
+    // before the session's own flag has arrived.
+    expect(screen.getAllByText("Sent").length).toBeGreaterThan(0)
+    expect(
+      screen.getAllByText(
+        "This session's history grew too large to keep in full: new messages and replies won't show here after a reload.",
+      ),
+    ).toHaveLength(1)
   })
 
   it("says why a read-only session refused a message", async () => {

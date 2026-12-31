@@ -130,7 +130,8 @@ as a placeholder, the conversation ends with the line that the history
 grew too large, and from the fill on the mock keeps only the turn
 boundaries, without their payloads (`Recorder.durable`). A message sent
 there is taken but not kept (`SendMessage` answers `event_seq` 0): it
-shows as "won't show after a reload", and its reply streams but is gone
+shows as sent like any other (the line at the conversation's end says why
+it won't be there after a reload), and its reply streams but is gone
 after a reload. `?mock=notes` adds `Notes demo: every note Claude gets`
 to circus, whose two turns carry every note the view shows as a row, in
 the worker's and the control plane's words: the recovery notes of a new

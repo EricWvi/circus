@@ -1335,7 +1335,7 @@ export const zhCN = {
       model_not_found: "提供方无法使用会话的模型，请切换模型。",
     },
     truncated: "内容过大，无法在此显示。",
-    viewFull: "这个会话的历史已过大，无法完整保留：新的消息和回复不再显示在这里。",
+    viewFull: "这个会话的历史已过大，无法完整保留：新的消息和回复在重新加载后不再显示。",
     actionError: {
       stale: "这已不再适用，会话已有变化。",
       gone: "这个会话已不存在。",
@@ -1388,7 +1388,6 @@ export const zhCN = {
     delivery: {
       sending: "发送中",
       accepted: "已发送",
-      notKept: "已发送。这个会话的历史已满，重新加载后它将不再显示在这里。",
       tooMany: "未发送：等待投递的消息过多。",
       readOnly: "未发送：会话记录已满。",
       unreachable: "未发送：无法连接服务器。",

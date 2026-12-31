@@ -344,18 +344,14 @@ function Delivery({ event, onRetry }: { event: UserMessageEvent; onRetry: () => 
           {t("session.delivery.sending")}
         </p>
       )
+    // One the full view won't keep is sent like any other: the line at the
+    // conversation's end says the history is full.
     case "accepted":
+    case "not_kept":
       return (
         <p className={line}>
           <CheckIcon className="size-3" aria-hidden />
           {t("session.delivery.accepted")}
-        </p>
-      )
-    case "not_kept":
-      return (
-        <p className={`${line} text-right text-pretty`}>
-          <CheckIcon className="size-3 shrink-0" aria-hidden />
-          {t("session.delivery.notKept")}
         </p>
       )
     case "failed":

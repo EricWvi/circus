@@ -44,7 +44,6 @@ export const chatEntries: Entry[] = [
       "session.reasoning.thoughtFor_other",
       "session.viewFull",
       "session.truncated",
-      "session.delivery.notKept",
     ],
     play: async (p) => {
       await p.send("look around")
@@ -85,7 +84,7 @@ export const chatEntries: Entry[] = [
           await p.findText(p.t("session.truncated"))
           await p.findText(p.t("session.viewFull"))
           await p.submit("And the next steps?")
-          await p.findText(p.t("session.delivery.notKept"))
+          await p.findText(p.t("session.delivery.accepted"))
         },
       },
       {
