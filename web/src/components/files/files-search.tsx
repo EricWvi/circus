@@ -439,8 +439,9 @@ const Results = memo(function Results({
   const results = files.reduce((n, file) => n + file.lines.reduce((m, line) => m + Math.max(1, line.ranges.length), 0), 0)
   return (
     <div className={cn("flex flex-col pb-1 transition-opacity", dimmed)} data-files-search-content>
-      {/* Above the results, always: how many, or none, and whether they are all. */}
-      <p className={cn(notice, "text-xs")} role="status" data-files-search-summary>
+      {/* Above the results, always: how many, or none, and whether they are all. "No results" reads as the
+          files mode's "No files match" does: the same size, in the same place. */}
+      <p className={cn(notice, files.length === 0 ? "mt-1" : "text-xs")} role="status" data-files-search-summary>
         {files.length === 0
           ? t("files.find.noResults")
           : t("files.find.summary", { results: t("files.find.resultCount", { count: results }), files: t("files.find.fileCount", { count: files.length }) })}

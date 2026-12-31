@@ -317,7 +317,9 @@ sorted by path.
 - **A line above the results** says how many results in how many files
   ("38 results in 12 files.": a result is a match), and when the results
   are cut short (a limit, or the 30 seconds) that they are incomplete and
-  to narrow the search. With none, "No results."
+  to narrow the search. With none, "No results.", at the size and in the
+  place of the files mode's "No files match." (not the count line's
+  smaller size).
 - **A file row**: a chevron that collapses and expands its lines (expanded
   at first), its name, its directory, muted, and the number of its
   matching lines. Pressing the name part opens the file.
