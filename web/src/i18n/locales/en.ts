@@ -2263,13 +2263,13 @@ export const en = {
     },
     // The line in a Files or file tab's top row: why what it shows can't be read again now.
     state: {
-      archived: "This session is archived. What's shown can't be read again.",
-      folder: "The session's folder isn't ready. What's shown is read again once it is.",
-      offline: "The device is offline. What's shown is read again when it reconnects.",
-      unreachable: "Can't reach the server. What's shown is read again when it's back.",
+      archived: "This session is archived.",
+      folder: "The session's folder isn't ready.",
+      offline: "The device is offline.",
+      unreachable: "Can't reach the server.",
       // A re-read failed for a passing reason; what was read before stays shown until the user reads it again (Refresh in the tab's menu, a turn's end, the tab selected again).
-      timeout: "The device didn't answer in time. What's shown is as it was last read.",
-      busy: "Too many files are being read at once. What's shown is as it was last read.",
+      timeout: "The device didn't answer in time.",
+      busy: "Too many files are being read at once.",
     },
     file: {
       // Not there (yet): deleted, or a file a tool is still to write.

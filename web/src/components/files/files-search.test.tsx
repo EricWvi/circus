@@ -528,7 +528,7 @@ describe("a search that can't be run", () => {
     await type("docs")
     const line = panel().querySelector<HTMLElement>("[data-files-unavailable]")!
     expect(line.parentElement).toBe(panel().querySelector("[data-files-header]"))
-    expect(line.textContent).toBe("The device is offline. What's shown is read again when it reconnects.")
+    expect(line.textContent).toBe("The device is offline.")
     expect(results()!.querySelector("[role=alert]")).toBeNull()
   })
 })

@@ -430,7 +430,7 @@ describe("the tree", () => {
     await refresh()
     await advance(50)
     const line = panel().querySelector<HTMLElement>("[data-files-unavailable]")!
-    expect(line.textContent).toBe("The device is offline. What's shown is read again when it reconnects.")
+    expect(line.textContent).toBe("The device is offline.")
     expect(line.parentElement).toBe(panel().querySelector("[data-files-header]"))
     expect(names()).toContain("src/main.ts")
     // Expanding fails into the same line, not a row of its own.
@@ -449,7 +449,7 @@ describe("the tree", () => {
     const { calls } = await renderPage()
     await openFiles()
     setPage({ blocker: "archived" })
-    expect(panel().querySelector("[data-files-unavailable]")!.textContent).toBe("This session is archived. What's shown can't be read again.")
+    expect(panel().querySelector("[data-files-unavailable]")!.textContent).toBe("This session is archived.")
     expect(names()).toEqual(TOP)
     const reads = calls.length
     setPage({ blocker: null })
@@ -557,7 +557,7 @@ describe("the tree", () => {
     // The tree's current row stays (the menu gave focus back to the tab).
     expect(item("src/lib").tabIndex).toBe(0)
     const line = panel().querySelector<HTMLElement>("[data-files-unavailable]")!
-    expect(line.textContent).toBe("The device didn't answer in time. What's shown is as it was last read.")
+    expect(line.textContent).toBe("The device didn't answer in time.")
     // Not read again by itself; Refresh reads again, and the line goes once a read succeeds.
     failing = null
     await advance(30_000)
@@ -1600,7 +1600,7 @@ describe("a search that failed with the files out of reach", () => {
     await advance(50)
     fireEvent.change(panel().querySelector("[data-files-search-input]")!, { target: { value: "handler" } })
     await advance(400)
-    expect(panel().querySelector("[data-files-unavailable]")!.textContent).toBe("The device is offline. What's shown is read again when it reconnects.")
+    expect(panel().querySelector("[data-files-unavailable]")!.textContent).toBe("The device is offline.")
     // Back: the search runs again by itself, and its results come.
     offline = false
     setPage({ blocker: null })

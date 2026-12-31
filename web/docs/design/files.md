@@ -726,8 +726,7 @@ focus and scroll: rows are keyed by their paths, so only the entries that
 appeared or went move what is under them. A read again that fails for a
 passing reason (`FILES_TIMEOUT`, or `FILES_BUSY` after its retries) keeps
 the listing or the file shown, with the row that has focus, and says so in
-the top row's line ("The device didn't answer in time. What's shown is as
-it was last read.", which promises no read of its own); a directory or
+the top row's line ("The device didn't answer in time."); a directory or
 file never read that fails so says it
 where it is, with "Try again". A failure of its own (gone, no longer a
 directory, not allowed) takes the place of what it showed.
@@ -737,9 +736,12 @@ directory, not allowed) takes the place of what it showed.
 When the device goes offline, the session is archived, its folder stops
 being ready, or the server can't be reached, while a Files or a file tab
 is open, what was read stays readable and one line in the tab's top row
-says the present state, in the terminal's pattern ("The device is
-offline. What's shown is read again when it reconnects."). It stands
-between the title and the buttons, which don't move; cut short, its whole
+says the present state and nothing else ("The device is offline."): not
+what will be read again or when. It stands
+between the title and the buttons, which don't move, and takes all the
+room there, its text starting at the title's side: beside it the title is as wide as its
+own text, at most 45% of the row, so no room stands empty beside a short
+title while the line is cut short; cut short, its whole
 sentence is in its tooltip. The session page's own knowledge (the device
 offline, archived, the folder) and a read refused for one of those
 reasons both lead to it; so does a passing failure of a re-read while what

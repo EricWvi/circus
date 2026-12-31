@@ -2066,12 +2066,12 @@ export const zhCN = {
       sessionGone: "这个会话已经不存在了。",
     },
     state: {
-      archived: "这个会话已归档，显示的内容不能再次读取。",
-      folder: "会话的工作目录还没有准备好，准备好后会再次读取。",
-      offline: "设备离线，重新连接后会再次读取。",
-      unreachable: "无法连接服务器，恢复后会再次读取。",
-      timeout: "设备没有及时响应，显示的是上次读到的内容。",
-      busy: "同时读取的文件太多，显示的是上次读到的内容。",
+      archived: "这个会话已归档。",
+      folder: "会话的工作目录还没有准备好。",
+      offline: "设备离线。",
+      unreachable: "无法连接服务器。",
+      timeout: "设备没有及时响应。",
+      busy: "同时读取的文件太多。",
     },
     file: {
       notFound: "这个文件不存在。",

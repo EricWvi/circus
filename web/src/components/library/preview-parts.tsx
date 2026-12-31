@@ -105,7 +105,8 @@ export function PreviewHeader({
         short or long, rather than being cut. Clipped: nothing is ever
         drawn under the switch or the buttons.
       */}
-      <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden" data-preview-title data-panel-meta>
+      {/* Beside `state`, as wide as its parts, at most 45% of the row: the state's line takes the rest, so no room stands empty while it is cut short. */}
+      <div className={cn("flex min-w-0 items-center gap-1.5 overflow-hidden", state ? "max-w-[45%] flex-none" : "flex-1")} data-preview-title data-panel-meta>
         <h2 className={cn("truncate text-sm font-medium", longName(name) ? "min-w-[min(4rem,100%)]" : "max-w-full shrink-0")} title={name}>
           {name}
         </h2>

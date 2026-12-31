@@ -559,7 +559,8 @@ function FilesTree({
         </span>
         {/* The working directory's menu: its paths, and `.`. */}
         <FileMenu root={root}>
-          <h2 className="min-w-0 flex-1 truncate text-sm font-medium" title={root} data-files-root data-file-menu="." data-kind="directory">
+          {/* Beside the line, as wide as its name: the line takes the rest (`UnavailableLine`). */}
+          <h2 className={cn("min-w-0 truncate text-sm font-medium", line ? "max-w-[45%] flex-none" : "flex-1")} title={root} data-files-root data-file-menu="." data-kind="directory">
             {name}
           </h2>
         </FileMenu>
