@@ -44,6 +44,33 @@
 }
 
 @theme inline {
+    /* The notification bell, when a floating notice went by itself: it swings
+       from its top a few times, each swing smaller, and comes to rest. */
+    --animate-bell-shake: bell-shake 0.9s ease-in-out;
+    @keyframes bell-shake {
+        0%,
+        100% {
+            rotate: 0deg;
+        }
+        12% {
+            rotate: 16deg;
+        }
+        28% {
+            rotate: -14deg;
+        }
+        44% {
+            rotate: 10deg;
+        }
+        60% {
+            rotate: -7deg;
+        }
+        76% {
+            rotate: 4deg;
+        }
+        90% {
+            rotate: -2deg;
+        }
+    }
     --font-heading: var(--font-sans);
     --font-sans: Geist Mono, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", "Source Han Sans SC", monospace;
     --color-sidebar-ring: var(--sidebar-ring);

@@ -77,9 +77,12 @@ The center lists both by time, newest first.
   "Show attachments"), a text button after the sentence, drawn as
   Details is; pressing it runs it and clears the notice. The center's row
   has the same button.
-- **Going**: it stays until the user has done something after it appeared,
-  then goes after 10 seconds (counted again after the pointer or focus
-  leaves it). One that goes by itself stays in the center, unseen. Its
+- **Going**: it goes by itself 5 seconds after it appeared
+  (`NOTICE_VISIBLE_MS`): it stands where the user is looking, so it
+  doesn't wait for them. The 5 seconds aren't counted while the pointer is
+  on it, focus is in it or the page is hidden (another browser tab), and
+  start again after. One that goes by itself stays in the center, unseen,
+  and the bell shakes once to say where it went. Its
   close button clears it: it doesn't stay. One cleared on another device
   goes at the next list. Whichever way it goes, focus in it goes to the
   page first, never to the document (back into the sheet or dialog it
@@ -94,7 +97,11 @@ The center lists both by time, newest first.
 - **Bell**: at the bottom of the rail, above the user's avatar (in the
   phone's drawer too). It carries a dot while something in the center is
   newer than what the user has seen; never a number. Its name says so to
-  screen readers.
+  screen readers. Each time a floating notice goes by itself (not closed,
+  its action not pressed), the bell's icon swings from its top for 0.9
+  seconds and comes to rest (`animate-bell-shake`); the button doesn't
+  move. Not under reduced motion, where the dot alone tells; and in the
+  phone's drawer only a bell that is showing shakes.
 - **Seen**: there is no read state per row. Opening the center makes
   everything in it seen (the server's mark moves to the newest listed) and
   the dot goes; what floats is in it now, so nothing floats any more.

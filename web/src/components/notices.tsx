@@ -24,8 +24,8 @@ import {
 
 import { NoticeContext, useNotices, type Notice, type NoticeEntry, type Notices } from "./notice-context"
 
-/** How long a floating notice stays once it has been seen. */
-export const NOTICE_VISIBLE_MS = 10_000
+/** How long a floating notice stays, counted from when it appears. */
+export const NOTICE_VISIBLE_MS = 5_000
 /** How often the server's notifications are listed: as often as the session lists. */
 export const NOTIFICATIONS_POLL_MS = SESSIONS_LIVE_INTERVAL_MS
 
@@ -93,7 +93,12 @@ export function NoticeProvider({ children }: { children: ReactNode }) {
   })
 
   const show = useCallback((notice: Notice) => dispatch({ type: "show", notice, at: serverNow() }), [])
-  const unfloat = useCallback((key: string) => dispatch({ type: "unfloat", key }), [])
+  // How many floating notices went by themselves: the bell shakes for each.
+  const [missed, miss] = useReducer((n: number) => n + 1, 0)
+  const unfloat = useCallback((key: string) => {
+    dispatch({ type: "unfloat", key })
+    miss()
+  }, [])
   const clear = useCallback(
     (key: string) => {
       dispatch({ type: "clear", key })
@@ -129,6 +134,7 @@ export function NoticeProvider({ children }: { children: ReactNode }) {
       entries,
       floating: state.floating.flatMap((k) => byKey.get(k) ?? []),
       unseen: entries.some((e) => e.unseen),
+      missed,
       unfloat,
       clear,
       clearAll,
@@ -138,7 +144,7 @@ export function NoticeProvider({ children }: { children: ReactNode }) {
       openCenter,
       closeCenter,
     }
-  }, [entries, state.floating, data, list.isError, state.center, show, unfloat, clear, clearAll, openCenter, closeCenter])
+  }, [entries, state.floating, missed, data, list.isError, state.center, show, unfloat, clear, clearAll, openCenter, closeCenter])
   return <NoticeContext.Provider value={value}>{children}</NoticeContext.Provider>
 }
 
@@ -231,13 +237,27 @@ function handFocusToPage(leaving: Element, cameFrom: HTMLElement | null) {
   main.focus({ preventScroll: true })
 }
 
+function subscribeVisibility(listener: () => void) {
+  document.addEventListener("visibilitychange", listener)
+  return () => document.removeEventListener("visibilitychange", listener)
+}
+
+/** Whether the page is out of view (another browser tab, a minimized window). */
+const usePageHidden = () =>
+  useSyncExternalStore(
+    subscribeVisibility,
+    () => document.visibilityState === "hidden",
+    () => false,
+  )
+
 const reducedMotion = () =>
   typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches
 
 /**
- * A floating notice. It stays until the user has done something after it
- * appeared (and so has had it in view), then goes after a while, staying in
- * the notification center; its close button clears it at once.
+ * A floating notice. It goes by itself a while after it appeared, staying
+ * in the notification center (the bell shakes for it); its close button
+ * clears it at once. The while isn't counted with the pointer on it, focus
+ * in it, or the page hidden, and starts again after.
  */
 function NoticeRow({
   entry,
@@ -254,23 +274,10 @@ function NoticeRow({
   const developer = useDeveloperMode()
   const { text, details: all, done, action } = entry.content()
   const details = all?.filter((line) => developer || !line.devOnly)
-  const [seen, setSeen] = useState(false)
   // While the pointer is on it or focus in it, it doesn't go by itself.
   const [hovered, setHovered] = useState(false)
   const [focused, setFocused] = useState(false)
   const [folding, setFolding] = useState<"gone" | "closed" | null>(null)
-
-  // It counts as seen once the user does anything after it appeared.
-  useEffect(() => {
-    if (seen) return
-    const mark = () => setSeen(true)
-    window.addEventListener("pointerdown", mark, { once: true, capture: true })
-    window.addEventListener("keydown", mark, { once: true, capture: true })
-    return () => {
-      window.removeEventListener("pointerdown", mark, { capture: true })
-      window.removeEventListener("keydown", mark, { capture: true })
-    }
-  }, [seen])
 
   // However it goes (closed, gone by itself, cleared on another device, the
   // center opened), focus in it goes to the page first: this runs before
@@ -299,13 +306,14 @@ function NoticeRow({
     return () => window.clearTimeout(timer)
   }, [folding])
 
-  // Once seen, it goes by itself after a while (counted again after a pause).
-  const paused = hovered || focused
+  // It goes by itself after a while (counted again after a pause).
+  const hidden = usePageHidden()
+  const paused = hovered || focused || hidden
   useEffect(() => {
-    if (!seen || paused || folding) return
+    if (paused || folding) return
     const timer = window.setTimeout(() => setFolding("gone"), NOTICE_VISIBLE_MS)
     return () => window.clearTimeout(timer)
-  }, [seen, paused, folding])
+  }, [paused, folding])
 
   return (
     <div

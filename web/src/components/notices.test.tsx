@@ -110,6 +110,9 @@ const hasDot = () => bell().querySelector("[data-notifications-dot]") !== null
 const center = () => document.querySelector<HTMLElement>("[data-notification-center]")
 const rows = () => [...center()!.querySelectorAll<HTMLElement>("[data-notification-row]")].map((r) => r.querySelector("p")!.textContent)
 
+const shakeMark = () => document.querySelector("[data-bell-shake]")
+const shaking = () => shakeMark() !== null
+
 async function raise(text: string) {
   fireEvent.click(screen.getByRole("button", { name: `Raise ${text}` }))
   await advance(0)
@@ -121,9 +124,8 @@ async function openCenter() {
   return within(center()!)
 }
 
-/** The user does something, then the notice's while passes and it folds away. */
+/** The notice's while passes and it folds away. */
 async function letItGo() {
-  fireEvent.pointerDown(document.body)
   await advance(NOTICE_VISIBLE_MS)
   await advance(NOTICE_FOLD_MS)
 }
@@ -139,28 +141,58 @@ describe("a floating notice", () => {
     expect(notice.closest("[aria-live]")!.className).toMatch(/\babsolute\b/)
   })
 
-  it("stays until the user has done something, then goes by itself into the center, unseen", async () => {
+  it("goes by itself a while after it appeared, whatever the user does, into the center, unseen", async () => {
     await renderCenter({ raise: [{ text: "One" }] })
     await raise("One")
-    // The click that raised it came before it: not seen yet.
-    await advance(60_000)
-    expect(floating("One")).not.toBeNull()
-    fireEvent.pointerDown(document.body)
+    expect(shaking()).toBe(false)
+    // The user does nothing at all.
     await advance(NOTICE_VISIBLE_MS - 100)
     expect(floating("One")).not.toBeNull()
     await advance(100)
     await advance(NOTICE_FOLD_MS)
     expect(floating("One")).toBeNull()
     expect(hasDot()).toBe(true)
+    // The bell shakes for it.
+    expect(shaking()).toBe(true)
     const c = await openCenter()
     expect(c.getByText("One")).toBeTruthy()
+  })
+
+  it("shakes the bell again for the next one that goes by itself, never for one closed", async () => {
+    await renderCenter({ raise: [{ text: "One" }, { text: "Two" }, { text: "Three" }] })
+    await raise("One")
+    fireEvent.click(within(floating("One")!).getByRole("button", { name: "Close" }))
+    await advance(NOTICE_FOLD_MS)
+    await advance(NOTICE_VISIBLE_MS)
+    expect(shaking()).toBe(false)
+    await raise("Two")
+    await letItGo()
+    const first = shakeMark()
+    expect(first).not.toBeNull()
+    await raise("Three")
+    await letItGo()
+    // A new element, so the animation plays again.
+    expect(shakeMark()).not.toBeNull()
+    expect(shakeMark()).not.toBe(first)
+  })
+
+  it("isn't counted while the page is hidden", async () => {
+    await renderCenter({ raise: [{ text: "One" }] })
+    await raise("One")
+    const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden")
+    act(() => void document.dispatchEvent(new Event("visibilitychange")))
+    await advance(NOTICE_VISIBLE_MS * 3)
+    expect(floating("One")).not.toBeNull()
+    visibility.mockRestore()
+    act(() => void document.dispatchEvent(new Event("visibilitychange")))
+    await letItGo()
+    expect(floating("One")).toBeNull()
   })
 
   it("doesn't go by itself while the pointer is on it or focus in it", async () => {
     await renderCenter({ raise: [{ text: "One" }] })
     await raise("One")
     const box = floating("One")!.parentElement!.parentElement!
-    fireEvent.pointerDown(document.body)
     fireEvent.pointerEnter(box)
     await advance(NOTICE_VISIBLE_MS * 3)
     expect(floating("One")).not.toBeNull()

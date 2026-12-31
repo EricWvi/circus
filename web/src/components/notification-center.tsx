@@ -39,11 +39,23 @@ function focusOnOpen(event: Event, expanded: string | null) {
   target?.focus()
 }
 
-/** The bell's icon, with a dot while something in the center is new to the user. */
-function BellMark({ unseen }: { unseen: boolean }) {
+/**
+ * The bell's icon, with a dot while something in the center is new to the
+ * user. It shakes once each time a floating notice goes by itself (`missed`
+ * counts them), telling where the notice went: not for those that went
+ * before this bell was there, and not under reduced motion.
+ */
+function BellMark({ unseen, missed }: { unseen: boolean; missed: number }) {
+  const [before] = useState(missed)
   return (
     <>
-      <BellIcon aria-hidden />
+      {/* A new key each time, so the animation plays again. */}
+      <BellIcon
+        key={missed}
+        aria-hidden
+        data-bell-shake={missed === before ? undefined : missed}
+        className={missed === before ? undefined : "origin-top animate-bell-shake motion-reduce:animate-none"}
+      />
       {unseen && (
         <span
           aria-hidden
@@ -64,7 +76,7 @@ function BellMark({ unseen }: { unseen: boolean }) {
  */
 export function NotificationBell({ drawer }: { drawer?: { close: () => void } }) {
   const { t } = useTranslation()
-  const { unseen, center, openCenter, closeCenter } = useNotices()
+  const { unseen, missed, center, openCenter, closeCenter } = useNotices()
   const label = t(unseen ? "notifications.bellUnseen" : "notifications.bell")
   const tip = t("notifications.title")
   if (drawer) {
@@ -79,7 +91,7 @@ export function NotificationBell({ drawer }: { drawer?: { close: () => void } })
           openCenter()
         }}
       >
-        <BellMark unseen={unseen} />
+        <BellMark unseen={unseen} missed={missed} />
       </button>
     )
   }
@@ -89,7 +101,7 @@ export function NotificationBell({ drawer }: { drawer?: { close: () => void } })
         <TooltipTrigger asChild>
           <PopoverTrigger asChild>
             <button type="button" aria-label={label} data-notifications-bell className={railItem}>
-              <BellMark unseen={unseen} />
+              <BellMark unseen={unseen} missed={missed} />
             </button>
           </PopoverTrigger>
         </TooltipTrigger>

@@ -61,6 +61,8 @@ export interface Notices {
   floating: readonly NoticeEntry[]
   /** Some entry is newer than what the user has seen. */
   unseen: boolean
+  /** How many floating notices have gone by themselves, not closed or acted on: the bell shakes for each. */
+  missed: number
   /** A floating notice went by itself: it stays in the center, unseen. */
   unfloat(key: string): void
   /** Clears an entry, wherever it shows. */
