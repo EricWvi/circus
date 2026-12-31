@@ -42,8 +42,8 @@ In a file's tab, "Show in Files" selects the Files tab and reveals the file
 in the tree. ⌘F or Ctrl+F (or "Find" in the tab's header) searches the
 text the tab shows.
 
-Right-click a row of the tree (or long-press it) for its menu: copy its
-path, insert the path into the message you are writing, download a file or
+Right-click a row of the tree (or long-press it) for its menu: insert its
+path into the message you are writing, copy the path, download a file or
 save it as an attachment, and open a terminal in a directory.
 
 ## What can be read

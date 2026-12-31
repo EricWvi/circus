@@ -179,6 +179,16 @@ directories, links and "other" entries; so do the top row's working
 directory name and the search's results (by name and in the contents; from
 the search's field, the keys open the marked result's).
 
+- **Insert path in message**, first, with a separator under it: the
+  relative path goes into the session's composer at the caret (a space before it unless whitespace, or nothing,
+  is there; one after it unless whitespace is there: one on each side at
+  most), in double quotes when it has a space in it, as typed text the
+  draft keeps, and focus goes to the composer with the caret past the
+  space after it. Disabled, with the composer's
+  own words under it, where the composer can't be typed in: a read-only
+  session, a broken one, one that is gone (`ComposerTargetProvider` of
+  `session/composer-target.tsx`; the composer gives it the way to insert).
+  An archived session's composer can be typed in, so it is enabled there.
 - **Copy path**: the absolute path on the device (the working directory's
   path joined with the row's path in the tree; through a link out, the
   path the link's name gives).
@@ -190,16 +200,6 @@ the search's field, the keys open the marked result's).
   the same reasons with the reason under the item (see [Taking a
   file](#taking-a-file)). Download is a link the browser follows as it is
   chosen; Save runs once the menu has closed.
-- **Insert path in message**: the relative path goes into the session's
-  composer at the caret (a space before it unless whitespace, or nothing,
-  is there; one after it unless whitespace is there: one on each side at
-  most), in double quotes when it has a space in it, as typed text the
-  draft keeps, and focus goes to the composer with the caret past the
-  space after it. Disabled, with the composer's
-  own words under it, where the composer can't be typed in: a read-only
-  session, a broken one, one that is gone (`ComposerTargetProvider` of
-  `session/composer-target.tsx`; the composer gives it the way to insert).
-  An archived session's composer can be typed in, so it is enabled there.
 - **Open in terminal**, last, on a directory (a link found to be one too)
   and on the top row's working directory: a new tab at the end of the row
   starts a terminal whose shell starts there (`CreateTerminalRequest.directory`,

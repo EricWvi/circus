@@ -141,6 +141,12 @@ export function FileMenu({ root, children }: { root: string; children: ReactElem
         }}
         data-file-menu-content={relative}
       >
+        <ContextMenuItem disabled={!insert} onSelect={() => (chosen.current = "insertPath")} data-file-menu-item="insertPath">
+          <TextCursorInputIcon />
+          {/* Why not, in the composer's own words. */}
+          <Reasoned text={t("files.menu.insertPath")} reason={insertReason} />
+        </ContextMenuItem>
+        <ContextMenuSeparator />
         <ContextMenuItem onSelect={() => (chosen.current = "copyPath")} data-file-menu-item="copyPath">
           <ClipboardCopyIcon />
           {t("files.menu.copyPath")}
@@ -171,12 +177,6 @@ export function FileMenu({ root, children }: { root: string; children: ReactElem
             </ContextMenuItem>
           </>
         )}
-        <ContextMenuSeparator />
-        <ContextMenuItem disabled={!insert} onSelect={() => (chosen.current = "insertPath")} data-file-menu-item="insertPath">
-          <TextCursorInputIcon />
-          {/* Why not, in the composer's own words. */}
-          <Reasoned text={t("files.menu.insertPath")} reason={insertReason} />
-        </ContextMenuItem>
         {directory && terminal && (
           <>
             <ContextMenuSeparator />

@@ -104,7 +104,7 @@ describe("a tree row's menu", () => {
     const focused = document.activeElement
     expect(await rightClick(item("src/main.ts"))).toBe(false)
     expect(menu()!.getAttribute("aria-label")).toBe("Menu of src/main.ts")
-    expect(items().map((i) => i.textContent)).toEqual(["Copy path", "Copy relative path", "Download", "Save as attachment", "Insert path in message"])
+    expect(items().map((i) => i.textContent)).toEqual(["Insert path in message", "Copy path", "Copy relative path", "Download", "Save as attachment"])
     expect(current()).toBe("src")
     expect(item("src").getAttribute("aria-expanded")).toBe("true")
     expect(document.activeElement === focused || menu()!.contains(document.activeElement)).toBe(true)
