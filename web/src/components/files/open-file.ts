@@ -29,16 +29,19 @@ export function useOpenFile(path: string, line?: number): (() => void) | null {
  * null for one that names no file; `open` opens it, at a line. Null where
  * the page has no file tabs (an agent's).
  */
+/** The path a file's tab knows `path` by, in a session working in `cwd`, or null for one that names no file. */
+export function fileTabPathIn(cwd: string, path: string): string | null {
+  const tabPath = fileTabPath(cwd, path)
+  return tabPath !== null && isFilePath(tabPath) ? tabPath : null
+}
+
 export function useFileOpener(): { tabPath: (path: string) => string | null; open: (tabPath: string, line?: number) => void } | null {
   const panel = useTabPanel()
   const info = useSessionFilesInfo()
   const open = panel?.openFile
   if (!open || !info) return null
   return {
-    tabPath: (path) => {
-      const tabPath = fileTabPath(info.cwd, path)
-      return tabPath !== null && isFilePath(tabPath) ? tabPath : null
-    },
+    tabPath: (path) => fileTabPathIn(info.cwd, path),
     open,
   }
 }

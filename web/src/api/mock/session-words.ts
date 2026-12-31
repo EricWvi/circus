@@ -197,9 +197,10 @@ function fileCards(c: WordContext): Step[] {
 }
 
 /**
- * Files' paths written in text, which open on ⌘/Ctrl+click: in prose, in
- * inline code and a fence, with a line suffix, and in the output of Bash,
- * Grep and Glob cards; all of files the mock's device has.
+ * Files' paths written in text: as inline code, which opens on a plain
+ * click; in prose, in a command in inline code and in a fence, with a line
+ * suffix, and in the output of Bash, Grep and Glob cards, which open on
+ * ⌘/Ctrl+click; all of files the mock's device has.
  */
 function filePaths(c: WordContext): Step[] {
   const dir = c.s.cwd
@@ -207,7 +208,7 @@ function filePaths(c: WordContext): Step[] {
     c.start,
     ...c.stream(
       [
-        "The handler is in src/server/handler.go, and its tests in `src/server/handler_test.go:12`.",
+        "The handler is in src/server/handler.go, and its tests in `src/server/handler_test.go:12`. Find its uses with `rg -n Handler src/server/handler.go`.",
         "",
         "The layout is in README.md (see docs/design.md#L3 too), and the hosts file is /etc/hosts.",
         "",
@@ -220,7 +221,7 @@ function filePaths(c: WordContext): Step[] {
     ...c.call("Bash", { command: "ls src/lib src/server", description: "List the sources" }, "src/lib:\nhooks.ts\nthumbnail.py\n\nsrc/server:\nhandler.go\nhandler_test.go"),
     ...c.call("Grep", { pattern: "Handler", path: dir, output_mode: "content", "-n": true }, "src/server/handler.go:8:// Handler serves the thumbnails API.\nsrc/server/handler.go:14:func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {"),
     ...c.call("Glob", { pattern: "docs/**/*.md", path: dir }, `${dir}/docs/design.md\n${dir}/docs/architecture.md`),
-    c.finish("Hold ⌘ (Ctrl) and click a path to open it."),
+    c.finish("Click a path written as code to open it; hold ⌘ (Ctrl) to open any other."),
   ]
 }
 

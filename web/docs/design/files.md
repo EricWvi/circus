@@ -512,12 +512,82 @@ asked for goes with the file's tab (`goTo`), not across a reload.
 
 ### Paths in text
 
-In a main session's page, a file's path written in the conversation's
-prose (the user's and the assistant's messages, inline code and code
-blocks included), in a Bash card's command and output, in a Grep or Glob
-card's output, and in the session's terminal tabs opens the file's tab
-when it is clicked with ⌘ held on macOS, Ctrl elsewhere, as an editor's
-terminal does it.
+In a main session's page, a file's path written in the conversation opens
+the file's tab, at its line when it has one. There are two kinds:
+
+- **A path written as inline code** in an assistant's message
+  (`` `src/a.ts:14` ``) is a link to the file: it opens on a plain click.
+- **Any other path**: in a message's prose, in a code block, in inline
+  code that holds more than the path (a command) or is a bare file name
+  (`main.go`), in a Bash card's command
+  and output, in a Grep or Glob card's output, and in the session's
+  terminal tabs. It opens when it is clicked with ⌘ held on macOS, Ctrl
+  elsewhere, as an editor's terminal does it.
+
+An agent's page has neither (it opens no files).
+
+#### Inline code
+
+- **What counts**: an inline code span (not a code block, not code inside a
+  link's text) whose whole text is one path (see "What counts as a path"
+  below), its line suffix included, that has a `/` in it or is a dotfile
+  alone, and whose last segment (the file's name, before the line suffix)
+  looks like a file's name: a name with an extension (a stem, a dot, an
+  extension of 1 to 8 letters and digits with a letter in it, as a bare
+  file name's) or a dotfile. So `src/a.ts:14`, `./a/b.go:14`,
+  `docs/design.md#L3`, `web/package.json`, `config/.env`, `.env` and
+  `.gitignore` count, if the page opens the file (`fileTabPath`). Code with the path among other text (`cd web && npm
+  test`, `rg foo src/a.ts`), quotes or punctuation around it, or a
+  directory (`src/`) is any other code: its path keeps the ⌘/Ctrl+click.
+  Whether the file exists isn't checked: the tab says when it isn't there.
+- **A bare file name isn't marked** (`main.go`, `README.md`,
+  `main.go:14`): as inline code it looks the same as the dotted API names
+  coding answers are full of (`console.log`, `fmt.Println`, `process.env`,
+  `JSON.parse`, `Node.js`, `github.com`), which a standing underline, a
+  Tab stop and a tab saying the file isn't there would turn into noise.
+- **Nor is a path whose last segment has no extension**: a `/` alone also
+  stands in branch and remote names (`origin/main`, `feat/files-search`),
+  media types (`application/json`, `text/html`), routes (`/api/sessions`,
+  `/v1/users`), `owner/repo` and pairs of words (`TCP/IP`, `and/or`,
+  `client/server`, `I/O`). Files without an extension go with them
+  (`/etc/hosts`, `cmd/circus/Dockerfile`), and so does a directory
+  (`src/lib`).
+- Both keep the ⌘/Ctrl+click and its hint, as in prose. The rule is
+  `linkPath` of `lib/text-paths.ts`.
+- **How it looks**: the inline code as any other (the same font, size,
+  background, padding and box), and a dotted underline 1px thick in the
+  text's color at the offset of the ⌘/Ctrl one; pointed at, the underline
+  is solid and the pointer a hand. No tooltip and no hint by the pointer,
+  also while ⌘/Ctrl is held. Not an attachment's chip.
+- **How it opens**: a plain click opens the tab at the line; so does a
+  ⌘/Ctrl+click (the listeners below leave these to it). A press that
+  selects text opens nothing: the pointer moved more than 4px between the
+  press and the click (a drag), a selection the press made or changed
+  (Shift), or a double click's second click. A click inside a selection
+  that was there before the press does open: the browser collapses the
+  selection only after the click.
+- **The keyboard**: a link for the keyboard and screen readers: in the Tab
+  order, opened by Enter, with the focus ring, named "Open <path> in a
+  tab" ("Open <path> at line <line> in a tab" with a line). A press
+  doesn't focus it, only the keyboard does: the element isn't focusable at
+  the moment of the press (its `tabindex` comes back in the next task),
+  because Chrome starts no selection dragged from the start of the text of
+  a focusable element the press moved focus into.
+- **Decided as it renders**: the Markdown renderer's inline code
+  (`ai-elements/markdown-code.tsx`) asks `useCodePath`
+  (`files/code-path-info.ts`) about its own text alone, `linkPath` of
+  `lib/text-paths.ts`: nothing scans the conversation, and a long
+  streaming message costs nothing more per chunk. Three contexts
+  (`files/code-paths.tsx`) say where it applies: the page's opener around
+  the conversation (`CodePathsProvider`), a message's content
+  (`CodePathsHere`, in `MessageContent`) and a link's text, where it
+  doesn't (`NoCodePaths`). The opener changes only with the working
+  directory, so no message renders again when the panel changes. While a
+  message streams, a span may become a path as its text completes (or
+  stop being one): it is one element either way, kept as it is, and only
+  the underline comes or goes, so nothing on the line moves or blinks.
+
+#### ⌘/Ctrl+click
 
 - **It looks like the text around it**: not a link, not an attachment's
   chip, nothing in the Tab order, no hover effect without the key. While
@@ -534,8 +604,9 @@ terminal does it.
   element is added to the text, nothing renders again, nothing moves. Only
   text inside an element marked `data-text-paths` counts (a message's
   content; those cards' bodies, marked `data-text-paths="output"`); a
-  Markdown link, an attachment's or a Library reference, a button keep
-  their own ⌘/Ctrl+click.
+  Markdown link, an attachment's or a Library reference, a button and an
+  inline code that is a path (marked `data-code-path`) keep their own
+  ⌘/Ctrl+click.
 - **What counts as a path** (`lib/text-paths.ts`), everywhere: a run
   without whitespace that has a `/` in it (`src/app/x.ts`, `./a/b`,
   `../x`, `/etc/hosts`, `config/.env`), with the quotes, brackets,
@@ -829,12 +900,25 @@ shows only in the top row's tooltip. A failure is said by its reason in the UI's
   inserted path), `src/lib/clipboard.test.ts` (the copy command, then the
   Clipboard API), `src/lib/text-paths.test.ts` (what counts
   as a path in prose and in output, a diff's `a/` and `b/`, the line
-  suffixes, what is refused, time linear in a run's length),
+  suffixes, what is refused, time linear in a run's length, a whole string
+  as one path and commands that aren't, what inline code links by: dotted
+  API names, bare file names and paths whose last segment has no
+  extension (branches, media types, routes) not, those still found by the
+  ⌘/Ctrl rule),
   `src/lib/terminal-paths.test.ts` (a terminal line's paths by its cells,
   a wrapped line's rows joined and its cells mapped row by row),
   `src/components/session/text-path-links.test.tsx` (a ⌘/Ctrl+click in
   prose, a Bash and a Grep card's output, a plain click and a press left
   alone, a link's own click, nothing added to the text),
+  `src/components/files/code-paths.test.tsx` (which inline code is marked,
+  dotted API names, a bare file name and paths without a file's name at
+  their end not, the bare name keeping
+  Ctrl+click and its hint, the same element kept as a streaming span
+  becomes a path and stops being one, none on an agent's page, a plain click and Enter open at the line, a
+  press that selects text opens nothing, a click inside a selection found
+  there opens, a press doesn't focus it, Ctrl+click opens it once without
+  the hint, prose, a command and a tool's output keep Ctrl+click, no
+  message renders again when the panel changes),
   `src/components/session/tool-file.test.tsx` also for a card's file opened
   at a line,
   `src/components/files/files-search.test.tsx` (the search: on and off
@@ -879,8 +963,10 @@ shows only in the top row's tooltip. A failure is said by its reason in the UI's
   Save as attachment and Download on a file without a preview (`take`), a
   save running (`saving`, the mock's `saveslow`), done with its notice
   (`saved`), failed as changed (`saveFailed`), paths in the conversation
-  with one opened by ⌘/Ctrl+click (`pathClick`, the mock's `file paths`
-  word), and a phone (open it 390px wide); `tabs.terminal` has a path in
+  (a path as inline code, a command as inline code, paths in prose and in
+  a code block) with one in prose opened by ⌘/Ctrl+click (`pathClick`,
+  the mock's `file paths` word), the inline code's path opened by a plain
+  click at its line (`pathCode`), and a phone (open it 390px wide); `tabs.terminal` has a path in
   the output opened the same way (`pathClick`).
 - **Nothing jumps**: at 1280 and 390 wide, with the slow network switch,
   measure with `boundingBox()` a file's header row (its height, the
@@ -906,4 +992,8 @@ shows only in the top row's tooltip. A failure is said by its reason in the UI's
   and the rows around it before and while its menu is open, a tool card's
   title row before and while its name is pointed at, and a paragraph with
   a path (its box and its neighbours') before and while ⌘/Ctrl is held
-  over the path.
+  over the path. An inline code that is a path (`pathClick`, at 1280 wide,
+  English and Chinese): its box, the next word's and the following
+  blocks' tops at rest, pointed at, and with its classes and attributes
+  taken off (as any inline code), all the same; screenshots at a device
+  scale of 2 of it at rest, pointed at and focused, light and dark.

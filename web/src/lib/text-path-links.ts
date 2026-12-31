@@ -5,9 +5,10 @@
 // for the point (`caretPositionFromPoint`), in the text of the block it
 // stands in, and underlines it with a CSS Custom Highlight while the key is
 // held, the pointer a hand and a hint by it. Only text inside an element
-// marked `data-text-paths` counts; a link, a button, a reference chip or a
-// field keeps its own click. A plain click (and a selection) is the
-// browser's as always. The rule for what counts as a path is `text-paths.ts`:
+// marked `data-text-paths` counts; a link, a button, a reference chip, a
+// field or a message's inline code that is a path (a link of its own,
+// `components/files/code-paths.tsx`) keeps its own click. A plain click
+// (and a selection) is the browser's as always. The rule for what counts as a path is `text-paths.ts`:
 // a region marked `data-text-paths="output"` (a tool's output) takes only
 // runs with a `/`; any other (a message's text) bare file names too.
 
@@ -21,8 +22,8 @@ export const OUTPUT_PATHS = "output"
 
 /** Where a path's text counts: inside these. */
 const REGION = "[data-text-paths]"
-/** What keeps its own click, a ⌘/Ctrl+click too. */
-const OWN_CLICK = "a, button, [role=button], input, textarea, select, [contenteditable=true], [data-library-ref]"
+/** What keeps its own click, a ⌘/Ctrl+click too: a message's inline code that is a path among them (`files/code-paths.tsx`). */
+const OWN_CLICK = "a, button, [role=button], input, textarea, select, [contenteditable=true], [data-library-ref], [data-code-path]"
 
 export interface TextPathLinkOptions {
   /** ⌘ (macOS) rather than Ctrl. */

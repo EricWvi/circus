@@ -2152,6 +2152,9 @@ export const en = {
     // A file's path in text (a message, a card's output, a terminal), pointed at with Ctrl (⌘) held.
     pathHint: "Ctrl+click to open the file",
     pathHintMac: "⌘+click to open the file",
+    // A file's path written as inline code in a message, for screen readers: a link that opens the file's tab (at a line).
+    openPath: "Open {{path}} in a tab",
+    openPathLine: "Open {{path}} at line {{line}} in a tab",
     // An entry's menu (a row of the tree, the top row's name, a search result).
     menu: {
       label: "Menu of {{name}}",

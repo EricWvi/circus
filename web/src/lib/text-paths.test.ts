@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 
-import { endsInParenLine, findPaths, pathAt, type PathContext } from "./text-paths"
+import { endsInParenLine, findPaths, linkPath, pathAt, type PathContext, wholePath } from "./text-paths"
 
 /** The paths a text holds, as `path[:line[:column]]`. */
 const paths = (text: string, context: PathContext = "prose") =>
@@ -109,6 +109,113 @@ describe("paths in text", () => {
     expect(pathAt(text, text.indexOf('"'))).toBeNull()
     expect(pathAt(text, text.length - 1)).toBeNull()
     expect(pathAt(text, 1)).toBeNull()
+  })
+})
+
+describe("a whole string as one path (a message's inline code)", () => {
+  it.each([
+    ["src/a.ts:14", "src/a.ts", 14],
+    ["src/a.ts:14:3", "src/a.ts", 14],
+    ["docs/design.md#L3", "docs/design.md", 3],
+    ["src/a.ts(7)", "src/a.ts", 7],
+    ["main.go", "main.go", undefined],
+    [".env", ".env", undefined],
+    ["/etc/hosts", "/etc/hosts", undefined],
+    ["./a/b", "./a/b", undefined],
+  ])("takes %s", (text, path, line) => {
+    const found = wholePath(text)
+    expect(found && [found.start, found.end, found.path, found.line]).toEqual([0, text.length, path, line])
+  })
+
+  it.each([
+    // Commands: a path among other text.
+    "cd web && npm test",
+    "rg foo src/",
+    "go test ./src/server/...",
+    "cat src/a.ts",
+    // Something around or after the path.
+    '"src/a.ts"',
+    "src/a.ts.",
+    "(src/a.ts)",
+    "--out=dist/app.js",
+    "src/a.go:14:func",
+    "src/a.ts:14:",
+    "src/a.ts ",
+    " src/a.ts",
+    // No path.
+    "",
+    "npm",
+    "e.g",
+    "v1.2",
+    "src/",
+    "https://example.com/a.ts",
+    "~/x.ts",
+    "$HOME/x.ts",
+    "a@b.com",
+  ])("leaves %j", (text) => {
+    expect(wholePath(text)).toBeNull()
+  })
+
+  it("takes a bare name only by the message rule, as findPaths does", () => {
+    expect(wholePath("main.go", "output")).toBeNull()
+    expect(wholePath("src/main.go", "output")).toMatchObject({ path: "src/main.go" })
+  })
+})
+
+describe("what a message's inline code links to the file by", () => {
+  it.each([
+    ["src/a.ts", "src/a.ts", undefined],
+    ["src/a.ts:14", "src/a.ts", 14],
+    ["./a/b.go:14", "./a/b.go", 14],
+    ["docs/design.md#L3", "docs/design.md", 3],
+    ["web/package.json", "web/package.json", undefined],
+    ["include/x.h", "include/x.h", undefined],
+    ["config/.env", "config/.env", undefined],
+    [".env", ".env", undefined],
+    [".gitignore", ".gitignore", undefined],
+    [".eslintrc.json", ".eslintrc.json", undefined],
+  ])("takes %s", (text, path, line) => {
+    const found = linkPath(text)
+    expect(found && [found.path, found.line]).toEqual([path, line])
+  })
+
+  // A `/` alone: branch and remote names, media types, routes, pairs of words, files without an extension, a directory.
+  it.each([
+    "origin/main",
+    "feat/files-search",
+    "application/json",
+    "text/html",
+    "/api/sessions",
+    "/v1/users",
+    "owner/repo",
+    "TCP/IP",
+    "and/or",
+    "client/server",
+    "I/O",
+    "/etc/hosts",
+    "cmd/circus/Dockerfile",
+    "src/lib",
+  ])("leaves %s, which the ⌘/Ctrl rule still finds", (text) => {
+    expect(linkPath(text)).toBeNull()
+    expect(wholePath(text)).toMatchObject({ path: text })
+  })
+
+  // Dotted API names and hosts read as bare file names: not links.
+  it.each(["console.log", "fmt.Println", "process.env", "os.path", "http.Handler", "JSON.parse", "Promise.all", "Object.keys", "Node.js", "github.com"])(
+    "leaves %s",
+    (text) => {
+      expect(linkPath(text)).toBeNull()
+    },
+  )
+
+  it.each(["main.go", "README.md", "main.go:14"])("leaves the bare file name %s, which the ⌘/Ctrl rule still finds", (text) => {
+    expect(linkPath(text)).toBeNull()
+    expect(wholePath(text)).not.toBeNull()
+    expect(pathAt(text, 1)).toMatchObject({ path: text.replace(/:\d+$/, "") })
+  })
+
+  it("leaves what wholePath leaves: a command", () => {
+    expect(linkPath("cat src/a.ts")).toBeNull()
   })
 })
 

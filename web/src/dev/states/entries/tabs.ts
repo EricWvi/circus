@@ -851,9 +851,25 @@ export const tabsEntries: Entry[] = [
         title: { en: "Paths in the conversation, one opened by ⌘/Ctrl+click", zh: "对话里的路径，用 ⌘/Ctrl+点击打开一个" },
         play: async (p) => {
           await p.send("file paths")
-          await clickPath(p, "src/server/handler_test.go:12", "[data-assistant-text] code")
-          await p.find("tab", "handler_test.go")
+          // A path in prose, with a line: the inline code's are links of their own.
+          await clickPath(p, "docs/design.md#L3", "[data-assistant-text] p")
+          await p.find("tab", "design.md")
           await p.until("the line marked", () => !!document.querySelector("[data-line-mark]"))
+        },
+      },
+      {
+        id: "pathCode",
+        title: { en: "A path written as code, opened by a plain click", zh: "写成代码的路径，直接点击打开" },
+        play: async (p) => {
+          await p.send("file paths")
+          const code = () => document.querySelector<HTMLElement>("[data-assistant-text] code[data-code-path='src/server/handler_test.go']")
+          await p.until("the path's code", () => code() !== null)
+          await p.clickOn(code()!, "src/server/handler_test.go:12")
+          await p.find("tab", "handler_test.go")
+          await p.until("line 12 marked", () => {
+            const marked = document.querySelector("[data-line-mark]")
+            return !!marked?.parentElement && [...marked.parentElement.children].indexOf(marked) === 11
+          })
         },
       },
       {

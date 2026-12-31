@@ -1,6 +1,7 @@
 import type { ComponentProps } from "react"
 import { defaultComponents, type ExtraProps } from "streamdown"
 
+import { NoCodePaths } from "@/components/files/code-paths"
 import { parseAttachmentRef } from "@/lib/attachment-refs"
 import { baseName, isCircusUrl, parseLibraryRef } from "@/lib/library-refs"
 
@@ -22,7 +23,8 @@ const DefaultLink = defaultComponents.a as (props: ComponentProps<"a"> & ExtraPr
 /**
  * A link in a message: an attachment's or a Library reference shows as its
  * chip (named by the link's text), another circus link as its text, any
- * other link as Streamdown shows it.
+ * other link as Streamdown shows it. A path written as code in a link's
+ * text is the link's, not a link to the file (`NoCodePaths`).
  */
 export function MessageLink(props: ComponentProps<"a"> & ExtraProps) {
   const { href, children, node } = props
@@ -36,6 +38,15 @@ export function MessageLink(props: ComponentProps<"a"> & ExtraProps) {
     const name = textOf(node as HastLike | undefined).trim() || baseName(target.path ?? target.itemId)
     return <LibraryRefChip libraryRef={{ ...target, name }} />
   }
-  if (isCircusUrl(href)) return <span data-circus-link>{children}</span>
-  return <DefaultLink {...props} />
+  if (isCircusUrl(href))
+    return (
+      <span data-circus-link>
+        <NoCodePaths>{children}</NoCodePaths>
+      </span>
+    )
+  return (
+    <NoCodePaths>
+      <DefaultLink {...props} />
+    </NoCodePaths>
+  )
 }

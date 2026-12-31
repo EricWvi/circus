@@ -39,6 +39,7 @@ import { IssueProjectContext } from "@/components/issues/issue-context"
 import { CodePreviewProvider } from "@/components/ai-elements/code-preview"
 import { CodeScrollContext } from "@/components/ai-elements/code-preview-context"
 import { TabPanelLayout, TabPanelToggle } from "@/components/library/tab-panel"
+import { CodePathsProvider } from "@/components/files/code-paths"
 import { SessionFiles } from "@/components/files/files-context"
 import { TerminalSession } from "@/components/terminal/terminal-session"
 import { Shimmer } from "@/components/ai-elements/shimmer"
@@ -730,6 +731,8 @@ export function SessionView({
             <AlwaysShowMessageActions value={developerMode}>
               {/* Paths written in it open in a file's tab on ⌘/Ctrl+click (a main session's page). */}
               {!agent && <TextPathLinks target={conversation} />}
+              {/* A path written as inline code in a message opens on a plain click (a main session's page). */}
+              <CodePathsProvider>
               <div ref={conversation} className="contents" data-conversation>
               <Conversation className="min-h-0">
                 {/* content-size: the content size setting (index.css). The
@@ -872,6 +875,7 @@ export function SessionView({
                 <KeepBottomOnShrink />
               </Conversation>
               </div>
+              </CodePathsProvider>
             </AlwaysShowMessageActions>
           </CodeScrollContext.Provider>
 

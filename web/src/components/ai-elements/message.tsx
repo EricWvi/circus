@@ -7,6 +7,7 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
+import { CodePathsHere } from "@/components/files/code-paths";
 import { MessageLink } from "@/components/library/message-link";
 import {
   IssueProjectContext,
@@ -58,11 +59,12 @@ export const MessageContent = ({
       "group-[.is-assistant]:text-foreground",
       className
     )}
-    // Paths in it open on ⌘/Ctrl+click where the page listens (a main session's: `TextPathLinks`).
+    // Paths in it open on ⌘/Ctrl+click where the page listens (a main session's: `TextPathLinks`),
+    // and its inline code that is a path on a plain click (`CodePathsHere`).
     data-text-paths
     {...props}
   >
-    {children}
+    <CodePathsHere>{children}</CodePathsHere>
   </div>
 );
 

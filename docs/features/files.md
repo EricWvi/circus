@@ -33,9 +33,14 @@ A file also opens in a tab of its own from the conversation:
 - The file's name on a tool card (Read, Edit, Write, NotebookEdit, a Codex
   file change) opens it. A Read with a starting line, and a Codex change,
   open it at that line.
-- A path written in a message, in a command's output or in a terminal
-  opens when you click it while holding ⌘ (macOS) or Ctrl. It looks like
-  the text around it until the key is held. In a message a bare file name
+- A path written as inline code in a message (`` `src/a.ts:14` ``, or a
+  dotfile such as `` `.env` ``) has a dotted underline and opens with a
+  plain click. A bare file name such as `` `main.go` `` doesn't (it reads
+  like a dotted API name, `` `console.log` ``), nor does a path whose file
+  has no extension (`` `origin/main` `` reads like a branch).
+- Any other path written in a message, in a command's output or in a
+  terminal opens when you click it while holding ⌘ (macOS) or Ctrl. It
+  looks like the text around it until the key is held. In a message a bare file name
   such as `main.go` counts as a path; in output and terminals only text
   with a `/` in it does. A relative path is taken from the session's
   working directory, also after a `cd` in a command or a shell, and

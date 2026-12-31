@@ -162,7 +162,7 @@ describe("paths in a conversation", () => {
     expect(paragraph.querySelectorAll("*")).toHaveLength(2)
   })
 
-  it("open inline code's path at its line", async () => {
+  it("open a path in code the Markdown renderer doesn't mark (raw code here) at its line", async () => {
     await renderPage()
     const target = pointAt("src/server/handler_test.go:12")
     fireEvent.click(target, ctrl)

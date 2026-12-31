@@ -24,6 +24,14 @@
 // one without a letter (`2026/12/30`, `1/2`), and a directory (ending in
 // `/`, which a file's tab can't open).
 //
+// `wholePath` says whether a whole string is one path and nothing more, by
+// the same rule; `linkPath` is what a message's inline code links to the
+// file by: only a path with a `/` or a dotfile whose last segment has an
+// extension or is a dotfile, as a bare name such as `main.go` looks the
+// same as a dotted API name (`console.log`, `Node.js`) and a `/` alone also
+// stands in branch names, media types and routes (`origin/main`,
+// `application/json`, `/api/sessions`).
+//
 // Everything here is linear in the text's length: a long run of
 // punctuation is cut in one pass.
 
@@ -137,20 +145,30 @@ function pathInRun(run: string, at: number, context: PathContext, diff: boolean)
   }
 }
 
+/** A dotfile: a dot and a letter first (`.env`, `.gitignore`, `.eslintrc.json`). */
+const isDotfile = (name: string) => /^\.[A-Za-z][\w.-]*$/.test(name)
+
 /**
- * A bare file name in prose: a dotfile (a dot and a letter first: `.env`,
- * `.gitignore`), or a stem with a letter or digit and an extension of 1 to
- * 8 letters and digits with a letter among them; not an abbreviation whose
- * every part is one letter (`e.g`, `i.e`).
+ * A name with an extension: a stem with a letter or digit, a dot, and an
+ * extension of 1 to 8 letters and digits with a letter among them
+ * (`main.go`, `a.c`).
  */
-function isFileName(name: string): boolean {
-  if (/^\.[A-Za-z][\w.-]*$/.test(name)) return true
+function hasExtension(name: string): boolean {
   const dot = name.lastIndexOf(".")
   if (dot <= 0) return false
   const extension = name.slice(dot + 1)
   if (!/^[A-Za-z0-9]{1,8}$/.test(extension) || !/[A-Za-z]/.test(extension)) return false
-  if (!/[\p{L}\p{N}]/u.test(name.slice(0, dot))) return false
-  return !/^(?:\p{L}\.)+\p{L}$/u.test(name)
+  return /[\p{L}\p{N}]/u.test(name.slice(0, dot))
+}
+
+/**
+ * A bare file name in prose: a dotfile (a dot and a letter first: `.env`,
+ * `.gitignore`), or a name with an extension; not an abbreviation whose
+ * every part is one letter (`e.g`, `i.e`).
+ */
+function isFileName(name: string): boolean {
+  if (isDotfile(name)) return true
+  return hasExtension(name) && !/^(?:\p{L}\.)+\p{L}$/u.test(name)
 }
 
 /** Whether `path` (quotes, punctuation and a line suffix taken off) is one a click opens, in `context`. */
@@ -197,4 +215,34 @@ export function pathAt(text: string, offset: number, context: PathContext = "pro
   const diff = DIFF_LINE.test(text.slice(lineStart, lineStart + 11))
   const path = pathInRun(text.slice(start, end), start, context, diff)
   return path && offset >= path.start && offset < path.end ? path : null
+}
+
+/**
+ * The path `text` is as a whole, its line suffix included (`src/a.ts:14`,
+ * `main.go`, `.env`, `/etc/hosts`), or null: text with whitespace (a
+ * command), with anything around or after the path (quotes, punctuation,
+ * an option's name, grep's text after a line), or no path at all.
+ */
+export function wholePath(text: string, context: PathContext = "prose"): TextPath | null {
+  if (text === "" || /\s/.test(text)) return null
+  const path = pathAt(text, 0, context)
+  return path && path.start === 0 && path.end === text.length ? path : null
+}
+
+/**
+ * The path a message's inline code is as a whole, to show it as a link to
+ * the file: `wholePath`'s whose last segment is a file's name, with an
+ * extension or a dotfile, and that has a `/` in it (`src/a.ts:14`,
+ * `config/.env`) or is a dotfile alone (`.env`). Not a bare name
+ * (`main.go`, which reads the same as `console.log` or `Node.js`), nor a
+ * last segment without an extension (`origin/main`, `application/json`,
+ * `/api/sessions`, `/etc/hosts`): a `/` alone also stands in branch names,
+ * media types and routes. Those keep the ⌘/Ctrl+click of prose.
+ */
+export function linkPath(text: string): TextPath | null {
+  const path = wholePath(text)
+  if (!path) return null
+  const name = path.path.slice(path.path.lastIndexOf("/") + 1)
+  if (!isDotfile(name) && !hasExtension(name)) return null
+  return path.path.includes("/") || isDotfile(path.path) ? path : null
 }

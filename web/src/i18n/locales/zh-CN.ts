@@ -1984,6 +1984,8 @@ export const zhCN = {
     search: "查找文件",
     pathHint: "按住 Ctrl 点击打开文件",
     pathHintMac: "按住 ⌘ 点击打开文件",
+    openPath: "在标签页中打开 {{path}}",
+    openPathLine: "在标签页中打开 {{path}} 的第 {{line}} 行",
     menu: {
       label: "{{name}} 的菜单",
       copyPath: "复制路径",
