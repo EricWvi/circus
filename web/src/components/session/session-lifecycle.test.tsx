@@ -266,11 +266,11 @@ describe("a broken session", () => {
 })
 
 describe("a read-only session", () => {
-  it("can't go on: one line in place of the composer, and a line in the conversation", async () => {
+  it("can't go on: one line in place of the composer, and none in the conversation", async () => {
     await renderSession("/p/circus/s/quic-spike")
     expect(composer()).toBeNull()
+    expect(screen.getAllByText(/history is full/)).toHaveLength(1)
     expect(screen.getByText("This session's history is full and it cannot continue.")).toBeTruthy()
-    expect(screen.getByText("The session's history is full: it is read-only from here on")).toBeTruthy()
   })
 
   it("can't go on as soon as the stream says so, before the session is read again", async () => {
@@ -294,7 +294,6 @@ describe("a read-only session", () => {
     fireEvent.change(composer()!, { target: { value: "the history full" } })
     fireEvent.click(screen.getByRole("button", { name: "Submit" }))
     await advance(5_000)
-    expect(screen.getByText("The session's history is full: it is read-only from here on")).toBeTruthy()
     expect(held.length).toBeGreaterThan(0)
     expect(composer()).toBeNull()
     expect(screen.getByText("This session's history is full and it cannot continue.")).toBeTruthy()
@@ -319,7 +318,6 @@ describe("a read-only session", () => {
     await renderSession("/p/circus/s/quic-spike")
     expect(screen.getByText("会话记录已满，不能继续。")).toBeTruthy()
     expect(screen.getByRole("button", { name: "新建会话" })).toBeTruthy()
-    expect(screen.getByText("会话记录已满：此后只读")).toBeTruthy()
   })
 
   it("shows in the project's list like an idle session, read-only", async () => {

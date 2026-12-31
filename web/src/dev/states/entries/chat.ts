@@ -239,11 +239,10 @@ export const chatEntries: Entry[] = [
       "session.approval.title",
       "session.approval.approve",
       "session.approval.deny",
-      "session.approval.sessionReadOnly",
+      "session.approval.outcome.expired",
       "session.approval.outcome.approved",
       "session.approval.outcome.denied",
       "session.approval.outcome.superseded",
-      "session.readOnly.line",
       "session.approval.needsApproval",
     ],
     subStates: [
@@ -280,8 +279,11 @@ export const chatEntries: Entry[] = [
         id: "readOnly",
         title: { en: "History full", zh: "历史已满" },
         play: async (p) => {
+          // The history filling closes the session, which ends the approval: its
+          // card says how it ended, and no button is left to press.
           await p.send("history full")
-          await p.hover("button", p.t("session.approval.approve"))
+          await p.findText(p.t("session.readOnly.notice"))
+          await p.findText(p.t("session.approval.outcome.expired"))
         },
       },
       {
@@ -412,7 +414,6 @@ export const chatEntries: Entry[] = [
     route: IDLE,
     keys: [
       "session.turnFailed",
-      "session.readOnly.line",
       "session.turnInterrupted",
       "session.unsaved",
       "session.turnStopped",

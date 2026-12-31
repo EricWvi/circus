@@ -72,7 +72,6 @@ const productTexts = new Set([
   "session.agents.threadLost",
   "session.agentPage.codexMark",
   "session.agentPage.codexThreadLost",
-  "session.readOnly.codexThreadLostLine",
   "session.codex.unknown",
 ])
 

@@ -1349,10 +1349,6 @@ export const en = {
     readOnly: {
       notice: "This session's history is full and it cannot continue.",
       newSession: "New session",
-      // Where the session became read-only, in its conversation.
-      line: "The session's history is full: it is read-only from here on",
-      shutdownLine: "Its main session shut this agent down: it is read-only from here on",
-      codexThreadLostLine: "Its worker lost this agent's Codex thread: it is read-only from here on",
     },
     gone: "This session no longer exists.",
     backToProject: "Back to the project",
@@ -1663,7 +1659,6 @@ export const en = {
       title: "Allow <tool>{{tool}}</tool> on {{device}}?",
       approve: "Approve",
       deny: "Deny",
-      sessionReadOnly: "The session's history is full.",
       // The view still shows it waiting, but the server no longer does.
       noLongerPending: "This request is no longer waiting for you.",
       // How a decided approval ended, on its card.

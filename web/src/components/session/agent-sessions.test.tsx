@@ -215,7 +215,8 @@ describe("an agent's page", () => {
     const notice = document.querySelector<HTMLElement>('[data-agent-notice="shut_down"]')!
     expect(notice.textContent).toBe("Its main session brave-otter shut this agent down. It is read-only.")
     expect(document.querySelector("[data-agent-stop]")).toBeNull()
-    expect(document.querySelector('[data-session-read-only="shutdown"]')?.textContent).toMatch(/shut this agent down/)
+    // Said once, in the composer's place: the conversation has no line for it.
+    expect(screen.getAllByText(/shut this agent down/)).toHaveLength(1)
   })
 
   it("names the main session in Chinese", async () => {
@@ -497,9 +498,6 @@ describe("Codex agents", () => {
     await renderSession("/p/circus/s/agent-codex-legacy")
     expect(document.querySelector("[data-agent-notice]")?.getAttribute("data-agent-notice")).toBe("codex_thread_lost")
     expect(document.querySelector("[data-agent-notice]")?.textContent).toContain("no longer has this agent's Codex thread")
-    expect(document.querySelector('[data-session-read-only="codex_thread_lost"]')?.textContent).toBe(
-      "Its worker lost this agent's Codex thread: it is read-only from here on",
-    )
   })
 
   it("read in Chinese", async () => {

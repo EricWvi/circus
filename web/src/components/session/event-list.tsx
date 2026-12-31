@@ -9,7 +9,6 @@ import {
   FolderSyncIcon,
   FolderXIcon,
   GitMergeIcon,
-  LockIcon,
   ShieldIcon,
   SquareIcon,
   TriangleAlertIcon,
@@ -37,7 +36,6 @@ import type {
   QuestionEvent,
   SendFailure,
   SessionEvent,
-  SessionReadOnlyEvent,
   SettingChangedEvent,
   UserMessageEvent,
 } from "@/lib/types"
@@ -300,12 +298,6 @@ export function LedgerRow({ event, projectId }: { event: LedgerEvent; projectId:
   )
 }
 
-const readOnlyLines = {
-  transcript_full: "session.readOnly.line",
-  shutdown: "session.readOnly.shutdownLine",
-  codex_thread_lost: "session.readOnly.codexThreadLostLine",
-} as const satisfies Record<SessionReadOnlyEvent["reason"], string>
-
 const failureKeys = {
   too_many: "session.delivery.tooMany",
   too_many_attachments: "session.delivery.tooManyAttachments",
@@ -498,12 +490,8 @@ export function EventItem({
     case "turn_interrupted":
       return <InterruptedTurnRow actions={interruptedActions} />
     case "session_read_only":
-      return (
-        <p className="flex items-center gap-1.5 text-xs text-muted-foreground" data-session-read-only={event.reason}>
-          <LockIcon className="size-3 shrink-0" aria-hidden />
-          {t(readOnlyLines[event.reason])}
-        </p>
-      )
+      // The notice in the composer's place says it; the conversation doesn't repeat it.
+      return null
     case "history_gap":
       return (
         <div className="flex items-center gap-3 text-xs text-muted-foreground">

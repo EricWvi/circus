@@ -1276,9 +1276,6 @@ export const zhCN = {
     readOnly: {
       notice: "会话记录已满，不能继续。",
       newSession: "新建会话",
-      line: "会话记录已满：此后只读",
-      shutdownLine: "主会话关闭了这个 agent：此后只读",
-      codexThreadLostLine: "worker 丢失了这个 agent 的 Codex 线程：此后只读",
     },
     gone: "这个会话已不存在。",
     backToProject: "返回项目",
@@ -1566,7 +1563,6 @@ export const zhCN = {
       title: "允许在 {{device}} 上运行 <tool>{{tool}}</tool>？",
       approve: "批准",
       deny: "拒绝",
-      sessionReadOnly: "会话记录已满。",
       noLongerPending: "这个请求已不再等你处理。",
       outcome: {
         approved: "已批准一次，模型会重试",

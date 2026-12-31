@@ -138,7 +138,9 @@ export function SessionView({
   const events = useMemo(() => {
     const all = withOutbox(transcript.events, outboxMessages)
     // How the folder was made ready, and a turn's further failure lines, are details for developer mode.
-    return developerMode ? all : all.filter((e) => !developerOnlyRow(e))
+    // Where a session became read-only shows no row: the notice in the composer's place says it.
+    const rows = all.filter((e) => e.kind !== "session_read_only")
+    return developerMode ? rows : rows.filter((e) => !developerOnlyRow(e))
   }, [transcript.events, outboxMessages, developerMode])
   // Messages the stream shows now leave the outbox (also once a send that
   // the stream answered first has finished).
@@ -495,8 +497,10 @@ export function SessionView({
         })
       : undefined
 
+  // Going read-only ends what waits in the same step; a card that still shows
+  // as waiting for a moment can't be pressed, for the reason the notice gives.
   const approvalBlocked = (approval: ApprovalRequest) => {
-    if (readOnly) return t("session.approval.sessionReadOnly")
+    if (readOnly) return t("session.readOnly.notice")
     if (lapsed(approval)) return t("session.approval.noLongerPending")
     return disconnected
   }
@@ -515,7 +519,7 @@ export function SessionView({
   }
   // Questions don't expire.
   const questionBlocked = (question: QuestionEvent) => {
-    if (readOnly) return t("session.approval.sessionReadOnly")
+    if (readOnly) return t("session.readOnly.notice")
     if (question.approvalId && resolving.has(question.approvalId)) return t("session.question.sending")
     return disconnected
   }
