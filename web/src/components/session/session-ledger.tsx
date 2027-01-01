@@ -1,11 +1,11 @@
 import {
-  BookMarkedIcon,
   ChevronRightIcon,
   CircleAlertIcon,
   CloudOffIcon,
   GitMergeIcon,
   HourglassIcon,
   InfoIcon,
+  ScrollTextIcon,
   TriangleAlertIcon,
 } from "lucide-react"
 import type { TFunction } from "i18next"
@@ -33,25 +33,31 @@ import {
 import { formatClock, formatDateTime } from "@/lib/time"
 import { cn } from "@/lib/utils"
 
+import { HeaderEntryCount, HeaderEntryLabel } from "./header-entry"
 import { LedgerDiff } from "./ledger-diff"
 
 /**
- * The session header's way into its Ledger changes: the number of changes,
- * red when they have problems; muted while the snapshot is prepared or
- * when it failed (with why); nothing without a snapshot.
+ * The session header's way into its Ledger changes, once the session has
+ * changed the Ledger: the number of open changes (none at zero), red when
+ * they have problems; muted while its snapshot is prepared again, or when
+ * the snapshot failed (with why); nothing without a snapshot, or for a
+ * session that never changed the Ledger.
  */
 export function LedgerButton({
   status,
+  changedBefore,
   onOpen,
   ref,
 }: {
   status: SessionLedgerStatus | undefined
+  /** The session's conversation records a merge or a discard of its Ledger changes. */
+  changedBefore: boolean
   onOpen: () => void
   /** The button, for returning focus to it when the drawer closes. */
   ref?: Ref<HTMLButtonElement>
 }) {
   const { t } = useTranslation()
-  const view = ledgerEntryView(status)
+  const view = ledgerEntryView(status, changedBefore)
   if (view.kind === "none") return null
   if (view.kind !== "ready") {
     const tip =
@@ -70,9 +76,8 @@ export function LedgerButton({
             aria-label={t("sessionLedger.entryMutedLabel", { reason: tip })}
             onClick={onOpen}
           >
-            {view.kind === "failed" ? <CloudOffIcon aria-hidden /> : <BookMarkedIcon aria-hidden />}
-            {/* A narrow header shows only the icon (and the count); the label says it. */}
-            <span className="hidden @xl:inline">{t("sessionLedger.entry")}</span>
+            {view.kind === "failed" ? <CloudOffIcon aria-hidden /> : <ScrollTextIcon aria-hidden />}
+            <HeaderEntryLabel>{t("sessionLedger.entry")}</HeaderEntryLabel>
           </Button>
         </TooltipTrigger>
         <TooltipContent className="max-w-xs">{tip}</TooltipContent>
@@ -92,19 +97,9 @@ export function LedgerButton({
       title={label}
       onClick={onOpen}
     >
-      {view.problems ? <CircleAlertIcon aria-hidden /> : <BookMarkedIcon aria-hidden />}
-      <span className="hidden @xl:inline">{t("sessionLedger.entry")}</span>
-      {view.changes > 0 && (
-        <span
-          className={cn(
-            "min-w-4 rounded-full px-1 text-center text-xs leading-4 tabular-nums",
-            view.problems ? "bg-destructive text-white" : "bg-muted text-foreground",
-          )}
-          aria-hidden
-        >
-          {view.changes}
-        </span>
-      )}
+      {view.problems ? <CircleAlertIcon aria-hidden /> : <ScrollTextIcon aria-hidden />}
+      <HeaderEntryLabel>{t("sessionLedger.entry")}</HeaderEntryLabel>
+      <HeaderEntryCount count={view.changes} className={cn(view.problems && "bg-destructive text-white")} />
     </Button>
   )
 }

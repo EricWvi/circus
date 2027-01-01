@@ -909,6 +909,7 @@ export const sessionEntries: Entry[] = [
       "session.bgtask.ended.stopped",
       "session.bgtask.ended.lost",
       "session.bgtask.viewOutput",
+      "session.bgtask.entry",
       "session.bgtask.count_one",
       "session.bgtask.count_other",
       "session.bgtask.listTitle",
@@ -1067,8 +1068,8 @@ export const sessionEntries: Entry[] = [
         title: { en: "No changes", zh: "无改动" },
         route: "/p/palace/s/libvips",
         play: async (p) => {
-          await p.click("button", p.tp("sessionLedger.entryLabel"))
-          await p.findText(p.t("sessionLedger.noChanges"))
+          // A session that never changed the Ledger has no button in its header.
+          await p.until("the page, without a Ledger button", () => p.has("heading") && !p.has("button", p.tp("sessionLedger.entryLabel")))
         },
       },
       {

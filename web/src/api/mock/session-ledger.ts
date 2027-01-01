@@ -372,13 +372,17 @@ function ledgerDemo(
   }
   const applying = LEDGER_APPLYING_DEMOS.find((kind) => name === `applying-${kind}`)
   if (applying) {
-    // After the merge or discard, or while a clean snapshot catches up: nothing open.
+    // One change is open (a merge or a discard waits for its problems to go, a sync found an edit):
+    // a session that never changed the Ledger has no button to open the drawer with.
+    open([added("Keep one terminal per session tab", "A session's tab holds one terminal; a second opens in a new tab.\n")])
     ledger.status.collectedAtUnixMs = now - 2 * MINUTE
     ledger.status.applying = applying
     return ledger
   }
   switch (name) {
     case "preparing":
+      // Prepared again on another device, with a change already open: the header's button is for a session that changed the Ledger.
+      open([added("Name worktrees after their session", "A session's worktree is named after the session, not after its branch.\n")])
       ledger.status = { ...ledger.status, state: "preparing", path: "" }
       return ledger
     case "due":

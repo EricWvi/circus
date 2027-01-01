@@ -35,8 +35,9 @@ describe("mock ledgerstates", () => {
   it("gives each demo session its snapshot state", async () => {
     const client = mock(addLedgerStatesDemo)
     const status = async (id: string) => (await client.sessions.getSession({ sessionId: `ledger-${id}` })).ledger
-    expect(await status("preparing")).toMatchObject({ state: "preparing" })
-    expect(await status("applying-sync")).toMatchObject({ state: "ready", applying: "sync", changeCount: 0 })
+    expect(await status("preparing")).toMatchObject({ state: "preparing", changeCount: 1 })
+    // Each holds one open change: the header has a Ledger button only for a session that changed the Ledger.
+    expect(await status("applying-sync")).toMatchObject({ state: "ready", applying: "sync", changeCount: 1 })
     expect(await status("due")).toMatchObject({ collectionDue: true, changeCount: 1 })
     expect(await status("error-no-space")).toMatchObject({ state: "failed", error: "no_space" })
     const files = await client.ledger.getSessionLedger({ sessionId: "ledger-files" })

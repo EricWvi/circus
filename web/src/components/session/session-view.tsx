@@ -106,6 +106,8 @@ export function SessionView({
   const outbox = useOutbox()
   const outboxMessages = useOutboxMessages(sessionId)
   const all = useMemo(() => withOutbox(transcript.events, outboxMessages), [transcript.events, outboxMessages])
+  // The Ledger's button is for a session that changed the Ledger: merged or discarded changes are lines of its conversation.
+  const ledgerChangedBefore = useMemo(() => transcript.events.some((e) => e.kind === "ledger"), [transcript.events])
   const conversation = useConversation(session, transcript, all)
   const { events, busy, rows } = conversation
   // Messages the stream shows now leave the outbox (also once a send that
@@ -584,7 +586,7 @@ export function SessionView({
                 <BgTaskIndicator tasks={listed} />
                 <AgentIndicator agents={agents} />
                 {/* The session's repository state will sit beside its Ledger. */}
-                <LedgerButton ref={ledgerButton} status={ledger} onOpen={() => openLedger(true)} />
+                <LedgerButton ref={ledgerButton} status={ledger} changedBefore={ledgerChangedBefore} onOpen={() => openLedger(true)} />
                 <DeviceMark device={session.device} offline={deviceOffline} className="hidden @4xl:inline-flex" />
                 {/* In a narrow header, the folder's badge and banner already say it. */}
                 {deviceOffline && !waitsForFolder && (

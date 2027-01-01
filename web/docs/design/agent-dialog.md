@@ -12,8 +12,9 @@ its data [src/state/use-agent-watch.ts](../../src/state/use-agent-watch.ts).
 
 ## Opening it
 
-- **From the agents list**: "N agents" in the main session's header opens
-  the list; each row starts with the icon of the agent's CLI (Claude Code's
+- **From the agents list**: the "Agents" button in the main session's
+  header (one of the [header's entries](pages.md#the-headers-entries); its
+  number counts the agents that are not shut down) opens the list; each row starts with the icon of the agent's CLI (Claude Code's
   or Codex's mark, named for screen readers and on hover), then its name,
   its state in words at the right, and under it why it waits, a lost
   Codex thread, and its model, speed, effort and lease's provider. Pressing

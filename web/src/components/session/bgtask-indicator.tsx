@@ -1,3 +1,4 @@
+import { TimerIcon } from "lucide-react"
 import { useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
 
@@ -6,15 +7,17 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { useSeconds } from "@/hooks/use-seconds"
 import { serverNow as estimatedServerNow } from "@/lib/server-clock"
 import { taskName, type BgTask } from "@/lib/session-events/bgtasks"
-import { cn } from "@/lib/utils"
 import { formatElapsed } from "@/lib/workspace"
 
-import { LiveDot, StopTaskButton } from "./bgtask"
+import { StopTaskButton } from "./bgtask"
 import { taskStateText, useOpenTaskPreview } from "./bgtask-state"
+import { HeaderEntryCount, HeaderEntryLabel } from "./header-entry"
 
 /**
- * "2 background tasks" in the session's header, counting those that run,
- * once the session has had one; on a narrow screen just the count. It opens
+ * "Tasks 2" in the session's header, once the session has had a background
+ * task, drawn like the agents' and the Ledger's buttons beside it: icon,
+ * word, and the number of tasks that run (none at zero); a very narrow header
+ * shows the icon alone. It opens
  * the list of them all (`listedTasks`), each with how long it has run or
  * how it ended, and Stop while it runs; choosing one shows its output in
  * the preview dialog, which gives focus back to this button when it closes.
@@ -39,14 +42,10 @@ export function BgTaskIndicator({
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <Button ref={button} variant="ghost" size="sm" className="shrink-0 px-2" aria-label={label} data-bgtask-indicator>
-          <LiveDot className={cn(running === 0 && "bg-muted-foreground/50")} />
-          <span className="@3xl:hidden" aria-hidden>
-            {running}
-          </span>
-          <span className="hidden @3xl:inline" aria-hidden>
-            {label}
-          </span>
+        <Button ref={button} variant="ghost" size="sm" className="shrink-0" aria-label={label} data-bgtask-indicator>
+          <TimerIcon aria-hidden />
+          <HeaderEntryLabel>{t("session.bgtask.entry")}</HeaderEntryLabel>
+          <HeaderEntryCount count={running} />
         </Button>
       </PopoverTrigger>
       <PopoverContent

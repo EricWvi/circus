@@ -91,7 +91,9 @@ longer one one byte past it, marked truncated, as the server does.
 `?mock=ledgerstates` adds sessions whose snapshot is in each state the
 session page shows (`src/api/mock/ledger-states.ts`, snapshots in
 `session-ledger.ts`), each titled `Ledger demo: …` after what it shows:
-being prepared; applying a merge, a discard and a sync; a collection due
+being prepared; applying a merge, a discard and a sync (these four each
+with one open change, since the header has the Ledger's button only for a
+session that changed the Ledger); a collection due
 (in toolbox on the offline `eric-win` too, so the merge waits for the
 device); a deleted decision with deleted, changed and moved files; diffs
 too big to show whole (a revision cut at 256 KiB a side, one with more

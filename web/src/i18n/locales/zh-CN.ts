@@ -1714,6 +1714,7 @@ export const zhCN = {
       lost: "已丢失：运行这个会话的进程在任务结束前停止了。",
       count_one: "{{count}} 个后台任务",
       count_other: "{{count}} 个后台任务",
+      entry: "任务",
       listTitle: "后台任务",
       elapsed: "已运行 {{elapsed}}",
       showOutput: "查看 {{description}} 的输出",

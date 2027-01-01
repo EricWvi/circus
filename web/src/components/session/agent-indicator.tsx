@@ -16,11 +16,13 @@ import { AGENT_DIALOG_PUSHED, agentDialogPath } from "@/lib/tree"
 import { cn } from "@/lib/utils"
 
 import { AgentKindIcon } from "./agent-session"
+import { HeaderEntryCount, HeaderEntryLabel } from "./header-entry"
 
 /**
- * "3 agents" in a main session's header, beside its background tasks,
- * counting the agents that are not shut down; on a narrow screen just the
- * count. Hidden while the session has none. It opens the list of them all,
+ * "Agents 3" in a main session's header, beside its background tasks and
+ * drawn like the Ledger's button next to it: icon, word, and the number of
+ * agents that are not shut down (none at zero); a very narrow header shows the
+ * icon alone. Hidden while the session has had no agents. It opens the list of them all,
  * each with its state (and why it waits), its model (marked when the agent
  * asked for a speed other than standard), effort and the provider of its current lease (the
  * listing carries each agent's config); choosing one opens its dialog over
@@ -39,14 +41,10 @@ export function AgentIndicator({ agents }: { agents: readonly SessionDetails[] }
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <Button variant="ghost" size="sm" className="shrink-0 px-2" aria-label={label} data-agent-indicator>
+        <Button variant="ghost" size="sm" className="shrink-0" aria-label={label} data-agent-indicator>
           <BotIcon aria-hidden />
-          <span className="@3xl:hidden" aria-hidden>
-            {active}
-          </span>
-          <span className="hidden @3xl:inline" aria-hidden>
-            {label}
-          </span>
+          <HeaderEntryLabel>{t("session.agents.listTitle")}</HeaderEntryLabel>
+          <HeaderEntryCount count={active} />
         </Button>
       </PopoverTrigger>
       <PopoverContent

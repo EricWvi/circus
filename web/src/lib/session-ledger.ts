@@ -8,9 +8,12 @@ import type { LedgerSnapshotError, SessionLedger, SessionLedgerStatus } from "@/
 import { i18n } from "@/i18n/i18n"
 
 /**
- * How the header entry shows the snapshot: hidden without one, muted while
- * it is being prepared or when it failed, with the number of changes once
- * ready (marked when there are problems).
+ * How the header entry shows the snapshot: hidden without one and until
+ * the session has changed the Ledger (`changedBefore`: its conversation
+ * records a merge or a discard; the status itself only tells of changes
+ * that are open now), muted while its snapshot is being prepared or when it
+ * failed, with the number of changes once ready (marked when there are
+ * problems).
  */
 export type LedgerEntryView =
   | { kind: "none" }
@@ -18,19 +21,25 @@ export type LedgerEntryView =
   | { kind: "failed"; reason: string }
   | { kind: "ready"; changes: number; problems: boolean }
 
-export function ledgerEntryView(status: SessionLedgerStatus | undefined): LedgerEntryView {
+export function ledgerEntryView(status: SessionLedgerStatus | undefined, changedBefore = false): LedgerEntryView {
   switch (status?.state) {
     case undefined:
     case "unspecified":
       return { kind: "none" }
     case "pending":
     case "preparing":
-      return { kind: "preparing" }
+      return changedBefore || hasChanges(status) ? { kind: "preparing" } : { kind: "none" }
     case "failed":
       return { kind: "failed", reason: snapshotFailure(status) }
     case "ready":
+      if (!changedBefore && !hasChanges(status)) return { kind: "none" }
       return { kind: "ready", changes: status.changeCount, problems: status.problemCount > 0 }
   }
+}
+
+/** The session holds Ledger changes now: an open changeset, or what its last collection counted. */
+function hasChanges(status: SessionLedgerStatus): boolean {
+  return status.changesetId !== "" || status.changeCount > 0 || status.problemCount > 0
 }
 
 const snapshotErrorKeys = {

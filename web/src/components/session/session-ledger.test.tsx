@@ -71,6 +71,18 @@ const patch =
     ledger: { ...client.ledger, ...ledger(client.ledger) },
   })
 
+/** A ready snapshot with an open changeset, empty still: the session has changed the Ledger, so its header has the button. */
+const changedLedger = (sessionId: string) => {
+  const ledger = readyLedger(sessionId, Date.now())
+  ledger.open = {
+    changeset: { changesetId: `cs-${sessionId}`, state: "open", baseCommit: "", createdAtUnixMs: 1, updatedAtUnixMs: 1, mergedCommit: "", discardReason: "" },
+    changes: [],
+    snapshotProblems: [],
+    warnings: [],
+    fastForward: true,
+  }
+  return ledger
+}
 const entryButton = () => document.querySelector<HTMLButtonElement>("[data-ledger-entry]")
 const drawer = () => document.querySelector<HTMLElement>("[data-session-ledger]")!
 const rows = () => [...drawer().querySelectorAll<HTMLElement>('[data-slot="ledger-entry"]')]
@@ -151,7 +163,8 @@ describe("the header entry", () => {
 
   it("is muted while the snapshot is prepared", async () => {
     const state = seedState()
-    const ledger = readyLedger("web-vite", Date.now())
+    // A session that never changed the Ledger has no button, so this one has.
+    const ledger = changedLedger("web-vite")
     ledger.status.state = "preparing"
     state.sessions.find((s) => s.sessionId === "web-vite")!.ledger = ledger
     await renderSession("/p/circus/s/web-vite", { state })
@@ -174,7 +187,7 @@ describe("the header entry", () => {
     expect(agent.parentSessionId).toBe(TEAM_MAIN_ID)
     // A status the server never sends for an agent: the dialog still offers no Ledger.
     agent.ledger = readyLedger(agent.sessionId, Date.now())
-    state.sessions.find((s) => s.sessionId === TEAM_MAIN_ID)!.ledger = readyLedger(TEAM_MAIN_ID, Date.now())
+    state.sessions.find((s) => s.sessionId === TEAM_MAIN_ID)!.ledger = changedLedger(TEAM_MAIN_ID)
     const reads: string[] = []
     await renderSession(`/p/circus/s/${TEAM_MAIN_ID}?agent=docs-sweep`, {
       state,
@@ -220,7 +233,7 @@ describe("the drawer", () => {
 
   it("says when a merge or a discard is being applied, in English and Chinese", async () => {
     const state = seedState()
-    const ledger = readyLedger("web-vite", Date.now())
+    const ledger = changedLedger("web-vite")
     ledger.status.applying = "merge"
     state.sessions.find((s) => s.sessionId === "web-vite")!.ledger = ledger
     await renderSession("/p/circus/s/web-vite", { state })

@@ -73,7 +73,17 @@ describe("the header entry", () => {
   it("counts the changes once ready, marking problems", () => {
     expect(ledgerEntryView(status())).toEqual({ kind: "ready", changes: 2, problems: false })
     expect(ledgerEntryView(status({ problemCount: 1 }))).toEqual({ kind: "ready", changes: 2, problems: true })
-    expect(ledgerEntryView(status({ changeCount: 0, changesetId: "" }))).toEqual({ kind: "ready", changes: 0, problems: false })
+  })
+
+  it("is hidden until the session has changed the Ledger", () => {
+    const unchanged = status({ changeCount: 0, changesetId: "" })
+    expect(ledgerEntryView(unchanged)).toEqual({ kind: "none" })
+    expect(ledgerEntryView({ ...unchanged, state: "preparing" })).toEqual({ kind: "none" })
+    // Its conversation records a merge or a discard: the entry stays, without a number.
+    expect(ledgerEntryView(unchanged, true)).toEqual({ kind: "ready", changes: 0, problems: false })
+    expect(ledgerEntryView({ ...unchanged, state: "preparing" }, true)).toEqual({ kind: "preparing" })
+    // An open changeset its agent emptied again still shows.
+    expect(ledgerEntryView(status({ changeCount: 0 }))).toEqual({ kind: "ready", changes: 0, problems: false })
   })
 })
 

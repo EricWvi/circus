@@ -1852,6 +1852,8 @@ export const en = {
       // list it opens; choosing a task there opens its output.
       count_one: "{{count}} background task",
       count_other: "{{count}} background tasks",
+      // The word on the header's button, beside the number of tasks that run.
+      entry: "Tasks",
       listTitle: "Background tasks",
       elapsed: "Running for {{elapsed}}",
       showOutput: "Show the output of {{description}}",

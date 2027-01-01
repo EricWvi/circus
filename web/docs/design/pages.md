@@ -101,3 +101,13 @@ alone; nothing is put in line above it, so nothing pushes it:
   developer mode the line names the repository and the path with the time
   taken, and a line recording how the folder was made ready stays in the
   conversation. A failure a retry superseded stays as a line for everyone.
+
+### The header's entries
+
+The header of a main session has three entries, in this order: background tasks, agents, Ledger. They are drawn the same way, with the two parts in [header-entry.tsx](../../src/components/session/header-entry.tsx): an icon, a word (`HeaderEntryLabel`: "Tasks", "Agents", "Ledger"), then a number on a round patch (`HeaderEntryCount`). A new entry uses the same parts; do not write the word or the number by hand.
+
+- **The number** is what the entry counts now: the tasks that run, the agents that are not shut down, the Ledger changes that are not merged. At zero there is no number, only the icon and the word.
+- **An entry is there once its session has had the thing**: a background task, an agent, a change to the Ledger. A session that never had one has no entry for it. For the Ledger this means changes that are open now, or a merge or a discard recorded in the conversation (the session's status only tells of open changes); while the snapshot has failed, the entry shows muted and says why.
+- **A narrow header** (below the `@xl` container width, 576px) drops the word on all three and keeps the number; **a very narrow one** (below `@md`, 448px: a phone) shows the icon alone. The button's accessible name always says both ("6 agents", "Ledger: 5 changes").
+- The Ledger's entry turns red, with a warning icon, when its changes have problems.
+- **Check**: `team.agentList`, `session.bgtasks` and `session.ledger` in the states panel; measure the three buttons with `boundingBox()` at 1280, 560 and 390 wide: same height, same padding, the same gap between icon, word and number.

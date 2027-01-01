@@ -340,15 +340,19 @@ describe("the header's background task indicator", () => {
   const second = bgTask({ taskId: "b2", toolUseId: "toolu_2", description: "Start the dev server", startedAtUnixMs: Date.parse(at) + 60_000 })
   const done = bgTask({ taskId: "b3", toolUseId: "toolu_3", description: "Vet the Go packages", status: "completed", exitCode: 0 })
 
-  it("counts the running tasks, 0 once all ended, and is hidden for a session that never had one", async () => {
+  it("counts the running tasks, without a number once all ended, and is hidden for a session that never had one", async () => {
     const { rerender } = withTasks(view(tasksOf(bgTask(), second)), <BgTaskIndicator tasks={[bgTask(), second]} serverNow={() => 0} />)
     const button = screen.getByRole("button", { name: "2 background tasks" })
-    // Narrow, just the count.
-    expect(button.querySelector(".\\@3xl\\:hidden")?.textContent).toBe("2")
+    // Icon, word, number; a narrow header drops the word, a very narrow one the number too.
+    expect(button.textContent).toBe("Tasks2")
+    const count = () => document.querySelector("[data-bgtask-indicator] [data-header-entry-count]")
+    expect(count()?.textContent).toBe("2")
+    expect(count()?.className).toMatch(/^hidden .*@md:inline$/)
     rerender(tree(view(tasksOf()), <BgTaskIndicator tasks={[bgTask(), done]} serverNow={() => 0} />))
     expect(screen.getByRole("button", { name: "1 background task" })).toBeTruthy()
     rerender(tree(view(tasksOf()), <BgTaskIndicator tasks={[done]} serverNow={() => 0} />))
     expect(screen.getByRole("button", { name: "0 background tasks" })).toBeTruthy()
+    expect(count()).toBeNull()
     rerender(tree(view(tasksOf()), <BgTaskIndicator tasks={[]} serverNow={() => 0} />))
     expect(screen.queryByRole("button", { name: /background task/ })).toBeNull()
     cleanup()
