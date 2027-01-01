@@ -129,12 +129,21 @@ describe("the full view's floating composer", () => {
     fireEvent.keyDown(field(), { key: "Escape" })
     await advance(50)
     expect(form()).toBe("line")
-    expect(card().querySelector("[data-floating-conversation]")).toBeNull()
+    // The conversation stays mounted, unseen and out of reach: opening the card again shows it as it was.
+    const kept = card().querySelector<HTMLElement>("[data-floating-conversation]")!
+    expect(kept.dataset.floatingConversation).toBe("kept")
+    expect(kept.inert).toBe(true)
+    expect(kept.className).toContain("invisible")
+    const log = kept.querySelector("[role=log]")
+    expect(log).toBe(conversation.querySelector("[role=log]"))
     expect(document.activeElement).toBe(before)
     expect(field().value).toBe("Half a thought")
     // A press outside folds it too.
     await focusField()
     expect(form()).toBe("card")
+    // The same conversation, not one rendered anew; and still after being put away and taken out.
+    expect(card().querySelector("[data-floating-conversation] [role=log]")).toBe(log)
+    expect(card().querySelector<HTMLElement>("[data-floating-conversation]")!.inert).toBe(false)
     fireEvent.pointerDown(before)
     fireEvent.mouseDown(before)
     await advance(50)

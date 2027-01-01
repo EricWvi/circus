@@ -17,7 +17,7 @@
 
 import * as DismissableLayer from "@radix-ui/react-dismissable-layer"
 import { MessageSquareIcon, MinusIcon } from "lucide-react"
-import { useEffect, useRef, useState, type ReactNode } from "react"
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react"
 import { useTranslation } from "react-i18next"
 
 import type { AgentKind, MessageAttachment } from "@/api/types"
@@ -92,6 +92,26 @@ export function FloatingComposer({
   const panel = useTabPanel()
   const shared = useSharedComposer()
   const [expanded, setExpanded] = useState(false)
+  // The card has been open once: its conversation stays mounted from then on, unseen while the
+  // card is folded or put away, so opening it again shows it as it was instead of rendering it anew.
+  const [opened, setOpened] = useState(false)
+  if (expanded && !opened) setOpened(true)
+  // The conversation's box as it last was in the open card: kept while unseen, so its scroller
+  // keeps its size and so its place.
+  const [keptHeight, setKeptHeight] = useState(0)
+  const conversationArea = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const area = conversationArea.current
+    if (!expanded || !area) return
+    const note = () => {
+      const height = area.getBoundingClientRect().height
+      if (height > 0) setKeptHeight(height)
+    }
+    note()
+    const observer = new ResizeObserver(note)
+    observer.observe(area)
+    return () => observer.disconnect()
+  }, [expanded])
   const [pointed, setPointed] = useState(false)
   const card = useRef<HTMLElement>(null)
   const corner = useRef<HTMLButtonElement>(null)
@@ -206,7 +226,7 @@ export function FloatingComposer({
   const putAwayLabel = t("tabPanel.floating.putAway")
   return (
     <div className="pointer-events-none absolute inset-0 z-10" data-floating-composer={away ? "away" : expanded ? "card" : "line"}>
-      {away ? (
+      {away && (
         <Tooltip>
           <TooltipTrigger asChild>
             <Button
@@ -237,8 +257,9 @@ export function FloatingComposer({
           </TooltipTrigger>
           <TooltipContent side="top">{t("tabPanel.floating.open", { agent: agentName(agent) })}</TooltipContent>
         </Tooltip>
-      ) : (
-        <div className="mx-auto flex h-full w-full max-w-3xl flex-col justify-end px-4 pb-4">
+      )}
+      {/* Put away, the box stays mounted, unseen and out of reach: its conversation is kept. */}
+      <div className={cn("mx-auto flex h-full w-full max-w-3xl flex-col justify-end px-4 pb-4", away && "invisible")} inert={away}>
           <DismissableLayer.Root
             asChild
             // Only the card folds; the line lets every key and press go where it goes.
@@ -250,7 +271,7 @@ export function FloatingComposer({
               ref={card}
               aria-label={t("tabPanel.floating.label", { agent: agentName(agent) })}
               data-pointed={pointed || undefined}
-              data-floating-card={expanded ? "card" : "line"}
+              data-floating-card={away ? undefined : expanded ? "card" : "line"}
               className={cn(
                 // The page's composer's box (its input group's border, corners, fill and focus ring), opaque
                 // since it lies over a tab's content: in the dark theme the group's tint over the page's background.
@@ -291,17 +312,28 @@ export function FloatingComposer({
                   <TooltipContent side="top">{putAwayLabel}</TooltipContent>
                 </Tooltip>
               </div>
-              {expanded && (
+              {opened && (
                 // The whole conversation, scrolled to its end and following it.
                 // On the page's own fill, so the conversation's colours are the ones they are on the page;
                 // the row above and the line below keep the composer's fill (the two differ in the dark theme only).
-                <div className="relative flex min-h-0 flex-1 flex-col border-t bg-background" data-floating-conversation>
-                  <TextPathLinks target={conversationBox} />
-                  <CodePathsProvider>
-                    <div ref={conversationBox} className="contents">
-                      {conversation}
-                    </div>
-                  </CodePathsProvider>
+                // Folded or put away it takes no room and isn't drawn, at the size it had.
+                <div
+                  className={cn(expanded ? "flex min-h-0 flex-1 flex-col border-t bg-background" : "invisible h-0 overflow-hidden")}
+                  inert={!expanded}
+                  data-floating-conversation={expanded ? "" : "kept"}
+                >
+                  <div
+                    ref={conversationArea}
+                    className="relative flex min-h-0 flex-1 flex-col"
+                    style={expanded || keptHeight === 0 ? undefined : { height: keptHeight }}
+                  >
+                    <TextPathLinks target={conversationBox} />
+                    <CodePathsProvider>
+                      <div ref={conversationBox} className="contents">
+                        {conversation}
+                      </div>
+                    </CodePathsProvider>
+                  </div>
                 </div>
               )}
               {/* Over the line, inside the box: the line and its controls stay where they are. */}
@@ -354,8 +386,7 @@ export function FloatingComposer({
               </div>
             </section>
           </DismissableLayer.Root>
-        </div>
-      )}
+      </div>
     </div>
   )
 }

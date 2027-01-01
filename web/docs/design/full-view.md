@@ -102,6 +102,12 @@ switching tabs keeps the form.
   focus on one of its controls, a row grows above it, inside the same box:
   the session's title as plain text and, at its right end, "–" ("Put
   away"). The box grows upward, so the line doesn't move.
+- **The conversation is kept.** Once the card has been open, its
+  conversation stays mounted while the card is folded or put away, not drawn
+  and out of reach, in a box of the size it had: opening the card again,
+  on this tab or another, shows it as it was (the same scroll position)
+  instead of rendering it anew. Selecting the pinned tab takes the floating
+  composer away, and the card's conversation with it.
 - **The card**, while the editor has focus (a click into it, Tab into it,
   the corner button, a path put in the message): that row on top, the
   session's whole conversation in the middle, the line at the bottom where
