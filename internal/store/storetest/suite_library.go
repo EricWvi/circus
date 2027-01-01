@@ -202,6 +202,19 @@ func testLibrarySessionStorage(t *testing.T, b Backend) {
 	must(t, err)
 	mustEqual(t, "usage keeps bytes until the deleting session is removed", u.SessionBytes, 3*charge)
 	mustIs(t, s.CheckLibraryFileQuota(ctx, f.user.ID, 1, 3*charge, t0+2), store.ErrStorageFull)
+
+	main := getSession(t, s, "small")
+	agent := newSession("agent", f)
+	agent.ParentSessionID, agent.Name, agent.ClientRequestID, agent.StartDirectory = main.ID, "helper", "", "/work"
+	_, err = s.CreateSession(ctx, agent, store.DefaultMaxSessionsPerUser)
+	must(t, err)
+	rows, err = s.ListLibrarySessions(ctx, f.user.ID, &store.LibraryCursor{Value: charge, ID: "large"}, 10)
+	must(t, err)
+	mustEqual(t, "empty transcripts", len(rows), 2)
+	mustEqual(t, "main parent", rows[0].ParentSessionID, "")
+	mustEqual(t, "main name", rows[0].Name, main.Name)
+	mustEqual(t, "agent parent", rows[1].ParentSessionID, main.ID)
+	mustEqual(t, "agent name", rows[1].Name, agent.Name)
 }
 
 func testLibraryIdleAndReservedFiles(t *testing.T, b Backend) {

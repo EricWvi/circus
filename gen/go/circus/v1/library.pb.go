@@ -1332,8 +1332,12 @@ type SessionStorage struct {
 	LastActivityAtUnixMs int64                `protobuf:"varint,5,opt,name=last_activity_at_unix_ms,json=lastActivityAtUnixMs,proto3" json:"last_activity_at_unix_ms,omitempty"`
 	Stage                SessionStorage_Stage `protobuf:"varint,6,opt,name=stage,proto3,enum=circus.v1.SessionStorage_Stage" json:"stage,omitempty"`
 	AttachmentBytes      int64                `protobuf:"varint,7,opt,name=attachment_bytes,json=attachmentBytes,proto3" json:"attachment_bytes,omitempty"`
-	unknownFields        protoimpl.UnknownFields
-	sizeCache            protoimpl.SizeCache
+	// The agent's main session ID, empty for a main session.
+	ParentSessionId string `protobuf:"bytes,8,opt,name=parent_session_id,json=parentSessionId,proto3" json:"parent_session_id,omitempty"`
+	// The session's name, as in Session.name.
+	Name          string `protobuf:"bytes,9,opt,name=name,proto3" json:"name,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *SessionStorage) Reset() {
@@ -1413,6 +1417,20 @@ func (x *SessionStorage) GetAttachmentBytes() int64 {
 		return x.AttachmentBytes
 	}
 	return 0
+}
+
+func (x *SessionStorage) GetParentSessionId() string {
+	if x != nil {
+		return x.ParentSessionId
+	}
+	return ""
+}
+
+func (x *SessionStorage) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
 }
 
 type ListSessionStorageResponse struct {
@@ -2115,7 +2133,7 @@ const file_circus_v1_library_proto_rawDesc = "" +
 	"\x19ListSessionStorageRequest\x12\x1b\n" +
 	"\tpage_size\x18\x01 \x01(\rR\bpageSize\x12\x1d\n" +
 	"\n" +
-	"page_token\x18\x02 \x01(\tR\tpageToken\"\x80\x03\n" +
+	"page_token\x18\x02 \x01(\tR\tpageToken\"\xc0\x03\n" +
 	"\x0eSessionStorage\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x12\x1d\n" +
@@ -2125,7 +2143,9 @@ const file_circus_v1_library_proto_rawDesc = "" +
 	"\x10transcript_bytes\x18\x04 \x01(\x03R\x0ftranscriptBytes\x126\n" +
 	"\x18last_activity_at_unix_ms\x18\x05 \x01(\x03R\x14lastActivityAtUnixMs\x125\n" +
 	"\x05stage\x18\x06 \x01(\x0e2\x1f.circus.v1.SessionStorage.StageR\x05stage\x12)\n" +
-	"\x10attachment_bytes\x18\a \x01(\x03R\x0fattachmentBytes\"U\n" +
+	"\x10attachment_bytes\x18\a \x01(\x03R\x0fattachmentBytes\x12*\n" +
+	"\x11parent_session_id\x18\b \x01(\tR\x0fparentSessionId\x12\x12\n" +
+	"\x04name\x18\t \x01(\tR\x04name\"U\n" +
 	"\x05Stage\x12\x15\n" +
 	"\x11STAGE_UNSPECIFIED\x10\x00\x12\x10\n" +
 	"\fSTAGE_ACTIVE\x10\x01\x12\x10\n" +

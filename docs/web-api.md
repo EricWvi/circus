@@ -238,6 +238,10 @@ Existing snapshots, tools and data are retained. While off, browser
 `IssueService` reads return FAILED_PRECONDITION with the message
 `issues are off for this project`. Project memory remains available.
 
+Each `IssueParticipant` in `GetIssue` includes `main_session_id`, the ID
+of the agent's main session, alongside `agent_session_id` and
+`agent_session_name`.
+
 DeleteProject marks the project and its sessions deleting in one
 transaction. It discards the project's Ledger data as part of removal and
 makes the project name available immediately. New sessions in that
@@ -371,6 +375,10 @@ device snapshots for cleanup.
 Each user may have up to 100 pending attachments with at most 100,000 folder entries in total, including empty files. Both limits use `TOO_MANY_ATTACHMENTS`. When attachment metadata pushes the event past its size limit, `SendMessage` returns `INVALID_ARGUMENT` on `attachment_ids` with reason `ATTACHMENTS_TOO_LONG`.
 
 `LibraryService` exposes `ListAttachments(session_id, page_size, page_token)`, `GetAttachment(session_id, attachment_id, version)`, `CopyLibraryAttachment(session_id, item_id, path)` and `SaveAttachment(session_id, attachment_id, version, name)`. Copy may select one folder member. Save accepts a new name. List returns `attachments` and `next_page_token`, get and copy return `attachment`, save returns `item`. Attachments use `LibraryItem` with an `att_` ID in `item_id`, plus `source`, `version`, `latest_version`, `versions` and `cleared_at_unix_ms`. Versions give the number, logical size, file count and creation time. Omit version for latest. `GetStorageUsage` and `SessionStorage` report `attachment_bytes` separately.
+
+`ListSessionStorage` returns each session's `name` (as in `Session.name`)
+and `parent_session_id` in `SessionStorage`. The parent ID is empty for
+a main session and identifies the main session for an agent.
 
 PUT a file to `/v1/sessions/{session}/attachments/files?name=…` or `/v1/attachments/files?name=…` for pending uploads. Both return 201 with attachment protojson. For the folder flow below set `CreateFolderUpload.attachment_session_id` to the session ID or an empty string for pending. Omit it to upload to the Library. Copy also accepts an empty session ID for pending. `ListFolderEntries` takes additional `session_id` and `version` fields.
 

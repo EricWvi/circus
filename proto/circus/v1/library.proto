@@ -281,6 +281,10 @@ message SessionStorage {
   int64 last_activity_at_unix_ms = 5;
   Stage stage = 6;
   int64 attachment_bytes = 7;
+  // The agent's main session ID, empty for a main session.
+  string parent_session_id = 8;
+  // The session's name, as in Session.name.
+  string name = 9;
 }
 message ListSessionStorageResponse {
   repeated SessionStorage sessions = 1;

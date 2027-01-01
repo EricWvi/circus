@@ -72,9 +72,9 @@ type IssueRef struct {
 }
 
 type IssueParticipant struct {
-	SessionID, Name string
-	JoinedAt        int64
-	State           SessionState
+	SessionID, Name, MainSessionID string
+	JoinedAt                       int64
+	State                          SessionState
 }
 
 type IssueCommentKind int32

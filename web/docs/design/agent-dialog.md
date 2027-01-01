@@ -54,6 +54,9 @@ The dialog is in the main session's address: `?agent=<agent name>` on
   judged only on a list read since the page opened: a list cached from an
   earlier visit may predate the agent, so it is read again once first. A
   list that fails to load keeps the parameter.
+- Issue participants and agent rows in the Library's Sessions list link
+  directly to the main session with `?agent=<agent name>`. A participant
+  without a main session ID appears as plain text.
 - `/p/:projectId/s/:agentSessionId` renders no page: once the session is
   read it goes to its main session's page with `?agent=<its name>`
   (replace); until then it shows what a loading session page shows.

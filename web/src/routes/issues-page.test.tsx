@@ -287,18 +287,26 @@ describe("an issue's page", () => {
     expect(screen.queryByRole("region", { name: "Parent" })).toBeNull()
   })
 
-  it("links its agents to their read-only sessions", async () => {
+  it("links its agents directly to their dialogs", async () => {
     const { router } = await renderIssues("/p/circus/issues/1")
     const agents = screen.getByRole("region", { name: "Agents" })
     const links = within(agents).getAllByRole("link")
     expect(links.map((a) => [a.textContent, a.getAttribute("href")])).toEqual([
-      ["opus-12-review", "/p/circus/s/agent-opus-review"],
-      ["docs-sweep", "/p/circus/s/agent-docs-sweep"],
+      ["opus-12-review", "/p/circus/s/agent-team?agent=opus-12-review"],
+      ["docs-sweep", "/p/circus/s/agent-team?agent=docs-sweep"],
     ])
     expect(links[0]!.getAttribute("title")).toBe("Open the session of opus-12-review (read-only)")
     fireEvent.click(links[1]!)
     await advance(10)
-    expect(at(router)).toBe("/p/circus/s/agent-docs-sweep")
+    expect(at(router)).toBe("/p/circus/s/agent-team?agent=docs-sweep")
+  })
+
+  it("shows a participant without a main session as plain text", async () => {
+    const issues = teamIssues(NOW)
+    issues.get("circus")!.find((issue) => issue.number === 1)!.participants[0]!.mainSessionId = ""
+    await renderIssues("/p/circus/issues/1", { issues })
+    const agents = screen.getByRole("region", { name: "Agents" })
+    expect(within(agents).getByText("opus-12-review").closest("a")).toBeNull()
   })
 
   it("shows a closed issue's summary and when it was closed", async () => {

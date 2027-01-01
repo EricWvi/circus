@@ -59,6 +59,8 @@ SendMessage 按 (session_id, client_msg_id) 去重，保留相同内容，并返
 
 `UpdateProject.ledger_and_issues` 控制项目的 Ledger 与 issue 访问，新项目默认关闭。仅更新该字段无需版本检查，也不会改变项目更新时间。主会话在创建时记录开关值，用于决定 Ledger 快照和 issue 工具是否可用。Agent 继承主会话的值。已有快照、工具和数据都会保留。关闭期间，浏览器的 `IssueService` 读取返回 FAILED_PRECONDITION，消息为 `issues are off for this project`。项目记忆仍然可用。
 
+`GetIssue` 返回的每个 `IssueParticipant` 除了 `agent_session_id` 和 `agent_session_name`，还包含 agent 所属主会话的 ID（`main_session_id`）。
+
 DeleteProject 在一个事务中把项目及其会话标记为正在删除。它在移除过程中丢弃项目的 Ledger 数据，并使项目名称立即可用。该项目中的新会话返回 NOT_FOUND。清扫在其会话和工作区移除请求完成后移除项目。
 
 DeleteProject 在 `remove_workspaces_on` 中接受最多 32 个设备名称。它在请求兼容设备移除其 READY 工作区目录之前，为项目的会话请求停止任务。如果客户端断开，目录操作继续。响应按请求顺序为每个名称返回一个结果，包括重复项。REMOVED 包括已经不存在目录。KEPT 涵盖离线或过时的设备、缺少 READY 工作区以及在共享的 30 秒移除预算内未应答的请求。FAILED 携带设备的移除错误。
@@ -88,6 +90,8 @@ SendMessage 在插入新输入时取消归档。ResolveApproval 在批准或拒�
 每名用户最多有 100 个待绑定附件，其中的文件夹清单合计最多 100000 条，空文件也计数。超限沿用 `TOO_MANY_ATTACHMENTS`。若附件元数据使消息事件超过上限，`SendMessage` 会对 `attachment_ids` 返回 `INVALID_ARGUMENT`，原因为 `ATTACHMENTS_TOO_LONG`。
 
 `LibraryService` 新增 `ListAttachments(session_id, page_size, page_token)`、`GetAttachment(session_id, attachment_id, version)`、`CopyLibraryAttachment(session_id, item_id, path)` 和 `SaveAttachment(session_id, attachment_id, version, name)`。复制时可指定文件夹内单个文件，保存时可改名。列表返回 `attachments` 和 `next_page_token`，读取和复制返回 `attachment`，保存返回 `item`。附件复用 `LibraryItem`，以 `att_` 开头的 `item_id` 是附件 ID，另含 `source`、`version`、`latest_version`、`versions` 和 `cleared_at_unix_ms`。版本含版本号、原始字节数、文件数和创建时间。省略版本表示最新版本。`GetStorageUsage` 和 `SessionStorage` 单列 `attachment_bytes`。
+
+`ListSessionStorage` 返回的每个 `SessionStorage` 都包含会话的 `name`（同 `Session.name`）和 `parent_session_id`。主会话的 `parent_session_id` 为空，agent 的该字段为其主会话的 ID。
 
 单文件向 `/v1/sessions/{session}/attachments/files?name=…` 发送 PUT，待绑定时使用 `/v1/attachments/files?name=…`。返回 201 和附件的 protojson。文件夹沿用下文的上传流程，`CreateFolderUpload.attachment_session_id` 传会话 ID 或空字符串（待绑定），省略时上传到资料空间。复制时空会话 ID 同样表示待绑定。`ListFolderEntries` 增加 `session_id` 和 `version`。
 

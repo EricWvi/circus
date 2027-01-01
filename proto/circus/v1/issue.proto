@@ -131,6 +131,8 @@ message IssueParticipant {
   string agent_session_id = 1;
   string agent_session_name = 2;
   int64 joined_at_unix_ms = 3;
+  // The main session that owns this agent.
+  string main_session_id = 4;
 }
 
 // A summary of a related issue in the same project.

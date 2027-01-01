@@ -265,3 +265,41 @@ func TestIssueReadsWhileSwitchOff(t *testing.T) {
 		}
 	}
 }
+
+func TestIssueParticipantLink(t *testing.T) {
+	h, owner := newHarness(t)
+	h.addSessionCatalog(t)
+	ctx, now := t.Context(), h.clock.Load()
+	h.device(t, "d1", "box", "linux")
+	p := owner.mustCreate(t, "Project", loc("box", "/work"))
+	setProjectLedger(t, owner, p.ProjectId, true)
+	parent := owner.mustSession(t, p.ProjectId)
+	main, err := h.st.GetSession(ctx, parent.SessionId, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	agent := store.Session{ID: "child", Name: "helper", ParentSessionID: main.ID, ProjectID: main.ProjectID,
+		UserID: main.UserID, DeviceID: main.DeviceID, ClaudeSessionID: "claude-child",
+		Model: main.Model, CreatedAt: now, StartDirectory: "/work"}
+	if _, err := h.st.CreateSession(ctx, agent, store.DefaultMaxSessionsPerUser); err != nil {
+		t.Fatal(err)
+	}
+
+	n, err := h.st.CreateIssue(ctx, store.Issue{ProjectID: main.ProjectID, Title: "Issue", Type: 1, Priority: 1,
+		AuthorID: main.ID, AuthorName: main.Name, CreatedAt: now})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := h.st.RegisterIssueParticipant(ctx, main.ProjectID, n, agent.ID, now); err != nil {
+		t.Fatal(err)
+	}
+	api := circusv1connect.NewIssueServiceClient(owner.http, h.server.URL)
+	res, err := api.GetIssue(ctx, connect.NewRequest(&pb.GetIssueRequest{ProjectId: main.ProjectID, Number: n}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := res.Msg.Participants
+	if len(got) != 1 || got[0].AgentSessionId != agent.ID || got[0].MainSessionId != main.ID || got[0].AgentSessionName != agent.Name {
+		t.Fatalf("participants = %v", got)
+	}
+}

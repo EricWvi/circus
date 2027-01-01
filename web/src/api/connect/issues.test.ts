@@ -93,14 +93,14 @@ describe("issues over Connect", () => {
           parent: { number: 3n, title: "Parent", open: true },
           children: [{ number: 13n, title: "Child", open: false }],
           dependencies: [{ number: 4n, title: "Dep", open: true }],
-          participants: [{ agentSessionId: "a1", agentSessionName: "reviewer", joinedAtUnixMs: 5n }],
+          participants: [{ mainSessionId: "main", agentSessionId: "a1", agentSessionName: "reviewer", joinedAtUnixMs: 5n }],
         }
       },
     }).getIssue({ projectId: "p", number: 12 })
     expect(res.parent).toEqual({ number: 3, title: "Parent", open: true })
     expect(res.children).toEqual([{ number: 13, title: "Child", open: false }])
     expect(res.dependencies).toEqual([{ number: 4, title: "Dep", open: true }])
-    expect(res.participants).toEqual([{ agentSessionId: "a1", agentSessionName: "reviewer", joinedAtUnixMs: 5 }])
+    expect(res.participants).toEqual([{ mainSessionId: "main", agentSessionId: "a1", agentSessionName: "reviewer", joinedAtUnixMs: 5 }])
   })
 
   it("leaves the parent out of a root issue", async () => {

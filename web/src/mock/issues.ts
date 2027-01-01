@@ -31,6 +31,7 @@ function commentId(issue: number, index: number): string {
 }
 
 const agent = (name: string, joinedAtUnixMs: number): IssueParticipant => ({
+  mainSessionId: TEAM_MAIN_ID,
   agentSessionId: TEAM_AGENT_IDS[name] ?? name,
   agentSessionName: name,
   joinedAtUnixMs,

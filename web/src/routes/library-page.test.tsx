@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { addAttachmentsDemo, ATTACHMENTS_DEMO_ID, ATTACHMENTS_DEMO_SEEDS } from "@/api/mock/attachments-demo"
 import type { MockBackendOptions } from "@/api/mock/backend"
 import { ApiError } from "@/api/errors"
-import { seedState, type MockState } from "@/api/mock/state"
+import { addTeamDemo, seedState, type MockState } from "@/api/mock/state"
 import { queryKeys } from "@/api/query-client"
 import type { CircusClient, LibraryService } from "@/api/types"
 import { i18n } from "@/i18n/i18n"
@@ -800,6 +800,14 @@ describe("the Sessions tab", () => {
     fireEvent.click(within(first).getByRole("link"))
     await advance(50)
     expect(router.state.location.pathname).toBe("/p/circus/s/quic-spike")
+  })
+
+  it("links an agent directly to its dialog over the main session", async () => {
+    const state = seedState()
+    addTeamDemo(state)
+    await renderLibrary("/library/sessions", { state })
+    const agent = rows().find((r) => r.dataset.sessionStorage === "agent-opus-review")!
+    expect(within(agent).getByRole("link").getAttribute("href")).toBe("/p/circus/s/agent-team?agent=opus-12-review")
   })
 
   it("marks a session whose history is packed or whose tool results were cleared", async () => {

@@ -96,6 +96,8 @@ export function createConnectLibrary(transport: Transport): LibraryService {
           sessions: res.sessions.map((s) => ({
             sessionId: s.sessionId,
             projectId: s.projectId,
+            parentSessionId: s.parentSessionId,
+            name: s.name,
             title: s.title,
             transcriptBytes: Number(s.transcriptBytes),
             attachmentBytes: Number(s.attachmentBytes),

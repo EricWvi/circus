@@ -22,7 +22,7 @@ import { useSessionDelete } from "@/hooks/use-session-delete"
 import { formatSize } from "@/lib/library"
 import { formatDateTime, formatRelative } from "@/lib/time"
 import { sessionTitle } from "@/lib/title"
-import { sessionPath } from "@/lib/tree"
+import { sessionLinkPath } from "@/lib/tree"
 import { cn } from "@/lib/utils"
 
 /** Shown while the row is hovered or has keyboard focus, and always on touch screens. */
@@ -130,7 +130,7 @@ function SessionRow({
   return (
     <li data-session-storage={s.sessionId} className="group/row flex items-center gap-1 rounded-md hover:bg-foreground/5">
       <Link
-        to={sessionPath(s)}
+        to={sessionLinkPath(s)}
         className="flex min-w-0 flex-1 flex-col gap-0.5 rounded-md py-2 pr-1 pl-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/50 sm:flex-row sm:items-center sm:gap-3"
       >
         <span className="min-w-0 truncate sm:flex-1">{title}</span>

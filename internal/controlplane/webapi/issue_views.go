@@ -41,7 +41,8 @@ func protoIssueRefs(refs []store.IssueRef) []*pb.IssueReference {
 }
 
 func protoIssueParticipant(p store.IssueParticipant) *pb.IssueParticipant {
-	return &pb.IssueParticipant{AgentSessionId: p.SessionID, AgentSessionName: p.Name, JoinedAtUnixMs: p.JoinedAt}
+	return &pb.IssueParticipant{AgentSessionId: p.SessionID, AgentSessionName: p.Name,
+		MainSessionId: p.MainSessionID, JoinedAtUnixMs: p.JoinedAt}
 }
 
 func (s IssueLink) issueParticipants(rows []store.IssueParticipant) []*pb.IssueReply_Participant {

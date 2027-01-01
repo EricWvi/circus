@@ -731,6 +731,8 @@ export function createMockBackend({
           .map((s) => ({
             sessionId: s.sessionId,
             projectId: s.projectId,
+            parentSessionId: s.parentSessionId ?? "",
+            name: s.name ?? "",
             title: s.title,
             transcriptBytes: transcriptBytes(s),
             lastActivityAtUnixMs: s.lastActivityAtUnixMs,

@@ -236,7 +236,8 @@ func (o *ops) ListLibrarySessions(ctx context.Context, userID string, after *sto
 	if err := store.CheckID("user id", userID); err != nil {
 		return nil, err
 	}
-	query := `SELECT session_id, project_id, title, transcript_bytes, attachment_bytes, last_activity_at, storage_stage
+	query := `SELECT session_id, project_id, title, COALESCE(parent_session_id, ''), name,
+		transcript_bytes, attachment_bytes, last_activity_at, storage_stage
 		FROM sessions WHERE user_id = ? AND deleting = 0`
 	args := []any{userID}
 	if after != nil {
@@ -249,7 +250,8 @@ func (o *ops) ListLibrarySessions(ctx context.Context, userID string, after *sto
 	return libraryRows(ctx, o.q, query+` ORDER BY transcript_bytes + attachment_bytes DESC, session_id DESC LIMIT ?`, append(args, limit),
 		func(row scanner) (store.LibrarySession, error) {
 			var v store.LibrarySession
-			err := row.Scan(&v.ID, &v.ProjectID, &v.Title, &v.TranscriptBytes, &v.AttachmentBytes, &v.LastActivityAt, &v.StorageStage)
+			err := row.Scan(&v.ID, &v.ProjectID, &v.Title, &v.ParentSessionID, &v.Name,
+				&v.TranscriptBytes, &v.AttachmentBytes, &v.LastActivityAt, &v.StorageStage)
 			return v, mapErr(err)
 		})
 }

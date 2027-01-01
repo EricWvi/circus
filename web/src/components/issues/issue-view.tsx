@@ -18,7 +18,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { Spinner } from "@/components/ui/spinner"
 import { useServerClock } from "@/lib/server-clock"
 import { formatDateTime, formatTimeAgo } from "@/lib/time"
-import { issuePath, issuesPath, sessionPath } from "@/lib/tree"
+import { issuePath, issuesPath, sessionLinkPath } from "@/lib/tree"
 import { cn } from "@/lib/utils"
 
 import { ChildrenProgress, IssuePriorityBadge, IssueStateBadge, IssueStateIcon, IssueTypeBadge } from "./issue-labels"
@@ -211,24 +211,41 @@ function Related({ title, projectId, refs, extra }: { title: string; projectId: 
 /** The agents that took part, each opening its session read-only. */
 function Participants({ projectId, participants }: { projectId: string; participants: IssueParticipant[] }) {
   const { t } = useTranslation()
+  const row = "-mx-1.5 flex min-w-0 items-center gap-2 rounded-md px-1.5 py-1"
   return (
     <SideSection title={t("issues.participants")}>
       {participants.length === 0 ? (
         <p className="text-xs text-muted-foreground">{t("issues.noParticipants")}</p>
       ) : (
         <ul className="flex flex-col">
-          {participants.map((p) => (
-            <li key={p.agentSessionId}>
-              <Link
-                to={sessionPath({ projectId, sessionId: p.agentSessionId })}
-                title={t("issues.openAgent", { name: p.agentSessionName })}
-                className={cn("-mx-1.5 flex min-w-0 items-center gap-2 rounded-md px-1.5 py-1 hover:bg-foreground/5", focusRing)}
-              >
+          {participants.map((p) => {
+            const content = (
+              <>
                 <BotIcon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
                 <span className="truncate font-mono text-xs">{p.agentSessionName}</span>
-              </Link>
-            </li>
-          ))}
+              </>
+            )
+            return (
+              <li key={p.agentSessionId}>
+                {p.mainSessionId === "" ? (
+                  <span className={row}>{content}</span>
+                ) : (
+                  <Link
+                    to={sessionLinkPath({
+                      projectId,
+                      sessionId: p.agentSessionId,
+                      parentSessionId: p.mainSessionId,
+                      name: p.agentSessionName,
+                    })}
+                    title={t("issues.openAgent", { name: p.agentSessionName })}
+                    className={cn(row, "hover:bg-foreground/5", focusRing)}
+                  >
+                    {content}
+                  </Link>
+                )}
+              </li>
+            )
+          })}
         </ul>
       )}
     </SideSection>

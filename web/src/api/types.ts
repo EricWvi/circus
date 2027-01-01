@@ -1325,6 +1325,9 @@ export type SessionStorageStage = "unspecified" | "active" | "packed" | "cleared
 export interface SessionStorage {
   sessionId: string
   projectId: string
+  /** Empty for a main session. */
+  parentSessionId: string
+  name: string
   /** Empty until the first message. */
   title: string
   /** Logical size of the transcript, as counted against the quota. */
@@ -2153,6 +2156,7 @@ export interface IssueReference {
 
 /** An agent that took part in an issue. */
 export interface IssueParticipant {
+  mainSessionId: string
   agentSessionId: string
   agentSessionName: string
   joinedAtUnixMs: number

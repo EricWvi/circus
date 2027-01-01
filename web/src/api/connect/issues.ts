@@ -82,6 +82,7 @@ export const toIssue = (i: ProtoIssue): Issue => ({
 const toReference = (r: ProtoReference): IssueReference => ({ number: Number(r.number), title: r.title, open: r.open })
 
 const toParticipant = (p: ProtoParticipant): IssueParticipant => ({
+  mainSessionId: p.mainSessionId,
   agentSessionId: p.agentSessionId,
   agentSessionName: p.agentSessionName,
   joinedAtUnixMs: Number(p.joinedAtUnixMs),

@@ -130,7 +130,7 @@ type LibraryDownload struct {
 
 type LibrarySession struct {
 	StorageStage                                     StorageStage
-	ID, ProjectID, Title                             string
+	ID, ProjectID, Title, ParentSessionID, Name      string
 	TranscriptBytes, AttachmentBytes, LastActivityAt int64
 }
 

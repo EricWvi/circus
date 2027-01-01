@@ -566,6 +566,7 @@ func (l *Library) ListSessionStorage(ctx context.Context, req *connect.Request[p
 			stage = pb.SessionStorage_STAGE_CLEARED
 		}
 		out.Sessions = append(out.Sessions, &pb.SessionStorage{SessionId: row.ID, ProjectId: row.ProjectID, Title: row.Title,
+			ParentSessionId: row.ParentSessionID, Name: row.Name,
 			AttachmentBytes: row.AttachmentBytes, TranscriptBytes: row.TranscriptBytes, LastActivityAtUnixMs: row.LastActivityAt, Stage: stage})
 	}
 	if len(rows) > limit {

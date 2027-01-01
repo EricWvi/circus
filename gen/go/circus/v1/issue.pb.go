@@ -547,8 +547,10 @@ type IssueParticipant struct {
 	AgentSessionId   string                 `protobuf:"bytes,1,opt,name=agent_session_id,json=agentSessionId,proto3" json:"agent_session_id,omitempty"`
 	AgentSessionName string                 `protobuf:"bytes,2,opt,name=agent_session_name,json=agentSessionName,proto3" json:"agent_session_name,omitempty"`
 	JoinedAtUnixMs   int64                  `protobuf:"varint,3,opt,name=joined_at_unix_ms,json=joinedAtUnixMs,proto3" json:"joined_at_unix_ms,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	// The main session that owns this agent.
+	MainSessionId string `protobuf:"bytes,4,opt,name=main_session_id,json=mainSessionId,proto3" json:"main_session_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *IssueParticipant) Reset() {
@@ -600,6 +602,13 @@ func (x *IssueParticipant) GetJoinedAtUnixMs() int64 {
 		return x.JoinedAtUnixMs
 	}
 	return 0
+}
+
+func (x *IssueParticipant) GetMainSessionId() string {
+	if x != nil {
+		return x.MainSessionId
+	}
+	return ""
 }
 
 // A summary of a related issue in the same project.
@@ -1194,11 +1203,12 @@ const file_circus_v1_issue_proto_rawDesc = "" +
 	"\x04Kind\x12\x14\n" +
 	"\x10KIND_UNSPECIFIED\x10\x00\x12\x10\n" +
 	"\fKIND_COMMENT\x10\x01\x12\x15\n" +
-	"\x11KIND_OWNER_CHANGE\x10\x02\"\x95\x01\n" +
+	"\x11KIND_OWNER_CHANGE\x10\x02\"\xbd\x01\n" +
 	"\x10IssueParticipant\x12(\n" +
 	"\x10agent_session_id\x18\x01 \x01(\tR\x0eagentSessionId\x12,\n" +
 	"\x12agent_session_name\x18\x02 \x01(\tR\x10agentSessionName\x12)\n" +
-	"\x11joined_at_unix_ms\x18\x03 \x01(\x03R\x0ejoinedAtUnixMs\"R\n" +
+	"\x11joined_at_unix_ms\x18\x03 \x01(\x03R\x0ejoinedAtUnixMs\x12&\n" +
+	"\x0fmain_session_id\x18\x04 \x01(\tR\rmainSessionId\"R\n" +
 	"\x0eIssueReference\x12\x16\n" +
 	"\x06number\x18\x01 \x01(\x04R\x06number\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x12\n" +

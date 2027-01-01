@@ -413,3 +413,29 @@ func TestColdObjectSpoolsShareUploadReserve(t *testing.T) {
 	_, err = spool.Write([]byte("allowed after space becomes available"))
 	libraryMust(t, err)
 }
+
+func TestLibrarySessionLinks(t *testing.T) {
+	f := newLibraryFixture(t, nil, store.DefaultUserStorageQuota, nil)
+	fence := libraryTestFence(t, f)
+	ctx, now := t.Context(), f.now.Load()
+	main, err := f.store.GetSession(ctx, fence.SessionID, now)
+	libraryMust(t, err)
+	agent := store.Session{ID: "child", Name: "helper", ParentSessionID: main.ID, ProjectID: main.ProjectID,
+		UserID: main.UserID, DeviceID: main.DeviceID, ClaudeSessionID: "claude-child",
+		Model: main.Model, CreatedAt: now, StartDirectory: main.StartDirectory}
+	_, err = f.store.CreateSession(ctx, agent, store.DefaultMaxSessionsPerUser)
+	libraryMust(t, err)
+
+	api := circusv1connect.NewLibraryServiceClient(f.client, f.server.URL)
+	res, err := api.ListSessionStorage(ctx, connect.NewRequest(&pb.ListSessionStorageRequest{}))
+	libraryMust(t, err)
+	rows := make(map[string]*pb.SessionStorage)
+	for _, row := range res.Msg.Sessions {
+		rows[row.SessionId] = row
+	}
+	for _, want := range []store.Session{main, agent} {
+		if got := rows[want.ID]; got == nil || got.ParentSessionId != want.ParentSessionID || got.Name != want.Name {
+			t.Fatalf("storage for %s = %v", want.ID, got)
+		}
+	}
+}
