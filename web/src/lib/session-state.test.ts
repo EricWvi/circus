@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest"
 
+import type { SessionEvent } from "./types"
+
 import {
+  sessionAttention,
   approvalNoLongerPending,
   showsTurnFailure,
   turnRunning,
@@ -97,5 +100,21 @@ describe("turnRunning", () => {
     const empty = { lastSeq: 0, turnOpen: false, turnNo: 0 }
     expect(turnRunning(empty, { serverState: "running", turnCount: 1 })).toBe(true)
     expect(turnRunning(empty, { serverState: "idle", turnCount: 1 })).toBe(false)
+  })
+})
+
+describe("sessionAttention", () => {
+  const approval = { kind: "tool_call", id: "t", status: "awaiting_approval" } as unknown as SessionEvent
+  const question = (async: boolean) => ({ kind: "question", id: "q", status: "pending", async }) as unknown as SessionEvent
+  const idle = { busy: false, queued: false, unread: false }
+
+  it("orders waiting for the user, running, queued, an async question, unread", () => {
+    expect(sessionAttention([approval, question(false)], { ...idle, busy: true })).toBe("awaiting_approval")
+    expect(sessionAttention([question(false)], { ...idle, busy: true })).toBe("awaiting_answer")
+    expect(sessionAttention([question(true)], { ...idle, busy: true, queued: true })).toBe("running")
+    expect(sessionAttention([question(true)], { ...idle, queued: true, unread: true })).toBe("queued")
+    expect(sessionAttention([question(true)], { ...idle, unread: true })).toBe("awaiting_answer")
+    expect(sessionAttention([], { ...idle, unread: true })).toBe("unread")
+    expect(sessionAttention([], idle)).toBeNull()
   })
 })

@@ -367,24 +367,196 @@ describe("the session page's tab panel", () => {
     expect(selectedTab()).toBe("Attachments")
   })
 
-  it("is maximized over the whole page and restored, and remembers it", async () => {
+  it("enters the full view and leaves it by either of its buttons, and remembers it", async () => {
     await renderPanel()
     await openRef("notes.md")
-    const conversation = screen.getByTestId("conversation").parentElement!
-    fireEvent.click(within(panel()!).getByRole("button", { name: "Maximize" }))
+    const page = screen.getByTestId("conversation").parentElement!
+    fireEvent.click(within(panel()!).getByRole("button", { name: "Full view" }))
     await advance(50)
-    expect(panel()!.dataset.maximized).toBe("true")
-    expect(conversation.inert).toBe(true)
-    expect(conversation.className).toContain("invisible")
+    expect(panel()!.dataset.fullView).toBe("true")
+    // The conversation pinned first, the selected tab kept.
+    expect(tabTitles()).toEqual(["Conversation", "notes.md"])
+    expect(selectedTab()).toBe("notes.md")
+    expect(page.inert).toBe(true)
+    expect(page.className).toContain("invisible")
     expect(screen.queryByRole("separator", { name: "Resize the panel" })).toBeNull()
+    // No hide button, and no title row toggle: the full view's own buttons leave it.
+    expect(within(panel()!).queryByRole("button", { name: "Hide tabs" })).toBeNull()
+    expect(toggle()).toBeNull()
+    const exit = within(panel()!).getByRole("button", { name: "Exit full view" })
+    expect(exit.getAttribute("aria-keyshortcuts")).toBeNull()
+    expect(await tipOf(exit)).toBe("Exit full view")
 
     cleanup()
     await renderPanel()
-    expect(panel()!.dataset.maximized).toBe("true")
-    fireEvent.click(within(panel()!).getByRole("button", { name: "Restore" }))
+    expect(panel()!.dataset.fullView).toBe("true")
+    fireEvent.click(within(panel()!).getByRole("button", { name: "Restore split view" }))
     await advance(50)
-    expect(panel()!.dataset.maximized).toBeUndefined()
+    expect(panel()!.dataset.fullView).toBeUndefined()
     expect(screen.getByTestId("conversation").parentElement!.inert).toBe(false)
+    expect(tabTitles()).toEqual(["notes.md"])
+    // Focus goes to the selected tab, not out of the page with the button.
+    expect(document.activeElement).toBe(tabs()[0])
+    fireEvent.click(within(panel()!).getByRole("button", { name: "Full view" }))
+    await advance(50)
+    const button = within(panel()!).getByRole("button", { name: "Exit full view" })
+    button.focus()
+    fireEvent.click(button)
+    await advance(50)
+    expect(panel()!.dataset.fullView).toBeUndefined()
+    expect(within(panel()!).getByRole("button", { name: "Hide tabs" })).toBeTruthy()
+    // The same button, in its place: focus stays on it.
+    expect(document.activeElement).toBe(within(panel()!).getByRole("button", { name: "Full view" }))
+  })
+
+  it("keeps the page's conversation one mounted element, its scroll too, through entering, switching tabs and leaving", async () => {
+    await renderPanel()
+    await openRef("notes.md")
+    const conversation = screen.getByTestId("conversation")
+    conversation.scrollTop = 120
+    const same = () => {
+      expect(screen.getByTestId("conversation", { suggest: false })).toBe(conversation)
+      expect(conversation.isConnected).toBe(true)
+      expect(conversation.scrollTop).toBe(120)
+    }
+    fireEvent.click(within(panel()!).getByRole("button", { name: "Full view" }))
+    await advance(50)
+    same()
+    await openRef("thumbnail.py")
+    fireEvent.click(within(panel()!).getByRole("tab", { name: "notes.md" }))
+    await advance(50)
+    same()
+    fireEvent.click(within(panel()!).getByRole("tab", { name: "Conversation" }))
+    await advance(50)
+    same()
+    fireEvent.click(within(panel()!).getByRole("button", { name: "Exit full view" }))
+    await advance(50)
+    same()
+  })
+
+  it("keeps the full view's button where it was: the hide button's room stays, unseen and out of reach", async () => {
+    await renderPanel()
+    await openRef("notes.md")
+    const button = within(panel()!).getByRole("button", { name: "Full view" })
+    const end = button.parentElement!
+    expect(end.children).toHaveLength(2)
+    fireEvent.click(button)
+    await advance(50)
+    // The same button, the same two places at the row's end.
+    expect(within(panel()!).getByRole("button", { name: "Exit full view" })).toBe(button)
+    expect(end.children).toHaveLength(2)
+    const slot = end.children[1] as HTMLElement
+    expect(slot.hasAttribute("data-tab-panel-hide-slot")).toBe(true)
+    expect(slot.inert).toBe(true)
+    expect(slot.getAttribute("aria-hidden")).toBe("true")
+    expect(slot.className).toContain("invisible")
+    expect(slot.className).toContain("size-7")
+    expect(slot.children).toHaveLength(0)
+  })
+
+  it("pins the conversation first: no close button, in the tablist, reached by the arrow keys, never closed", async () => {
+    await renderPanel()
+    await openRef("notes.md")
+    await openRef("auth.ts")
+    fireEvent.click(within(panel()!).getByRole("button", { name: "Full view" }))
+    await advance(50)
+    const pinned = within(panel()!).getByRole("tab", { name: "Conversation" })
+    expect(pinned.getAttribute("title")).toBe("Conversation")
+    expect(within(panel()!).queryByRole("button", { name: "Close Conversation" })).toBeNull()
+    const list = within(panel()!).getByRole("tablist")
+    expect(list.getAttribute("aria-owns")!.split(" ")[0]).toBe(pinned.id)
+    expect(list.getAttribute("aria-owns")!.split(" ")).toHaveLength(3)
+    // Arrow keys, Home and End reach it, and select it.
+    tabs()[1]!.focus()
+    await press(tabs()[1]!, { key: "ArrowLeft" })
+    expect(selectedTab()).toBe("Conversation")
+    expect(document.activeElement).toBe(pinned)
+    // The page shows under the row: reachable, seen; nothing of the panel's content.
+    const page = screen.getByTestId("conversation").parentElement!
+    expect(page.inert).toBe(false)
+    expect(page.className).not.toContain("invisible")
+    expect(page.getAttribute("role")).toBe("tabpanel")
+    expect(page.getAttribute("aria-labelledby")).toBe(pinned.id)
+    expect(content()).toBeNull()
+    await press(pinned, { key: "End" })
+    expect(selectedTab()).toBe("auth.ts")
+    await press(tabs()[2]!, { key: "Home" })
+    expect(selectedTab()).toBe("Conversation")
+    await press(pinned, { key: "ArrowLeft" })
+    expect(selectedTab()).toBe("auth.ts")
+    await press(tabs()[2]!, { key: "ArrowRight" })
+    expect(selectedTab()).toBe("Conversation")
+    // Delete and the menu keys do nothing on it.
+    await press(pinned, { key: "Delete" })
+    await press(pinned, { key: "F10", shiftKey: true })
+    expect(tabTitles()).toEqual(["Conversation", "notes.md", "auth.ts"])
+    expect(screen.queryByRole("menu")).toBeNull()
+    // Every tab closed: the conversation stays, selected, in the full view.
+    fireEvent.click(within(panel()!).getByRole("button", { name: "Close notes.md" }))
+    await advance(50)
+    fireEvent.click(within(panel()!).getByRole("button", { name: "Close auth.ts" }))
+    await advance(50)
+    expect(tabTitles()).toEqual(["Conversation"])
+    expect(selectedTab()).toBe("Conversation")
+    expect(panel()!.dataset.fullView).toBe("true")
+  })
+
+  it("leaves the full view from the conversation for the tab selected before it, or a new tab", async () => {
+    await renderPanel()
+    await openRef("notes.md")
+    await openRef("auth.ts")
+    fireEvent.click(tabs()[0]!)
+    await advance(50)
+    fireEvent.click(within(panel()!).getByRole("button", { name: "Full view" }))
+    await advance(50)
+    fireEvent.click(within(panel()!).getByRole("tab", { name: "Conversation" }))
+    await advance(50)
+    expect(document.activeElement).toBe(screen.getByTestId("conversation").parentElement)
+    // Kept as it is across a reload.
+    cleanup()
+    await renderPanel()
+    expect(selectedTab()).toBe("Conversation")
+    fireEvent.click(within(panel()!).getByRole("button", { name: "Exit full view" }))
+    await advance(50)
+    expect(tabTitles()).toEqual(["notes.md", "auth.ts"])
+    expect(selectedTab()).toBe("notes.md")
+    // With no tab left, leaving opens a new tab.
+    fireEvent.click(within(panel()!).getByRole("button", { name: "Full view" }))
+    await advance(50)
+    fireEvent.click(within(panel()!).getByRole("button", { name: "Close notes.md" }))
+    await advance(50)
+    fireEvent.click(within(panel()!).getByRole("button", { name: "Close auth.ts" }))
+    await advance(50)
+    fireEvent.click(within(panel()!).getByRole("button", { name: "Restore split view" }))
+    await advance(50)
+    expect(tabTitles()).toEqual(["New tab"])
+  })
+
+  it("takes no Ctrl+` in the full view, and the shortcut works again once it is left", async () => {
+    await renderPanel()
+    await openRef("notes.md")
+    fireEvent.click(within(panel()!).getByRole("button", { name: "Full view" }))
+    await advance(50)
+    const message = screen.getByRole("textbox", { name: "Message", hidden: true })
+    await press(window, SHORTCUT)
+    await press(message, SHORTCUT)
+    // From a tab, focus stays there, and what is kept doesn't change.
+    tabs()[1]!.focus()
+    await press(tabs()[1]!, SHORTCUT)
+    expect(document.activeElement).toBe(tabs()[1])
+    expect(JSON.parse(localStorage.getItem(TAB_PANEL_STORAGE_KEY)!)["web-vite"]).toMatchObject({ shown: true, fullView: true })
+    expect(panel()!.dataset.fullView).toBe("true")
+    expect(tabTitles()).toEqual(["Conversation", "notes.md"])
+    fireEvent.click(within(panel()!).getByRole("tab", { name: "Conversation" }))
+    await advance(50)
+    await press(message, SHORTCUT)
+    expect(panel()!.dataset.fullView).toBe("true")
+    fireEvent.click(within(panel()!).getByRole("button", { name: "Exit full view" }))
+    await advance(50)
+    await press(message, SHORTCUT)
+    expect(panel()).toBeNull()
+    await press(message, SHORTCUT)
+    expect(panel()).not.toBeNull()
   })
 
   it("keeps each session's panel: leaving and coming back, and after a reload", async () => {
@@ -430,7 +602,7 @@ describe("the session page's tab panel", () => {
       JSON.stringify({
         "web-vite": {
           shown: true,
-          maximized: false,
+          fullView: false,
           tabs: [{ id: "preview-1", kind: "preview", origin: { itemId: "lib_gone", name: "old.md" }, view: { ref: { itemId: "lib_gone", name: "old.md" } } }],
           order: ["preview-1"],
           selected: "preview-1",
@@ -469,7 +641,7 @@ describe("the session page's tab panel", () => {
     expect(screen.getByRole("separator", { name: "Resize the panel" }).getAttribute("aria-valuenow")).toBe("60")
   })
 
-  it("is a full-screen sheet on a phone, with the same tab row and no Maximize", async () => {
+  it("is a full-screen sheet on a phone, with the same tab row and no full view", async () => {
     window.innerWidth = 390
     await renderPanel()
     await openRef("notes.md")
@@ -479,7 +651,7 @@ describe("the session page's tab panel", () => {
     expect(document.querySelector("aside[data-tab-panel]")).toBeNull()
     expect(within(sheet).getByRole("heading", { name: "notes.md" })).toBeTruthy()
     expect(within(sheet).getAllByRole("tab").map((tab) => tab.textContent)).toEqual(["notes.md"])
-    expect(within(sheet).queryByRole("button", { name: "Maximize" })).toBeNull()
+    expect(within(sheet).queryByRole("button", { name: "Full view" })).toBeNull()
     // Escape doesn't close it either.
     await press(sheet, { key: "Escape" })
     expect(screen.getByRole("dialog")).toBeTruthy()
@@ -507,18 +679,24 @@ describe("the session page's tab panel", () => {
     expect(screen.getByRole("dialog", { name: "Tabs" }).contains(document.activeElement)).toBe(true)
   })
 
-  it("doesn't hide the page under a panel kept maximized when it opens on a phone", async () => {
+  it("shows a panel kept in the full view as the sheet on a phone, and offers no full view there", async () => {
     await renderPanel()
     await openRef("notes.md")
-    fireEvent.click(within(panel()!).getByRole("button", { name: "Maximize" }))
+    fireEvent.click(within(panel()!).getByRole("button", { name: "Full view" }))
+    await advance(50)
+    fireEvent.click(within(panel()!).getByRole("tab", { name: "Conversation" }))
     await advance(50)
     cleanup()
     window.innerWidth = 390
     await renderPanel()
-    expect(screen.getByRole("dialog", { name: "Tabs" })).toBeTruthy()
-    const conversation = screen.getByTestId("conversation", { suggest: false }).parentElement!
-    expect(conversation.inert).toBe(false)
-    expect(conversation.className).not.toContain("invisible")
+    const sheet = screen.getByRole("dialog", { name: "Tabs" })
+    expect(within(sheet).getAllByRole("tab").map((tab) => tab.textContent)).toEqual(["notes.md"])
+    expect(within(sheet).getByRole("heading", { name: "notes.md" })).toBeTruthy()
+    expect(within(sheet).queryByRole("button", { name: "Full view" })).toBeNull()
+    expect(within(sheet).queryByRole("button", { name: "Exit full view" })).toBeNull()
+    const page = screen.getByTestId("conversation", { suggest: false }).parentElement!
+    expect(page.inert).toBe(false)
+    expect(page.className).not.toContain("invisible")
   })
 
   it("shows a file of a folder with the folder's path, its size, Download and Show in Library", async () => {

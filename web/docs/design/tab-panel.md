@@ -28,7 +28,8 @@ kinds of tab in
   place on the keyboard, whatever character it types), and no other
   modifier. The shortcut works wherever focus is, in a text field, a
   popover or a menu too, but not while a modal dialog of something else is
-  open. Holding it down acts once.
+  open, and not in the full view, where it does nothing. Holding it down
+  acts once.
 - **One button at a time**: while the panel is shown beside the
   conversation, the title row has no toggle, because the panel's hide
   button stands at the same place on the screen (the right end of the
@@ -38,19 +39,26 @@ kinds of tab in
   while it has no tabs shows a new tab. Closing the last tab hides it.
 - **Escape doesn't close it**: what a tab shows may need the key (a
   terminal does). The panel closes only by its button and the shortcut.
-- **Maximized**, the panel takes the whole of the session's page and the
-  conversation isn't shown (it stays mounted underneath, out of reach).
-  "Restore" brings the conversation back.
+- **The full view**: "Full view" at the right end of the tab row spreads the
+  row across the session's page, with the conversation as a pinned tab at
+  its start and a floating composer over the other tabs (see [The full
+  view](full-view.md)). The conversation stays mounted as it is, out of
+  reach while another tab is selected.
 - **On a phone** the panel is a full-screen sheet with the same tab row,
-  without Maximize. The title row's toggle stays under the sheet, at the
-  place of the sheet's hide button.
+  without the full view. The title row's toggle stays under the sheet, at
+  the place of the sheet's hide button.
 
 ## The tab row
 
 The row at the top of the panel is as high as the session's title row
 (48px), so the two line up, and its buttons are centered the same way.
 From the left: the tabs, then "+" (a new tab), and at the far right
-Maximize (or Restore) and the hide button. When the tabs don't fit, they
+"Full view" and the hide button. In the full view the row starts with the
+conversation's pinned tab and ">" ("Restore split view"), and "Exit full
+view" takes the place of "Full view", the same button; the hide button's
+room stays, unseen and out of reach, so that button, "+" and the tabs'
+right edge don't move as the full view comes and goes (see [The full
+view](full-view.md#the-tab-row)). When the tabs don't fit, they
 scroll sideways (a mouse wheel scrolls them too) without a scrollbar: the
 faded edge says there is more. "+" and the buttons at
 the right end stay where they are. "+" moves only as the user opens or
@@ -296,8 +304,8 @@ session: "don't collapse for the panel".
 - **Per session**: going to another session, by the sidebar, the floating
   list, a link, back or forward, applies that session's panel and flag at
   once, without the sidebar's animation; pages that aren't a session's
-  follow the user's setting alone. Maximizing the panel doesn't change
-  it.
+  follow the user's setting alone. The full view collapses the sidebar as
+  the shown panel does, with the same flag, whichever tab is selected.
 - **No flash**: a session's page whose panel is shown has the sidebar
   collapsed from the first frame (what this browser keeps is read before
   the page renders), and switching sessions shows no sidebar in between.
@@ -325,9 +333,12 @@ references and paths don't open.
 
 ## State per session
 
-Each session has its own panel: whether it is shown, whether it is
-maximized, its tabs (with what each shows, a folder's directory or a file
-opened from a list included), their order, and which tab is selected.
+Each session has its own panel: whether it is shown, whether it is in the
+full view (with the conversation as the selected tab there, and the tab
+selected before it, see [The full view](full-view.md#what-is-stored)),
+whether its floating composer is put away, its tabs (with what each shows, a
+folder's directory or a file opened from a list included), their order, and
+which tab is selected.
 Leaving a session and coming back, or reloading the page, finds it as it
 was. This browser keeps it (`localStorage`, under `circus.tabPanel`) for the
 200 sessions opened most recently; past that, the session opened least
@@ -433,6 +444,8 @@ confirm-before-closing paths with a made-up kind.
   an attachment and Markdown's source: the key and the button, around the
   ends, the count, none found, Escape, Find disabled while Markdown shows
   rendered), `text-find.test.ts` (the search and its marks),
+  the full view's buttons, pinned tab and keys (see [The full
+  view](full-view.md#checking-it)),
   `tab-panel-menu.test.tsx` (a tab's menu: its items, disabled ones, the
   keyboard, Refresh on a Files and a file's tab only, shown or not, what
   timed out included, and focus after it, each way to close with kept and supplied tabs, asked once,
@@ -444,8 +457,9 @@ confirm-before-closing paths with a made-up kind.
   and Show in Files).
 - The states panel's entry `tabs.panel`: a new tab, one preview,
   several tabs, many tabs (scrolling), a tab's menu open, the sidebar
-  collapsed by the panel and kept open for the session, maximized,
-  attachments, and a phone (open it 390px wide); terminals have the entry
+  collapsed by the panel and kept open for the session, the full view
+  (`fullView`; the full view has the entry `tabs.fullView`), attachments,
+  and a phone (open it 390px wide); terminals have the entry
   `tabs.terminal` (closing several while a program runs: `busySeveral`),
   files `tabs.files` (a Files tab's menu with Refresh: `menu`; a file's
   text with the find box open and its matches marked: `find`; Show in

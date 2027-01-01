@@ -69,7 +69,10 @@ exceptions matter most:
   macOS, ⌘C copies and Ctrl+C always interrupts.
 - Ctrl+` shows and hides the tab panel from anywhere, the terminal
   included. Because Tab and Escape belong to the program, this is also how
-  you leave the terminal with the keyboard.
+  you leave the terminal with the keyboard. In the full view (the panel
+  across the whole page) Ctrl+` does nothing; there Ctrl+Shift+` moves you
+  to the terminal's tab, and a click on the floating composer lets you write
+  to the agent, with Escape bringing you back to the terminal.
 
 The other keys (paste, find, moving to the terminal's tab), links, fonts
 and colors are described in

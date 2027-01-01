@@ -348,10 +348,13 @@ export type PromptInputProps = Omit<
     message: PromptInputMessage,
     event: FormEvent<HTMLFormElement>
   ) => void | Promise<void>;
+  /** Classes of the group inside the form (its box, border and ring). */
+  groupClassName?: string;
 };
 
 export const PromptInput = ({
   className,
+  groupClassName,
   multiple,
   globalDrop,
   syncHiddenInput,
@@ -668,7 +671,7 @@ export const PromptInput = ({
         ref={formRef}
         {...props}
       >
-        <InputGroup className="overflow-hidden">{children}</InputGroup>
+        <InputGroup className={cn("overflow-hidden", groupClassName)}>{children}</InputGroup>
       </form>
     </>
   );

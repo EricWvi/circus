@@ -21,22 +21,34 @@ export function ComposerTargetProvider({ reason, children }: { reason: string | 
 
 /**
  * Inside the composer's input provider: gives the page's target the way to
- * insert text, as long as the composer is there and can be typed in.
- * `textarea` finds the composer's field; `changed` is told the new text
+ * insert text, as long as a composer is there and can be typed in.
+ * `textarea` finds the field shown; `reveal` shows it first where it is put
+ * away (the full view's floating composer); `changed` is told the new text
  * (the draft keeps it, as typing does).
  */
-export function ComposerTargetBridge({ textarea, changed, enabled }: { textarea: () => HTMLTextAreaElement | null; changed: (value: string) => void; enabled: boolean }) {
+export function ComposerTargetBridge({
+  textarea,
+  reveal,
+  changed,
+  enabled,
+}: {
+  textarea: () => HTMLTextAreaElement | null
+  reveal?: () => void
+  changed: (value: string) => void
+  enabled: boolean
+}) {
   const target = useContext(ComposerTargetContext)
   const controller = usePromptInputController()
   // The latest of each, read when a path goes in: the target's insert stays the same while the text changes.
-  const latest = useRef({ input: controller.textInput, textarea, changed })
+  const latest = useRef({ input: controller.textInput, textarea, reveal, changed })
   useLayoutEffect(() => {
-    latest.current = { input: controller.textInput, textarea, changed }
+    latest.current = { input: controller.textInput, textarea, reveal, changed }
   })
   useEffect(() => {
     if (!target || !enabled) return
     const insert: ComposerInsert = (text) => {
       const now = latest.current
+      now.reveal?.()
       const field = now.textarea()
       const value = now.input.value
       const start = field?.selectionStart ?? value.length
@@ -44,13 +56,19 @@ export function ComposerTargetBridge({ textarea, changed, enabled }: { textarea:
       const next = insertAt(value, start, end, text)
       now.input.setInput(next.value)
       now.changed(next.value)
-      // Once the field shows the new text: focus and the caret after what went in.
-      requestAnimationFrame(() => {
-        const at = latest.current.textarea()
-        if (!at) return
-        at.focus({ preventScroll: true })
-        at.setSelectionRange(next.caret, next.caret)
-      })
+      // Once the field shows the new text: focus and the caret after what
+      // went in. A field being revealed may come a frame or two later.
+      const focusField = (tries: number) =>
+        requestAnimationFrame(() => {
+          const at = latest.current.textarea()
+          if (!at) {
+            if (tries > 0) focusField(tries - 1)
+            return
+          }
+          at.focus({ preventScroll: true })
+          at.setSelectionRange(next.caret, next.caret)
+        })
+      focusField(3)
     }
     target.set({ insert })
     return () => target.set({ insert: null })

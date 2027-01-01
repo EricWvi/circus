@@ -46,9 +46,11 @@ async function renderShell(path: string) {
 }
 
 /** Keeps panels as this browser would have them. */
-function keep(panels: Record<string, { shown: boolean; keepSidebar?: boolean; tabs?: unknown[]; order?: string[] }>) {
+function keep(
+  panels: Record<string, { shown: boolean; fullView?: boolean; selected?: string; keepSidebar?: boolean; tabs?: unknown[]; order?: string[] }>,
+) {
   const store = Object.fromEntries(
-    Object.entries(panels).map(([id, p]) => [id, { maximized: false, tabs: [], order: [], selected: null, at: 1, ...p }]),
+    Object.entries(panels).map(([id, p]) => [id, { fullView: false, tabs: [], order: [], selected: null, at: 1, ...p }]),
   )
   localStorage.setItem(TAB_PANEL_STORAGE_KEY, JSON.stringify(store))
 }
@@ -211,14 +213,27 @@ describe("the sidebar beside a session's tab panel", () => {
     expect(stored("web-vite")).toBeUndefined()
   })
 
-  it("is the same with the panel maximized", async () => {
+  it("is collapsed in the full view the same way, the pinned conversation selected too, and respects the session's flag", async () => {
     await renderShell("/p/circus/s/web-vite")
     await showPanel()
-    fireEvent.click(screen.getByRole("button", { name: "Maximize" }))
+    fireEvent.click(screen.getByRole("button", { name: "Full view" }))
     await advance(50)
     expect(sidebarState()).toBe("collapsed")
-    fireEvent.click(screen.getByRole("button", { name: "Restore" }))
+    fireEvent.click(screen.getByRole("tab", { name: "Conversation" }))
     await advance(50)
+    expect(sidebarState()).toBe("collapsed")
+    // The user's own reopening beside it is kept for the session.
+    await shortcut()
+    expect(sidebarState()).toBe("expanded")
+    expect(stored("web-vite")?.keepSidebar).toBe(true)
+    fireEvent.click(screen.getByRole("button", { name: "Exit full view" }))
+    await advance(50)
+    expect(sidebarState()).toBe("expanded")
+  })
+
+  it("collapses from the first frame for a session kept in the full view with no tabs", async () => {
+    keep({ "web-vite": { shown: true, fullView: true, selected: "conversation" } })
+    await renderShell("/p/circus/s/web-vite")
     expect(sidebarState()).toBe("collapsed")
   })
 })

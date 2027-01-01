@@ -1,20 +1,24 @@
 // @vitest-environment happy-dom
-import { act, cleanup, fireEvent, screen } from "@testing-library/react"
+import { act, cleanup, fireEvent, screen, within } from "@testing-library/react"
+import { useEffect, useState } from "react"
 import { createMemoryRouter, RouterProvider } from "react-router"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { ApiError } from "@/api/errors"
-import { useProjects } from "@/api/hooks"
+import { useProjects, useSession } from "@/api/hooks"
 import type { MockSession } from "@/api/mock/sessions"
 import { seedState, type MockState } from "@/api/mock/state"
 import type { CircusClient, RawSessionEvent, SessionEventKind, SessionService } from "@/api/types"
 import { SidebarProvider } from "@/components/ui/sidebar"
 import { i18n } from "@/i18n/i18n"
+import { TAB_PANEL_STORAGE_KEY } from "@/lib/tab-panel"
 import { SessionPage } from "@/routes/session-page"
 import { resetBgTaskStops } from "@/state/bgtask-stops"
 import { resetModelSelections } from "@/state/model-selections"
 import { resetToolCards } from "@/state/tool-cards"
 import { advance, renderWithBackend } from "@/test/render"
+
+import { useReadMarking } from "./use-read-marking"
 
 // The session page keeps the open session read while it is visible, and
 // marks where it found it read up to with the unread line.
@@ -124,6 +128,7 @@ afterEach(async () => {
   vi.restoreAllMocks()
   vi.useRealTimers()
   delete (document as { visibilityState?: unknown }).visibilityState
+  localStorage.removeItem(TAB_PANEL_STORAGE_KEY)
   await i18n.changeLanguage("en")
 })
 
@@ -416,6 +421,91 @@ describe("marking the open session read", () => {
     act(() => control.push(durable(101, "turn_interrupted", { turn_no: "1", outcome: "interrupted" })))
     await advance(100)
     expect(marks).toEqual(["read", "read"])
+  })
+})
+
+describe("while the conversation isn't on screen", () => {
+  /** The hook alone: the session read as a page would, and whether its conversation is shown. */
+  const control: { show: (shown: boolean) => void } = { show: () => {} }
+  function Probe({ sessionId, streamSeq }: { sessionId: string; streamSeq: number }) {
+    const [shown, setShown] = useState(false)
+    useEffect(() => {
+      control.show = setShown
+    }, [])
+    const read = useSession(sessionId)
+    return read.data ? <Marking session={read.data} streamSeq={streamSeq} shown={shown} /> : null
+  }
+  function Marking({ session, streamSeq, shown }: { session: Parameters<typeof useReadMarking>[0]["session"]; streamSeq: number; shown: boolean }) {
+    useReadMarking({ session, fresh: true, lastSeq: streamSeq, shown })
+    return null
+  }
+
+  it("marks nothing, and marks as it comes on screen, as the page coming back from the background does", async () => {
+    const state = seedState()
+    const { marks, wrapClient } = recordMarks()
+    await renderWithBackend(<Probe sessionId="fix-auth-refresh" streamSeq={lastSeq(state, "fix-auth-refresh")} />, { state, wrapClient })
+    await advance(5_000)
+    expect(marks).toEqual([])
+    // The tab hidden and shown again changes nothing while it is off screen.
+    setVisible(false)
+    setVisible(true)
+    await advance(50)
+    expect(marks).toEqual([])
+    act(() => control.show(true))
+    await advance(50)
+    expect(marks).toEqual(["read fix-auth-refresh"])
+  })
+
+  /** Keeps web-vite's panel in the full view with a new tab selected. */
+  const keepFullView = () =>
+    localStorage.setItem(
+      TAB_PANEL_STORAGE_KEY,
+      JSON.stringify({
+        "web-vite": { shown: true, fullView: true, tabs: [{ id: "new-1", kind: "new" }], order: ["new-1"], selected: "new-1", at: 1 },
+      }),
+    )
+  async function turnEnds(backend: Awaited<ReturnType<typeof renderSession>>["backend"], text: string) {
+    const sent = backend.client.sessions.sendMessage({ sessionId: "web-vite", clientMsgId: text, text })
+    await advance(0)
+    await sent
+    await advance(10_000)
+  }
+  const panel = () => document.querySelector<HTMLElement>("[data-tab-panel]")!
+
+  it("marks nothing for a turn that ends while the full view shows another tab; the pinned tab selected marks it", async () => {
+    const state = seedState()
+    const { marks, wrapClient } = recordMarks()
+    keepFullView()
+    const { backend } = await renderSession("/p/circus/s/web-vite", { state, wrapClient })
+    await turnEnds(backend, "And the lockfile?")
+    expect(sessionOf(state, "web-vite").unread).toBe(true)
+    expect(marks).toEqual([])
+    fireEvent.click(within(panel()).getAllByRole("tab")[0]!)
+    await advance(50)
+    expect(marks).toEqual(["read web-vite"])
+    // The unread line is placed as coming back from the background places it.
+    expect(line()).not.toBeNull()
+  })
+
+  it("marks it as the floating composer's card opens, and not once it folds", async () => {
+    const state = seedState()
+    const { marks, wrapClient } = recordMarks()
+    keepFullView()
+    const { backend } = await renderSession("/p/circus/s/web-vite", { state, wrapClient })
+    await turnEnds(backend, "And the lockfile?")
+    expect(marks).toEqual([])
+    const field = document.querySelector<HTMLTextAreaElement>("[data-floating-card] textarea")!
+    act(() => field.focus())
+    await advance(50)
+    expect(marks).toEqual(["read web-vite"])
+    fireEvent.keyDown(field, { key: "Escape" })
+    await advance(50)
+    await turnEnds(backend, "And the tests?")
+    expect(marks).toEqual(["read web-vite"])
+    // Leaving the full view shows the conversation again.
+    fireEvent.click(within(panel()).getByRole("button", { name: "Exit full view" }))
+    await advance(50)
+    expect(marks).toEqual(["read web-vite", "read web-vite"])
   })
 })
 

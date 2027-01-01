@@ -2115,8 +2115,21 @@ export const en = {
     withShortcut: "{{action}} ({{shortcut}})",
     newTab: "New tab",
     close: "Close {{name}}",
-    maximize: "Maximize",
-    restore: "Restore",
+    // The button at the tab row's end: the full view spans the page, with the conversation as a pinned tab.
+    fullView: "Full view",
+    exitFullView: "Exit full view",
+    // The button after the conversation's pinned tab in the full view: leaves it, as "Exit full view" does.
+    restoreSplit: "Restore split view",
+    // The pinned tab's title while the page doesn't name its session.
+    conversation: "Conversation",
+    // The full view's floating composer, over a tab other than the conversation.
+    floating: {
+      label: "Message {{agent}}",
+      // Its row's button: puts it away as a button in the page's corner.
+      putAway: "Put away",
+      // That button: brings it back, ready to type.
+      open: "Write to {{agent}}",
+    },
     // A tab's menu (a right click on it, a long press, the context-menu key or Shift+F10).
     menu: {
       label: "{{name}} menu",

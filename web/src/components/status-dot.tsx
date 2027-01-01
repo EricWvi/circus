@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next"
 
 import type { WorkspaceStatus } from "@/api/types"
 import type { SessionState } from "@/lib/types"
-import { unreadTakesMark } from "@/lib/session-state"
+import { unreadTakesMark, type SessionAttention } from "@/lib/session-state"
 import { folderMarkKey } from "@/lib/workspace"
 import { cn } from "@/lib/utils"
 
@@ -185,4 +185,22 @@ export function UnreadDot({ className }: { className?: string }) {
       className={cn("size-2 shrink-0 rounded-full bg-foreground", className)}
     />
   )
+}
+
+/**
+ * What a session on screen wants, where a list would mark it (the full
+ * view's pinned tab, its floating composer's corner button): the state's
+ * own mark while it waits for the user or runs, the unread dot while it
+ * has output not seen, nothing otherwise. The marks take one room.
+ */
+export function AttentionMark({ attention }: { attention: SessionAttention | null }) {
+  if (attention === null) return null
+  if (attention === "unread") {
+    return (
+      <span className="inline-flex size-2.5 shrink-0 items-center justify-center" data-attention="unread">
+        <UnreadDot />
+      </span>
+    )
+  }
+  return <StatusDot state={attention} />
 }

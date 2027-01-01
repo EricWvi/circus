@@ -42,7 +42,7 @@ afterEach(() => {
 })
 
 it("draws the marks again over the lines when their colors come after them", async () => {
-  savePanel("web-vite", { shown: true, maximized: false, tabs: [{ id: "file-1", kind: "file", path: "src/server/handler.go" }], order: ["file-1"], selected: "file-1" })
+  savePanel("web-vite", { shown: true, fullView: false, tabs: [{ id: "file-1", kind: "file", path: "src/server/handler.go" }], order: ["file-1"], selected: "file-1" })
   await renderWithBackend(
     <MemoryRouter>
       <SessionFiles sessionId="web-vite" title="Vite" device="mac" cwd="/home/eric/src/circus" blocker={null} busy={false}>

@@ -60,7 +60,7 @@ vi.mock("./tab-kinds", async (importOriginal) => {
 
 /** Keeps a panel for the session as this browser would have it. */
 function keep(panel: { shown: boolean; order: string[]; selected: string | null; tabs?: unknown[] }) {
-  localStorage.setItem(TAB_PANEL_STORAGE_KEY, JSON.stringify({ "web-vite": { maximized: false, tabs: [], at: 1, ...panel } }))
+  localStorage.setItem(TAB_PANEL_STORAGE_KEY, JSON.stringify({ "web-vite": { fullView: false, tabs: [], at: 1, ...panel } }))
 }
 const stored = () => JSON.parse(localStorage.getItem(TAB_PANEL_STORAGE_KEY) ?? "{}")["web-vite"]
 

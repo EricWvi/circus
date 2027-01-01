@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query"
-import { useEffect, useRef, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 
 import { useClient } from "@/api/context"
 import { sessionReadSentAt, setSessionsRead } from "@/api/hooks"
@@ -20,6 +20,9 @@ const pageVisible = () => typeof document === "undefined" || document.visibility
 
 /** The session has something to mark read: it is unread, or read up to before what the stream delivered. */
 const behind = (s: SessionDetails, lastSeq: number) => s.unread || s.readSeq < lastSeq
+
+/** What the session was as the user stopped seeing it. */
+const snapshot = ({ unread, readSeq }: SessionDetails) => ({ unread, readSeq })
 
 /** Where the unread line goes from (see `UnreadFrom`). A new object places the line anew. */
 export interface UnreadLine extends UnreadFrom {
@@ -53,7 +56,10 @@ const lineFrom = (s: SessionDetails, opened: boolean): UnreadLine => ({
  *     poll the cache keeps the earlier, equal read for: the server
  *     ends a turn just after its RESULT, possibly just after the page's
  *     mark, and nothing on the stream says so.
- * Never while the tab is hidden. Calls are coalesced (one in flight, one
+ * Never while the tab is hidden, nor while the conversation isn't on
+ * screen (`shown` false: the full view shows another tab, its floating
+ * composer folded); it coming on screen counts as the page becoming
+ * visible again, by the same path. Calls are coalesced (one in flight, one
  * queued); a failure shows nothing, and the next of these (at the latest
  * the next poll) tries again. `pause` stops marking and resolves once a
  * mark in flight has settled (marking the session unread from its page).
@@ -62,12 +68,15 @@ export function useReadMarking({
   session,
   fresh,
   lastSeq,
+  shown = true,
 }: {
   session: SessionDetails
   /** `session` is a read made since the page opened. */
   fresh: boolean
   /** The last seq the stream has delivered; 0 before any. */
   lastSeq: number
+  /** The session's conversation is on screen (true but in the full view, see above). */
+  shown?: boolean
 }): { line: UnreadLine | null; pause: () => Promise<void>; resume: () => void } {
   const client = useClient()
   const queryClient = useQueryClient()
@@ -77,6 +86,10 @@ export function useReadMarking({
   useEffect(() => {
     latest.current = { session, lastSeq }
   })
+  // Whether the conversation is on screen, for the marker and the listeners below.
+  const shownNow = useRef(shown)
+  /** The user sees the conversation: the tab is visible and the conversation on screen. */
+  const seen = useCallback(() => pageVisible() && shownNow.current, [])
   /** The stream's last seq when the last mark was sent: the server's read position is at least that after it. */
   const markedThrough = useRef(0)
   // oxlint-disable-next-line react/refs -- the refs are read as a mark is sent, never during render
@@ -86,7 +99,7 @@ export function useReadMarking({
         markedThrough.current = latest.current.lastSeq
         return setSessionsRead(client, queryClient, { sessionIds: [sessionId], read: true })
       },
-      allowed: pageVisible,
+      allowed: seen,
     }),
   )
   useEffect(() => () => marker.dispose(), [marker])
@@ -154,13 +167,14 @@ export function useReadMarking({
 
   // Back from the background: read the session anew, then decide. The
   // line is placed anew only when the session became unread while hidden
-  // (or was read and became unread again: its position moved).
+  // (or was read and became unread again: its position moved). The
+  // conversation coming back on screen in the full view goes the same way.
+  const seenChanged = useRef<() => void>(() => {})
   useEffect(() => {
-    let hidden: { unread: boolean; readSeq: number } | null = null
+    let hidden: { unread: boolean; readSeq: number } | null = shownNow.current ? null : snapshot(latest.current.session)
     const onChange = () => {
-      if (!pageVisible()) {
-        const { unread, readSeq } = latest.current.session
-        hidden ??= { unread, readSeq }
+      if (!seen()) {
+        hidden ??= snapshot(latest.current.session)
         return
       }
       const before = hidden ?? latest.current.session
@@ -172,14 +186,20 @@ export function useReadMarking({
         .then(() => {
           checking.current = false
           const read = queryClient.getQueryData<SessionDetails>(queryKeys.session(sessionId))
-          if (!read || !pageVisible()) return
+          if (!read || !seen()) return
           if (read.unread && (!before.unread || read.readSeq !== before.readSeq)) setLine(lineFrom(read, false))
           if (behind(read, latest.current.lastSeq)) marker.request()
         })
     }
+    seenChanged.current = onChange
     document.addEventListener("visibilitychange", onChange)
     return () => document.removeEventListener("visibilitychange", onChange)
-  }, [sessionId, queryClient, marker])
+  }, [sessionId, queryClient, marker, seen])
+  useEffect(() => {
+    if (shownNow.current === shown) return
+    shownNow.current = shown
+    seenChanged.current()
+  }, [shown])
 
   return { line, pause: marker.pause, resume: marker.resume }
 }

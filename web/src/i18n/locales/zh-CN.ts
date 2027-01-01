@@ -1957,8 +1957,15 @@ export const zhCN = {
     withShortcut: "{{action}}（{{shortcut}}）",
     newTab: "新标签页",
     close: "关闭 {{name}}",
-    maximize: "放大",
-    restore: "还原",
+    fullView: "全屏视图",
+    exitFullView: "退出全屏视图",
+    restoreSplit: "恢复分屏视图",
+    conversation: "对话",
+    floating: {
+      label: "给 {{agent}} 发消息",
+      putAway: "收起",
+      open: "给 {{agent}} 写消息",
+    },
     menu: {
       label: "{{name}} 的菜单",
       refresh: "刷新",

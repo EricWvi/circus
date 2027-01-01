@@ -108,7 +108,7 @@ it.
   with "Try again".
 - **Scrollback**: 5000 lines.
 - **Size**: the terminal fits its area and fits again whenever the area's
-  size changes (the panel resized or maximized, the window, the tab
+  size changes (the panel resized, the full view entered or left, the window, the tab
   selected), on every frame of a drag. It is neither fitted nor measured
   while its element isn't laid out (the panel's hidden holder is
   `display: none`, where it would measure no cells), so no size comes from
@@ -187,7 +187,9 @@ Every key goes to the program, Escape and Tab included, except these:
   leaves the panel as it is. Both stand for Tab, so pressed in a terminal
   they start keyboard navigation and the control that takes focus (the
   toggle, the tab) shows its focus ring (see [Focus rings](focus.md)).
-  From the tab, Tab and the arrow keys go on as in the tab row.
+  From the tab, Tab and the arrow keys go on as in the tab row. In the full
+  view, where Ctrl+` does nothing, Ctrl+Shift+` is the way out, or a click
+  on the floating composer (see [The full view](full-view.md#focus-and-keys)).
 - **Leaving the page**: the browser doesn't let a page take Ctrl+W, Ctrl+T
   or Ctrl+N, and Ctrl+W is a common key in a shell. So while a terminal has
   focus, leaving the page asks first (`beforeunload`); at any other time it
@@ -327,7 +329,7 @@ one message per xterm data event.
   and showing it resumes; switching sessions and back shows a kept terminal
   at once; with 17 terminals over three sessions, the session shown least
   recently goes dormant and replays when watched; copy,
-  paste, search, a link, resizing the panel, maximizing, both themes, both
+  paste, search, a link, resizing the panel, the full view, both themes, both
   languages and a phone's width.
 - **Nothing jumps**: at 1280 and 390 wide, measure with `boundingBox()` "+"
   while a terminal's title changes, while the list arrives on a reload and

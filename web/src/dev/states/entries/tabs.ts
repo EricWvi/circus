@@ -246,6 +246,41 @@ async function openFile(p: Play, path: string) {
   await p.find("tab", path.slice(path.lastIndexOf("/") + 1))
 }
 
+/** Enters the full view from the panel's row. */
+async function enterFullView(p: Play) {
+  await p.click("button", p.t("tabPanel.fullView"))
+  await p.find("button", p.t("tabPanel.exitFullView"))
+}
+
+/** The full view's floating composer in the form `form` (the line, the card, or put away). */
+async function floatingForm(p: Play, form: "line" | "card" | "away") {
+  await p.until(`the floating composer as ${form}`, () => document.querySelector("[data-floating-composer]")?.getAttribute("data-floating-composer") === form)
+}
+
+/** The floating composer's card (a region named for the agent). */
+const floatingCard = (p: Play) => p.find("region", p.t("tabPanel.floating.label", { agent: "Claude" }))
+
+/** Opens notes.md and enters the full view: the file with the floating composer's one line over it. */
+async function fullViewOnFile(p: Play) {
+  await openTabs(p, ["notes.md"])
+  await enterFullView(p)
+  await floatingForm(p, "line")
+}
+
+/** Clicks into the floating composer's editor: the card. */
+async function openCard(p: Play) {
+  const card = await floatingCard(p)
+  await p.clickOn(card.querySelector("textarea")!, "the floating composer's editor")
+  await floatingForm(p, "card")
+}
+
+/** Points at the floating composer and presses its "–": put away into the corner. */
+async function putAway(p: Play) {
+  await p.hover("region", p.t("tabPanel.floating.label", { agent: "Claude" }))
+  await p.click("button", p.t("tabPanel.floating.putAway"))
+  await floatingForm(p, "away")
+}
+
 export const tabsEntries: Entry[] = [
   {
     id: "tabs.panel",
@@ -265,8 +300,8 @@ export const tabsEntries: Entry[] = [
       "tabPanel.withShortcut",
       "tabPanel.newTab",
       "tabPanel.close",
-      "tabPanel.maximize",
-      "tabPanel.restore",
+      "tabPanel.fullView",
+      "tabPanel.exitFullView",
       "tabPanel.open",
       "tabPanel.terminal",
       "tabPanel.menu.pin",
@@ -332,12 +367,11 @@ export const tabsEntries: Entry[] = [
         },
       },
       {
-        id: "maximized",
-        title: { en: "Maximized", zh: "放大" },
+        id: "fullView",
+        title: { en: "Full view (see the entry Full view)", zh: "全屏视图（见「全屏视图」条目）" },
         play: async (p) => {
           await openTabs(p, ["notes.md", "auth.ts"])
-          await p.click("button", p.t("tabPanel.maximize"))
-          await p.find("button", p.t("tabPanel.restore"))
+          await enterFullView(p)
         },
       },
       {
@@ -1126,6 +1160,129 @@ export const tabsEntries: Entry[] = [
           await filesTab(p)
           await expand(p, "src")
           await expand(p, "src/lib")
+        },
+      },
+    ],
+  },
+  {
+    id: "tabs.fullView",
+    category: "tabs",
+    title: { en: "Full view", zh: "全屏视图" },
+    route: ROUTE,
+    // A file's tab across the page, the floating composer's one line over it.
+    play: fullViewOnFile,
+    keys: [
+      "tabPanel.fullView",
+      "tabPanel.exitFullView",
+      "tabPanel.restoreSplit",
+      "tabPanel.conversation",
+      "tabPanel.floating.label",
+      "tabPanel.floating.putAway",
+      "tabPanel.floating.open",
+    ],
+    subStates: [
+      {
+        id: "hoverRow",
+        title: { en: "Pointed at: the row over the line", zh: "指向时：输入行上方的一行" },
+        play: async (p) => {
+          await fullViewOnFile(p)
+          await p.hover("region", p.t("tabPanel.floating.label", { agent: "Claude" }))
+          await p.find("button", p.t("tabPanel.floating.putAway"))
+        },
+      },
+      {
+        id: "card",
+        title: { en: "The card, a long conversation scrolling in it", zh: "展开的卡片，里面是可滚动的长对话" },
+        presets: ["unread"],
+        route: "/p/circus/s/unread-long",
+        play: async (p) => {
+          await showTabs(p)
+          await enterFullView(p)
+          await openCard(p)
+        },
+      },
+      {
+        id: "cardEnlarge",
+        title: { en: "A code block of the card enlarged over it", zh: "放大查看卡片里的代码块" },
+        play: async (p) => {
+          await fullViewOnFile(p)
+          await openCard(p)
+          // Sent from the card, which stays open: a reply with a fence too long to show whole.
+          await p.send("markdown")
+          await p.click("button", p.t("session.tool.enlarge", { title: "go" }), { within: await floatingCard(p) })
+          await p.find("dialog", "go")
+        },
+      },
+      {
+        id: "approval",
+        title: { en: "The card with an approval waiting", zh: "展开的卡片里有待审批的请求" },
+        route: "/p/circus/s/fix-auth-refresh",
+        play: async (p) => {
+          await showTabs(p)
+          await enterFullView(p)
+          await openCard(p)
+          await p.find("button", p.t("session.approval.approve"), { within: await floatingCard(p) })
+        },
+      },
+      {
+        id: "away",
+        title: { en: "Put away in the corner", zh: "收起到角落" },
+        play: async (p) => {
+          await fullViewOnFile(p)
+          await putAway(p)
+        },
+      },
+      {
+        id: "pinned",
+        title: { en: "The conversation's pinned tab selected", zh: "选中对话的固定标签页" },
+        play: async (p) => {
+          await fullViewOnFile(p)
+          await p.click("tab", p.part("Which Vite"))
+          await p.until("the page under the row", () => !document.querySelector("[data-floating-composer]"))
+        },
+      },
+      {
+        id: "running",
+        title: { en: "Running: Stop in the line, the pinned tab marked", zh: "运行中：输入行里是停止按钮，固定标签页带标记" },
+        play: async (p) => {
+          await fullViewOnFile(p)
+          await p.submit("look around")
+          await p.find("button", p.t("session.stop"))
+          // The editor had focus for the text: back to one line, as a click on the file would.
+          await p.clickOn(document.querySelector("[data-tab-content=preview]")!, "the file")
+          await floatingForm(p, "line")
+          await p.until("the pinned tab's mark", () => !!document.querySelector("[data-pinned-mark] [data-state=running]"))
+        },
+      },
+      {
+        id: "runningAway",
+        title: { en: "Running, put away: the corner button marked", zh: "运行中并收起：角落按钮带标记" },
+        play: async (p) => {
+          await fullViewOnFile(p)
+          await p.submit("look around")
+          await p.find("button", p.t("session.stop"))
+          await putAway(p)
+          await p.until("the corner button's mark", () => !!document.querySelector("[data-floating-mark] [data-state=running]"))
+        },
+      },
+      {
+        id: "readOnly",
+        title: { en: "A read-only session: no composer", zh: "只读会话：没有输入框" },
+        route: "/p/circus/s/quic-spike",
+        play: async (p) => {
+          await showTabs(p)
+          await enterFullView(p)
+          await p.until("no floating composer", () => !document.querySelector("[data-floating-composer]"))
+        },
+      },
+      {
+        id: "terminal",
+        title: { en: "A terminal under the line", zh: "输入行下方是终端" },
+        presets: ["terminal"],
+        play: async (p) => {
+          await showTerminal(p)
+          await enterFullView(p)
+          await floatingForm(p, "line")
         },
       },
     ],

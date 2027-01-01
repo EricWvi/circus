@@ -28,6 +28,11 @@ const control = (open: TabPanelControl["open"], sessionId: string): TabPanelCont
   current: null,
   sessionId,
   shown: false,
+  fullView: false,
+  pageShown: true,
+  composerAway: false,
+  setComposerAway: () => {},
+  setCardOpen: () => {},
   toggle: () => {},
   takeToggle: () => {},
 })

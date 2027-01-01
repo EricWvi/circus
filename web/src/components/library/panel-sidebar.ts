@@ -29,7 +29,8 @@ function read(sessionId: string): PanelSidebar {
   let entry = known.get(sessionId)
   if (!entry) {
     const kept = loadPanel(sessionId)
-    entry = { shown: kept.shown && (kept.tabs.length > 0 || kept.order.length > 0), keepSidebar: kept.keepSidebar === true }
+    // The full view shows its row with no tabs too (a phone has no sidebar beside the page).
+    entry = { shown: kept.fullView || (kept.shown && (kept.tabs.length > 0 || kept.order.length > 0)), keepSidebar: kept.keepSidebar === true }
     known.set(sessionId, entry)
   }
   return entry

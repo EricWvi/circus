@@ -29,6 +29,7 @@ import type { ApprovalRequest, QuestionAnswer, QuestionEvent } from "@/lib/types
 import { IssueProjectContext } from "@/components/issues/issue-context"
 import { CodePreviewProvider } from "@/components/ai-elements/code-preview"
 import { TabPanelLayout, TabPanelToggle } from "@/components/library/tab-panel"
+import { AttentionMark } from "@/components/status-dot"
 import { CodePathsProvider } from "@/components/files/code-paths"
 import { SessionFiles } from "@/components/files/files-context"
 import { TerminalSession } from "@/components/terminal/terminal-session"
@@ -47,7 +48,8 @@ import { withOutbox } from "@/lib/session-events/outbox"
 import { firstSeqOf } from "@/lib/session-events/transcript"
 import { circusOrToolCall } from "@/lib/session-events/codex"
 import { unreadLineRow } from "@/lib/unread-line"
-import { approvalNoLongerPending } from "@/lib/session-state"
+import { approvalNoLongerPending, sessionAttention } from "@/lib/session-state"
+import { CONVERSATION_TAB, loadPanel } from "@/lib/tab-panel"
 import { sessionTitle } from "@/lib/title"
 import { newSessionPath, newSessionState } from "@/lib/tree"
 import { interruptedTurnMessage, latestInterruptId } from "@/lib/turns"
@@ -61,7 +63,10 @@ import { stopBgTask, useBgTaskStops } from "@/state/bgtask-stops"
 import { useModelSelectionOf } from "@/state/model-selections"
 import { useSessionWatch } from "@/state/use-session-watch"
 
+import type { SharedComposerHandle } from "./composer-context"
+import { SharedComposer } from "./composer-shared"
 import { ComposerTargetProvider } from "./composer-target"
+import { FloatingComposer } from "./floating-composer"
 import { TextPathLinks } from "./text-path-links"
 import { liveTaskPreview } from "./bgtask-preview"
 import { BgTaskContext, type BgTaskView } from "./bgtask-context"
@@ -280,16 +285,16 @@ export function SessionView({
   useSessionLedgerFollows(sessionId, ledger?.updatedAtUnixMs ?? 0)
 
   const devices = useDevices()
-  const composer = useRef<HTMLDivElement>(null)
+  // The composer state the page's composer and the full view's floating one share.
+  const sharedComposer = useRef<SharedComposerHandle>(null)
   const conversationRef = useRef<HTMLDivElement>(null)
-  // After an action that hands the turn back to the user: a ring only when
-  // the action came from the keyboard, and not at all after a touch, where
-  // focusing a text field would pop up the on-screen keyboard.
+  // After an action that hands the turn back to the user: the composer on
+  // screen (the floating one's, from its card), a ring only when the action
+  // came from the keyboard, and not at all after a touch, where focusing a
+  // text field would pop up the on-screen keyboard.
   const focusComposer = () => {
     if (lastInputWasTouch()) return
-    composer.current
-      ?.querySelector("textarea")
-      ?.focus({ preventScroll: true, focusVisible: lastInputWasKeyboard() } as FocusOptions)
+    sharedComposer.current?.field()?.focus({ preventScroll: true, focusVisible: lastInputWasKeyboard() } as FocusOptions)
   }
 
   // What the composer shows and sends: an effort the model doesn't take is
@@ -343,7 +348,12 @@ export function SessionView({
 
   // The session stays read while the page shows it; the unread line marks
   // where the page found it read up to, and stays with its message.
-  const reading = useReadMarking({ session, fresh, lastSeq: transcript.lastSeq })
+  // The conversation is on screen: not under another tab of the full view
+  // (the page's, or the floating composer's card). Read marking waits while
+  // it isn't. At first as the panel kept for the session says, before the
+  // panel tells.
+  const [conversationShown, setConversationShown] = useState(() => conversationShownAtFirst(sessionId))
+  const reading = useReadMarking({ session, fresh, lastSeq: transcript.lastSeq, shown: conversationShown })
   const [pin, setPin] = useState<{ line: UnreadLineFrom; seq: number } | null>(null)
   const pinned = pin && pin.line === reading.line ? pin.seq : null
   const unreadAt = reading.line
@@ -386,6 +396,11 @@ export function SessionView({
     transcript.queue,
   )
   const announcement = useWorkspaceAnnouncement(workspace, waitsForFolder)
+  // What the full view's pinned tab and its composer's corner button mark.
+  const attention = useMemo(
+    () => sessionAttention(events, { busy, queued: waiting, unread: session.unread }),
+    [events, busy, waiting, session.unread],
+  )
 
   const device = devices.data?.find((d) => d.name === session.device)
   const deviceOffline = device?.online === false
@@ -531,6 +546,39 @@ export function SessionView({
       state: newSessionState({ device: session.device, path: session.workspace ? "" : session.cwd }),
     })
 
+  // Why the composer can't be typed in, in its own words; null when it can.
+  const composerBlocked = watch.gone
+    ? t("session.gone")
+    : readOnly
+      ? t("session.readOnly.notice")
+      : session.state === "broken"
+        ? t("session.broken.composerDisabled")
+        : null
+  const queue = waiting
+    ? { state: queueReason, onChooseModel: disconnected === null ? () => openModels(true) : undefined }
+    : null
+  // A message just sent that wasn't kept says so before the session's own flag arrives.
+  const viewFull = session.viewTruncated || outboxMessages.some((m) => m.delivery === "not_kept")
+  // In the conversation, at its end: the line recording the outcome takes its place.
+  const workspaceNotice = waitsForFolder && (
+    <WorkspaceNotice
+      workspace={workspace}
+      retryDisabledReason={disconnected}
+      retrying={retryWorkspace.isPending}
+      onRetry={() => {
+        setActionError(null)
+        retryWorkspace.mutate({ sessionId }, { onError: setActionError, onSuccess: focusComposer })
+      }}
+    />
+  )
+
+  // The last action that failed, over the composer on screen (the page's, or the floating one's).
+  const actionErrorLine = actionError !== null && (
+    <p role="alert" className="px-1 text-sm text-destructive select-text">
+      {actionErrorMessage(actionError)}
+    </p>
+  )
+
   // At most one notice above the composer: gone > read-only (instead of
   // it) > broken > worker disconnected. A device offline is only marked in
   // the header.
@@ -566,18 +614,46 @@ export function SessionView({
         {/* And its working directory on the device, as the Files tab. */}
         <SessionFiles sessionId={sessionId} title={session.title} device={session.device} cwd={session.cwd} blocker={deviceBlocker} busy={busy}>
         {/* Its composer, where the Files tab puts a path; why it can't be typed in, in its own words. */}
-        <ComposerTargetProvider
-          reason={
-            watch.gone
-              ? t("session.gone")
-              : readOnly
-                ? t("session.readOnly.notice")
-                : session.state === "broken"
-                  ? t("session.broken.composerDisabled")
-                  : null
+        <ComposerTargetProvider reason={composerBlocked}>
+        {/* One composer state for the page's composer and the full view's floating one: one text, one draft. */}
+        <SharedComposer ref={sharedComposer} draftKey={sessionDraftKey(sessionId)} attachTo={sessionId} insertable={composerBlocked === null}>
+        <TabPanelLayout
+          sessionId={sessionId}
+          onConversationShown={setConversationShown}
+          // The full view's pinned tab: the session's title, and what it wants of the user.
+          conversation={{ title: sessionTitle(session.title), mark: <AttentionMark attention={attention} /> }}
+          // Over the full view's other tabs, for a session that can take a message.
+          floating={
+            composerBlocked === null && session.archivedAtUnixMs === 0 ? (
+              <FloatingComposer
+                agent={session.agent}
+                title={sessionTitle(session.title)}
+                attention={attention}
+                busy={busy}
+                sendDisabledReason={disconnected}
+                attachDisabledReason={disconnected}
+                onSend={send}
+                onStop={() => act(interrupt, { sessionId })}
+                // The last action's failure, as above the page's composer.
+                error={actionErrorLine}
+                conversation={
+                  <SessionConversation
+                    session={session}
+                    transcript={transcript}
+                    conversation={conversation}
+                    projectId={project.projectId}
+                    actions={rowActions}
+                    queue={queue}
+                    viewFull={viewFull}
+                    className="pt-4 pb-6"
+                  >
+                    {workspaceNotice}
+                  </SessionConversation>
+                }
+              />
+            ) : undefined
           }
         >
-        <TabPanelLayout sessionId={sessionId}>
         <div className="relative flex h-full min-h-0 flex-col">
           <PageHeader
             floating
@@ -683,38 +759,18 @@ export function SessionView({
                 projectId={project.projectId}
                 actions={rowActions}
                 unreadIndex={unreadAt?.index ?? null}
-                queue={
-                  waiting
-                    ? { state: queueReason, onChooseModel: disconnected === null ? () => openModels(true) : undefined }
-                    : null
-                }
-                // A message just sent that wasn't kept says so before the session's own flag arrives.
-                viewFull={session.viewTruncated || outboxMessages.some((m) => m.delivery === "not_kept")}
+                queue={queue}
+                viewFull={viewFull}
                 className="pt-18 pb-16"
               >
                 <ScrollToUnreadLine opening={reading.line?.opened ? reading.line.readSeq : null} />
-                {/* In the conversation, at its end: the line recording the outcome takes its place. */}
-                {waitsForFolder && (
-                  <WorkspaceNotice
-                    workspace={workspace}
-                    retryDisabledReason={disconnected}
-                    retrying={retryWorkspace.isPending}
-                    onRetry={() => {
-                      setActionError(null)
-                      retryWorkspace.mutate({ sessionId }, { onError: setActionError, onSuccess: focusComposer })
-                    }}
-                  />
-                )}
+                {workspaceNotice}
               </SessionConversation>
             </div>
           </CodePathsProvider>
 
-          <div ref={composer} className="mx-auto flex w-full max-w-3xl shrink-0 flex-col gap-2 px-4 pb-4">
-            {actionError !== null && (
-              <p role="alert" className="px-1 text-sm text-destructive select-text">
-                {actionErrorMessage(actionError)}
-              </p>
-            )}
+          <div className="mx-auto flex w-full max-w-3xl shrink-0 flex-col gap-2 px-4 pb-4">
+            {actionErrorLine}
             {notice}
             {watch.gone ? (
               <GoneNotice />
@@ -729,8 +785,6 @@ export function SessionView({
                 attachDisabledReason={disconnected}
                 disabledReason={session.state === "broken" ? t("session.broken.composerDisabled") : null}
                 onSend={send}
-                draftKey={sessionDraftKey(sessionId)}
-                attachTo={sessionId}
                 onStop={() => act(interrupt, { sessionId })}
                 tools={
                   available.failed ? (
@@ -805,6 +859,7 @@ export function SessionView({
           </div>
         </div>
         </TabPanelLayout>
+        </SharedComposer>
         </ComposerTargetProvider>
         </SessionFiles>
         </TerminalSession>
@@ -842,6 +897,17 @@ function useWorkspaceAnnouncement(workspace: WorkspaceStatus | undefined, waits:
   if (!mounted || !workspace) return ""
   if (waits || (waited && workspace.state === "ready")) return workspaceEventText(workspace)
   return ""
+}
+
+/**
+ * Whether the session's conversation is on screen as its page opens, by
+ * the panel this browser keeps: not when the full view (never on a phone)
+ * shows another tab than the conversation.
+ */
+function conversationShownAtFirst(sessionId: string): boolean {
+  const kept = loadPanel(sessionId)
+  const phone = typeof window !== "undefined" && window.innerWidth < 768
+  return !kept.fullView || phone || kept.selected === CONVERSATION_TAB
 }
 
 /** Beside an archived session's title. */

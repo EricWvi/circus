@@ -3,23 +3,17 @@ import {
   PromptInputBody,
   PromptInputFooter,
   PromptInputHeader,
-  PromptInputProvider,
   PromptInputSubmit,
-  PromptInputTextarea,
   PromptInputTools,
-  type PromptInputMessage,
 } from "@/components/ai-elements/prompt-input"
 import { DisabledReason } from "@/components/disabled-reason"
+import { useTabPanel } from "@/components/library/tab-panel-context"
 import type { MessageAttachment } from "@/api/types"
-import { useComposerFiles } from "@/hooks/use-composer-files"
-import { useComposerDraft } from "@/state/composer-drafts"
-import { useCallback, useRef, type ReactNode } from "react"
+import { useRef, type ReactNode } from "react"
 
 import { AttachMenu, AttachmentList, DropHint } from "./composer-attachments"
-import { ComposerTargetBridge } from "./composer-target"
-
-/** Pasting keeps only text where there are no attachments: messages carry no inline files. */
-const textOnlyPaste = () => {}
+import { composerSubmit, useComposerField, useSharedComposer, type SharedComposerState } from "./composer-context"
+import { ComposerTextarea, SharedComposer } from "./composer-shared"
 
 export function SessionPrompt({
   busy = false,
@@ -83,42 +77,59 @@ export function SessionPrompt({
    */
   attachTo?: string | null
 }) {
+  const shared = useSharedComposer()
+  const props = { busy, pending, pendingLabel, placeholder, sendDisabledReason, attachDisabledReason, disabledReason, onSend, onStop, tools, context, actions }
+  // Around a session's page the state is the page's, shared with the full
+  // view's floating composer; elsewhere the composer keeps its own.
+  if (shared) return <PromptBody {...props} shared={shared} />
+  return (
+    <SharedComposer draftKey={draftKey} attachTo={attachTo} insertable={disabledReason === null}>
+      <OwnPrompt {...props} />
+    </SharedComposer>
+  )
+}
+
+type BodyProps = Omit<Parameters<typeof SessionPrompt>[0], "draftKey" | "attachTo">
+
+/** A composer inside the state it made itself. */
+function OwnPrompt(props: BodyProps) {
+  return <PromptBody {...props} shared={useSharedComposer()!} />
+}
+
+function PromptBody({
+  busy = false,
+  pending = false,
+  pendingLabel,
+  placeholder,
+  sendDisabledReason = null,
+  attachDisabledReason = null,
+  disabledReason = null,
+  onSend,
+  onStop,
+  tools,
+  context,
+  actions,
+  shared,
+}: BodyProps & { shared: SharedComposerState }) {
   const status = pending ? "submitted" : busy ? "streaming" : "ready"
   const composer = useRef<HTMLDivElement>(null)
-  const composerField = useCallback(() => composer.current?.querySelector("textarea") ?? null, [])
-  const draft = useComposerDraft(draftKey)
+  // Where text put in the message goes while it is on screen (not under the full view's other tabs).
+  const panel = useTabPanel()
+  useComposerField(shared, composer, undefined, panel?.pageShown ?? true)
   // Files dropped or pasted become attachments of the session, which the
   // message carries once they are all uploaded.
-  const files = useComposerFiles(draftKey, attachTo)
-  const attachments = files?.views ?? []
+  const { files } = shared
   const attachBlocked = files?.sendBlocked ?? null
   // While a turn runs, the button stops it: attachments that aren't ready
   // only keep Enter from sending.
   const blocked = disabledReason ?? sendDisabledReason ?? (busy ? null : attachBlocked)
   const noFilesReason = disabledReason ?? attachDisabledReason
-  const handleSubmit = async ({ text }: PromptInputMessage) => {
-    const trimmed = text.trim()
-    if (pending || blocked || attachBlocked || (!trimmed && attachments.length === 0)) throw new Error("nothing to send")
-    const sending = attachments
-    await onSend(trimmed, sending.map((a) => a.attachment!))
-    // Dropped here, not when the provider empties the input: a send that
-    // leaves the page unmounts the composer first. Attachments added
-    // meanwhile stay.
-    draft.clear()
-    files?.store.sent(
-      files.key,
-      sending.map((a) => a.id),
-    )
-  }
+  const handleSubmit = composerSubmit(shared, { pending, blocked, onSend })
 
-  // The provider keeps the text when sending fails. The tree stays the same
-  // whatever is disabled, so a draft survives a reconnect; it starts afresh
-  // with another draft.
+  // The tree stays the same whatever is disabled, so a draft survives a
+  // reconnect.
   return (
-    <PromptInputProvider key={draftKey} initialInput={draft.initial}>
-      {/* The page's Files tab puts paths in it (a main session's page). */}
-      <ComposerTargetBridge textarea={composerField} changed={draft.change} enabled={disabledReason === null} />
-      <div ref={composer} className="relative" {...(files && noFilesReason === null ? files.dropTarget : {})} data-composer>
+    <div ref={composer} className="relative" {...(files && noFilesReason === null ? files.dropTarget : {})} data-composer>
       <PromptInput onSubmit={handleSubmit}>
         {files && (files.views.length > 0 || files.note !== null) && (
           <PromptInputHeader className="p-0">
@@ -126,16 +137,14 @@ export function SessionPrompt({
           </PromptInputHeader>
         )}
         <PromptInputBody>
-          <PromptInputTextarea
-            placeholder={disabledReason ?? placeholder}
-            title={disabledReason ?? undefined}
-            disabled={disabledReason !== null}
-            onPaste={(noFilesReason === null && files?.onPaste) || textOnlyPaste}
-            onChange={(e) => draft.change(e.currentTarget.value)}
+          <ComposerTextarea
+            shared={shared}
+            placeholder={placeholder}
+            disabledReason={disabledReason}
+            noFilesReason={noFilesReason}
             // One line when empty, growing with the text. The footer's row
             // already spaces the last line from the button; the sides line
             // the text up with the footer controls' icons.
-            rows={1}
             className="min-h-0 px-4.5 pt-3.5 pb-1"
           />
         </PromptInputBody>
@@ -159,8 +168,6 @@ export function SessionPrompt({
         </PromptInputFooter>
       </PromptInput>
       {files?.dragging && <DropHint />}
-      {files?.hidden}
-      </div>
-    </PromptInputProvider>
+    </div>
   )
 }

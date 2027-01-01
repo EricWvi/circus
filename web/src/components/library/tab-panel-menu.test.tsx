@@ -69,7 +69,7 @@ const preview = (id: string, name: string) => ({ id, kind: "preview", origin: { 
 
 /** Keeps a panel for the session as this browser would have it. */
 function keep(panel: { order: string[]; selected: string | null; tabs?: unknown[] }) {
-  localStorage.setItem(TAB_PANEL_STORAGE_KEY, JSON.stringify({ "web-vite": { shown: true, maximized: false, tabs: [], at: 1, ...panel } }))
+  localStorage.setItem(TAB_PANEL_STORAGE_KEY, JSON.stringify({ "web-vite": { shown: true, fullView: false, tabs: [], at: 1, ...panel } }))
 }
 const stored = () => JSON.parse(localStorage.getItem(TAB_PANEL_STORAGE_KEY) ?? "{}")["web-vite"]
 
@@ -395,6 +395,32 @@ describe("closing from a tab's menu", () => {
     expect(panel()).toBeNull()
     expect(stored()).toBeUndefined()
     expect(document.activeElement).toBe(screen.getByRole("button", { name: "Show tabs" }))
+  })
+
+  it("never closes the full view's pinned conversation, which has no menu", async () => {
+    localStorage.setItem(
+      TAB_PANEL_STORAGE_KEY,
+      JSON.stringify({
+        "web-vite": { shown: true, fullView: true, at: 1, order: ["a", "b", "c"], selected: "b", tabs: [file("a", "a.md"), file("b", "b.md"), file("c", "c.md")] },
+      }),
+    )
+    await renderPanel()
+    expect(tabTitles()).toEqual(["Conversation", "a.md", "b.md", "c.md"])
+    fireEvent.contextMenu(tabOf("Conversation"), { clientX: 40, clientY: 40 })
+    await advance(50)
+    expect(screen.queryByRole("menu")).toBeNull()
+    await choose(await openMenu("b.md"), "Close tabs to the right")
+    expect(tabTitles()).toEqual(["Conversation", "a.md", "b.md"])
+    await choose(await openMenu("b.md"), "Close other tabs")
+    expect(tabTitles()).toEqual(["Conversation", "b.md"])
+    expect(selected()).toBe("b.md")
+    await choose(await openMenu("b.md"), "Close all tabs")
+    expect(tabTitles()).toEqual(["Conversation"])
+    expect(selected()).toBe("Conversation")
+    expect(panel()!.dataset.fullView).toBe("true")
+    expect(stored()).toMatchObject({ fullView: true, selected: "conversation", order: [] })
+    // Focus goes to the conversation's tab, not out of the page.
+    expect(document.activeElement).toBe(tabs()[0])
   })
 
   it("asks once for all the supplied tabs that ask; confirmed, it closes everything asked for", async () => {

@@ -8,8 +8,11 @@ import {
   chooseTerminal,
   closeTab,
   closeTabs,
+  CONVERSATION_TAB,
   EMPTY_PANEL,
+  enterFullView,
   forgetSupplied,
+  leaveFullView,
   loadPanel,
   MAX_EXPANDED,
   MAX_LINKS,
@@ -27,7 +30,9 @@ import {
   rowOf,
   savePanel,
   select,
+  selectConversation,
   selectedOf,
+  setComposerAway,
   setFileTimedOut,
   setTree,
   show,
@@ -471,7 +476,7 @@ describe("a Files tab's search", () => {
   it("reads back only what it knows: another mode is a search by name, a line break a space", () => {
     localStorage.setItem(
       TAB_PANEL_STORAGE_KEY,
-      JSON.stringify({ s1: { shown: true, maximized: false, selected: "f", order: ["f"], at: 1, tabs: [{ id: "f", kind: "files", tree: { expanded: [], scrollTop: 0, search: { on: "yes", query: "a\nb", mode: "regex" } } }] } }),
+      JSON.stringify({ s1: { shown: true, fullView: false, selected: "f", order: ["f"], at: 1, tabs: [{ id: "f", kind: "files", tree: { expanded: [], scrollTop: 0, search: { on: "yes", query: "a\nb", mode: "regex" } } }] } }),
     )
     const files = loadPanel("s1").tabs[0]!
     expect(files.kind === "files" && files.tree.search).toEqual({ on: false, query: "a b", mode: "files", caseSensitive: false, wholeWord: false, regex: false })
@@ -558,8 +563,8 @@ describe("closing several tabs", () => {
 describe("kept panels", () => {
   it("reads back what was kept, and nothing for a session with none", () => {
     const state = openPreview(openNewTab(EMPTY_PANEL), NOTES)
-    savePanel("s1", { ...state, maximized: true })
-    expect(loadPanel("s1")).toEqual({ ...state, maximized: true })
+    savePanel("s1", { ...state, fullView: true })
+    expect(loadPanel("s1")).toEqual({ ...state, fullView: true })
     expect(loadPanel("s2")).toEqual(EMPTY_PANEL)
     // An empty panel isn't kept.
     savePanel("s1", EMPTY_PANEL)
@@ -587,7 +592,7 @@ describe("kept panels", () => {
       JSON.stringify({
         s1: {
           shown: true,
-          maximized: "yes",
+          fullView: "yes",
           tabs: [
             { id: "a", kind: "preview", origin: { itemId: "lib_notes", name: "notes.md" }, view: { ref: { itemId: "lib_notes", name: "notes.md" } } },
             { id: "b", kind: "preview", origin: { itemId: 3 }, view: {} },
@@ -601,7 +606,7 @@ describe("kept panels", () => {
     )
     expect(loadPanel("s1")).toEqual({
       shown: true,
-      maximized: false,
+      fullView: false,
       tabs: [{ id: "a", kind: "preview", origin: { itemId: "lib_notes", name: "notes.md" }, view: { ref: { itemId: "lib_notes", name: "notes.md" } } }],
       order: ["a", "c"],
       selected: "a",
@@ -610,5 +615,104 @@ describe("kept panels", () => {
     expect(loadPanel("s1")).toEqual(EMPTY_PANEL)
     savePanel("s2", openNewTab(EMPTY_PANEL))
     expect(Object.keys(JSON.parse(localStorage.getItem(TAB_PANEL_STORAGE_KEY)!))).toEqual(["s2"])
+  })
+})
+
+describe("the full view", () => {
+  /** notes.md and auth.ts, auth.ts selected, in the full view. */
+  const full = () => enterFullView(openPreview(openPreview(EMPTY_PANEL, NOTES), AUTH))
+  const onConversationOf = (state: TabPanelState) => selectConversation(state, rowOf(state, []))
+  const [notes, auth] = ["notes", "auth"].map((_, i) => (state: TabPanelState) => state.order[i]!)
+
+  it("is entered and left keeping the selected tab", () => {
+    const state = full()
+    expect(state).toMatchObject({ shown: true, fullView: true, selected: auth(state) })
+    const left = leaveFullView(state, rowOf(state, []))
+    expect(left).toMatchObject({ shown: true, fullView: false, selected: auth(state) })
+  })
+
+  it("selects the conversation, which it keeps the tab selected before for leaving", () => {
+    const state = onConversationOf(full())
+    expect(state.selected).toBe(CONVERSATION_TAB)
+    expect(selectedOf(state, rowOf(state, []))).toBe(CONVERSATION_TAB)
+    // Out of the full view (a phone shows the sheet), the tab selected before it.
+    expect(selectedOf(state, rowOf(state, []), false)).toBe(auth(state))
+    // That tab gone, the first, as leaving the full view selects.
+    const gone = { ...state, lastTab: "gone" }
+    expect(selectedOf(gone, rowOf(gone, []), false)).toBe(notes(state))
+    expect(leaveFullView(gone, rowOf(gone, [])).selected).toBe(notes(state))
+    // Left with the conversation selected: that tab; gone, the first; none, a new tab.
+    expect(leaveFullView(state, rowOf(state, [])).selected).toBe(auth(state))
+    const authGone = { ...state, tabs: state.tabs.filter((tab) => tab.id !== auth(state)), order: [notes(state)] }
+    expect(leaveFullView(authGone, rowOf(authGone, [])).selected).toBe(notes(state))
+    const empty = { ...state, tabs: [], order: [] }
+    const left = leaveFullView(empty, [])
+    expect(titles(left)).toEqual(["new"])
+    expect(left).toMatchObject({ shown: true, fullView: false, selected: left.order[0] })
+    // Another tab selected forgets it.
+    expect(select(state, notes(state)).lastTab).toBeUndefined()
+  })
+
+  it("can't select the conversation outside it", () => {
+    const state = openPreview(EMPTY_PANEL, NOTES)
+    expect(selectConversation(state, rowOf(state, []))).toBe(state)
+  })
+
+  it("keeps the conversation when tabs close: closing the last selects it and the row stays", () => {
+    const state = full()
+    const one = closeTab(state, rowOf(state, []), auth(state))
+    expect(one.selected).toBe(notes(state))
+    const none = closeTab(one, rowOf(one, []), notes(state))
+    expect(none).toMatchObject({ shown: true, fullView: true, selected: CONVERSATION_TAB, tabs: [], order: [] })
+    // Selected, it stays selected as tabs close around it.
+    const onConversation = selectConversation(state, rowOf(state, []))
+    expect(closeTab(onConversation, rowOf(onConversation, []), notes(state)).selected).toBe(CONVERSATION_TAB)
+  })
+
+  it("never closes the conversation with several tabs: others, to the right, all", () => {
+    const state = onConversationOf(full())
+    const row = rowOf(state, [])
+    expect(closeTabs(state, row, [auth(state)], { fallback: notes(state) }).selected).toBe(CONVERSATION_TAB)
+    expect(closeTabs(state, row, [notes(state)], { select: auth(state) }).selected).toBe(auth(state))
+    expect(closeTabs(state, row, [...state.order])).toMatchObject({ shown: true, fullView: true, selected: CONVERSATION_TAB, order: [] })
+    const onAuth = full()
+    expect(closeTabs(onAuth, rowOf(onAuth, []), [...onAuth.order])).toMatchObject({ selected: CONVERSATION_TAB, order: [] })
+  })
+
+  it("is kept with the conversation selected and the tab before it, and read back", () => {
+    const state = onConversationOf(full())
+    savePanel("s1", state)
+    expect(loadPanel("s1")).toEqual(state)
+    // Stored out of the full view, the conversation reads as the tab before it.
+    const store = JSON.parse(localStorage.getItem(TAB_PANEL_STORAGE_KEY)!)
+    store.s1.fullView = false
+    localStorage.setItem(TAB_PANEL_STORAGE_KEY, JSON.stringify(store))
+    expect(loadPanel("s1")).toMatchObject({ fullView: false, selected: auth(state) })
+    expect(loadPanel("s1").lastTab).toBeUndefined()
+    // A full view with no tabs is kept too.
+    savePanel("s2", { ...EMPTY_PANEL, shown: true, fullView: true, selected: CONVERSATION_TAB })
+    expect(loadPanel("s2")).toEqual({ ...EMPTY_PANEL, shown: true, fullView: true, selected: CONVERSATION_TAB })
+  })
+
+  it("drops the old maximized flag", () => {
+    localStorage.setItem(
+      TAB_PANEL_STORAGE_KEY,
+      JSON.stringify({ s1: { shown: true, maximized: true, tabs: [{ id: "n", kind: "new" }], order: ["n"], selected: "n", at: 1 } }),
+    )
+    expect(loadPanel("s1")).toEqual({ shown: true, fullView: false, tabs: [{ id: "n", kind: "new" }], order: ["n"], selected: "n" })
+  })
+
+  it("keeps whether each session's floating composer is put away", () => {
+    const away = setComposerAway(full(), true)
+    expect(away.composerAway).toBe(true)
+    expect(setComposerAway(away, true)).toBe(away)
+    savePanel("s1", away)
+    savePanel("s2", full())
+    expect(loadPanel("s1").composerAway).toBe(true)
+    expect(loadPanel("s2").composerAway).toBeUndefined()
+    expect(setComposerAway(away, false).composerAway).toBeUndefined()
+    // Put away alone, a panel is kept.
+    savePanel("s3", setComposerAway(EMPTY_PANEL, true))
+    expect(loadPanel("s3")).toEqual({ ...EMPTY_PANEL, composerAway: true })
   })
 })

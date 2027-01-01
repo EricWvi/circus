@@ -65,15 +65,23 @@ export const CodePreviewProvider = ({
   }, []);
   // The block's enlarge button, else what the block names; else the
   // dialog's own default (what had focus before, if it is still there).
+  // The block may be rendered twice (the page's conversation under the full
+  // view's card, and the card's): the copy the user can reach, not the
+  // inert one.
   const returnFocus = useCallback((event: Event) => {
     const block = shown.current;
     if (block === null) {
       return;
     }
-    const target =
-      document.querySelector<HTMLElement>(
+    const copies = [
+      ...document.querySelectorAll<HTMLElement>(
         `[${PREVIEW_ID_ATTRIBUTE}="${CSS.escape(block.id)}"]`
-      ) ?? block.focusFallback?.();
+      ),
+    ];
+    const target =
+      copies.find((copy) => copy.closest("[inert]") === null) ??
+      copies[0] ??
+      block.focusFallback?.();
     if (target) {
       event.preventDefault();
       target.focus({ preventScroll: true });

@@ -5,10 +5,23 @@
 // drags to resize it (about 40 % of the page at first; the width is kept in
 // this browser). A button at the end of the session's title row and Ctrl+`
 // show and hide it; hiding keeps the tabs, and closing the last tab hides
-// it. Maximized it takes the whole page. On a phone it is a full-screen
+// it. In the full view its row spans the page with the conversation as a
+// pinned tab at its start, and a floating composer lies over the other
+// tabs (see docs/design/full-view.md). On a phone it is a full-screen
 // sheet. What it holds is kept per session (`lib/tab-panel.ts`).
 
-import { Maximize2Icon, Minimize2Icon, PanelRightCloseIcon, PanelRightOpenIcon, PinIcon, PlusIcon, RefreshCwIcon, XIcon } from "lucide-react"
+import {
+  ChevronRightIcon,
+  ExpandIcon,
+  MessageSquareIcon,
+  PanelRightCloseIcon,
+  PanelRightOpenIcon,
+  PinIcon,
+  PlusIcon,
+  RefreshCwIcon,
+  ShrinkIcon,
+  XIcon,
+} from "lucide-react"
 import {
   useCallback,
   useEffect,
@@ -40,9 +53,12 @@ import {
   openTerminalTab,
   closeTab,
   closeTabs,
+  CONVERSATION_TAB,
   DEFAULT_PANEL_SHARE,
+  enterFullView,
   forgetSupplied,
   hide,
+  leaveFullView,
   loadPanel,
   MAX_PANEL_SHARE,
   MIN_PANEL_SHARE,
@@ -55,9 +71,10 @@ import {
   rowOf,
   savePanel,
   select,
+  selectConversation,
   selectedOf,
+  setComposerAway,
   setFileTimedOut,
-  setMaximized,
   setLineHandled,
   setTree,
   showInFiles,
@@ -123,8 +140,25 @@ type FocusTarget = "content" | "tab" | "back" | null
 /**
  * The page's content with the panel beside it, and the control that opens
  * it for what is inside. `sessionId` names the session whose panel it is.
+ * In the full view, `conversation` is what the pinned tab shows of the
+ * session (its title, a mark of its state), and `floating` lies over the
+ * other tabs (the floating composer; it reads its form from the panel).
+ * `onConversationShown` is told whether the session's conversation is on
+ * screen: the page's, or the floating composer's card.
  */
-export function TabPanelLayout({ sessionId, children }: { sessionId: string; children: ReactNode }) {
+export function TabPanelLayout({
+  sessionId,
+  conversation,
+  floating,
+  onConversationShown,
+  children,
+}: {
+  sessionId: string
+  conversation?: { title: string; mark?: ReactNode }
+  floating?: ReactNode
+  onConversationShown?: (shown: boolean) => void
+  children: ReactNode
+}) {
   const { t } = useTranslation()
   const mobile = useIsMobile()
   const [state, setState] = useState<TabPanelState>(() => loadPanel(sessionId))
@@ -149,7 +183,21 @@ export function TabPanelLayout({ sessionId, children }: { sessionId: string; chi
     setState((s) => forgetSupplied(s, rowOf(s, [...supplied.tabs, ...absent]), gone))
   }
   const row: PanelTab[] = useMemo(() => rowOf(state, suppliedTabs), [state, suppliedTabs])
-  const selectedId = selectedOf(state, row)
+  // Not on a phone: a stored full view shows the sheet there.
+  const fullView = state.fullView && !mobile
+  const selectedId = selectedOf(state, row, fullView)
+  // The conversation's pinned tab is selected: the page shows under the row.
+  const pinned = fullView && selectedId === CONVERSATION_TAB
+  // The page (its conversation and composer) is on screen.
+  const pageShown = !fullView || pinned
+  // The floating composer's card is open, its conversation on screen.
+  const [cardOpen, setCardOpen] = useState(false)
+  const conversationShown = pageShown || (cardOpen && floating !== undefined)
+  const reportShown = useRef(onConversationShown)
+  useLayoutEffect(() => {
+    reportShown.current = onConversationShown
+  })
+  useLayoutEffect(() => reportShown.current?.(conversationShown), [conversationShown])
   const selected = row.find((tab) => tab.id === selectedId) ?? null
   // Shown before the source listed its tabs, with none to show: the panel
   // shows, empty, and a new tab opens once the list has come with none.
@@ -158,8 +206,8 @@ export function TabPanelLayout({ sessionId, children }: { sessionId: string; chi
     setAwaitingList(false)
     if (state.shown && row.length === 0) setState(openNewTab)
   }
-  const shown = state.shown && (row.length > 0 || (awaitingList && loading))
-  const maximized = shown && state.maximized && !mobile
+  // The full view shows its row with no tabs too: the pinned conversation is there.
+  const shown = fullView || (state.shown && (row.length > 0 || (awaitingList && loading)))
 
   // The sidebar beside the page collapses while the panel shows, unless the
   // session keeps it (see `panel-sidebar.ts`): told before the frame is drawn.
@@ -215,10 +263,10 @@ export function TabPanelLayout({ sessionId, children }: { sessionId: string; chi
 
   // Ctrl+` shows and hides it, wherever focus is (a text field too, a
   // popover or a menu), but not from behind a modal dialog of something
-  // else.
-  const shortcut = useRef(toggle)
+  // else. It does nothing in the full view, which only its buttons leave.
+  const shortcut = useRef<(() => void) | null>(toggle)
   useEffect(() => {
-    shortcut.current = toggle
+    shortcut.current = fullView ? null : toggle
   })
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -226,7 +274,7 @@ export function TabPanelLayout({ sessionId, children }: { sessionId: string; chi
       if (underModalDialog(document.activeElement, sheetContent.current)) return
       event.preventDefault()
       event.stopPropagation()
-      if (event.repeat) return
+      if (event.repeat || !shortcut.current) return
       // From a terminal, where Tab belongs to the program, the shortcut is
       // how a keyboard user leaves: the toggle that takes focus shows its ring.
       if (document.activeElement?.closest(".xterm")) startKeyboardNavigation()
@@ -249,13 +297,14 @@ export function TabPanelLayout({ sessionId, children }: { sessionId: string; chi
       } finally {
         closing.current.delete(tab.id)
       }
-      // Focus goes to the tab selected next; closing the last hides the panel.
-      update((s) => closeTab(s, rowOf(s, suppliedTabs), tab.id), row.length > 1 ? "tab" : "back")
+      // Focus goes to the tab selected next; closing the last hides the
+      // panel, or in the full view selects the pinned conversation.
+      update((s) => closeTab(s, rowOf(s, suppliedTabs), tab.id), row.length > 1 || fullView ? "tab" : "back")
       // In the same render as the change above: the source drops it.
       if (!state.tabs.some((kept) => kept.id === tab.id)) supplied.close(tab as never)
       kind.closed?.(tab)
     },
-    [state.tabs, supplied, suppliedTabs, update, row.length],
+    [state.tabs, supplied, suppliedTabs, update, row.length, fullView],
   )
 
   // How many times each tab's menu's Refresh was chosen while its content showed.
@@ -301,7 +350,7 @@ export function TabPanelLayout({ sessionId, children }: { sessionId: string; chi
       }
       if (closingIds.length === 0) return
       // Focus goes to the tab selected next; closing every tab hides the panel.
-      const left = latestRow.current.some((tab) => !closingIds.includes(tab.id))
+      const left = fullView || latestRow.current.some((tab) => !closingIds.includes(tab.id))
       // Canceled, the selection goes as closing those tabs alone would send it.
       update((s) => closeTabs(s, rowOf(s, suppliedTabs), closingIds, proceed ? options : {}), left ? "tab" : "back")
       for (const tab of targets) {
@@ -310,7 +359,7 @@ export function TabPanelLayout({ sessionId, children }: { sessionId: string; chi
         kindOf(tab).closed?.(tab)
       }
     },
-    [state.tabs, supplied, suppliedTabs, update],
+    [state.tabs, supplied, suppliedTabs, update, fullView],
   )
   const onMenu = useCallback(
     (action: TabMenuAction, tab: PanelTab) => {
@@ -364,10 +413,15 @@ export function TabPanelLayout({ sessionId, children }: { sessionId: string; chi
       current: shown && selected?.kind === "preview" ? selected.origin : null,
       sessionId,
       shown,
+      fullView,
+      pageShown,
+      composerAway: state.composerAway === true,
+      setComposerAway: (away: boolean) => setState((s) => setComposerAway(s, away)),
+      setCardOpen,
       toggle,
       takeToggle,
     }),
-    [update, shown, selected, sessionId, toggle, takeToggle],
+    [update, shown, fullView, pageShown, state.composerAway, selected, sessionId, toggle, takeToggle],
   )
 
   // Focus after a change: what the newly selected tab shows (the control
@@ -518,15 +572,21 @@ export function TabPanelLayout({ sessionId, children }: { sessionId: string; chi
         row={row}
         selectedId={selectedId}
         ids={ids}
-        onSelect={(id, focus) => update((s) => select(s, id), focus)}
+        onSelect={(id, focus) =>
+          update((s) => (id === CONVERSATION_TAB ? selectConversation(s, rowOf(s, suppliedTabs)) : select(s, id)), focus)
+        }
         onClose={(tab) => void closeOne(tab)}
         onMenu={onMenu}
         onNew={() => update(openNewTab)}
-        maximized={state.maximized}
-        onMaximize={mobile ? null : () => update((s) => setMaximized(s, !s.maximized), null)}
+        pinned={fullView ? { title: conversation?.title ?? t("tabPanel.conversation"), mark: conversation?.mark } : null}
+        // Focus stays on the button, which becomes the other one in its place.
+        onFullView={mobile ? null : () => update((s) => (s.fullView ? leaveFullView(s, rowOf(s, suppliedTabs)) : enterFullView(s)), null)}
+        // The restore button goes with the full view: focus goes to the selected tab.
+        onRestore={() => update((s) => leaveFullView(s, rowOf(s, suppliedTabs)), "tab")}
         onHide={hidePanel}
       />
-      <div className="relative min-h-0 flex-1 border-t">
+      {/* With the conversation selected the page shows under the row, and this holds nothing. */}
+      <div className={cn("relative min-h-0 flex-1 border-t", pinned && "hidden")}>
         {row.map((tab) => {
           const kept = kindOf(tab).keepMounted
           const isSelected = tab.id === selectedId
@@ -547,6 +607,8 @@ export function TabPanelLayout({ sessionId, children }: { sessionId: string; chi
             </div>
           )
         })}
+        {/* Over the selected tab's content in the full view: the floating composer. */}
+        {fullView && !pinned && floating}
       </div>
     </>
   )
@@ -554,12 +616,25 @@ export function TabPanelLayout({ sessionId, children }: { sessionId: string; chi
   return (
     <TabPanelContext.Provider value={control}>
       <div ref={container} className="relative flex h-full min-h-0">
+        {/* The same element in and out of the full view, so the conversation
+            in it stays mounted as it is (its scroll, following its end). In the
+            full view it is the pinned tab's content, under the row; while
+            another tab is selected the panel lies over it: still there,
+            neither seen nor reached. */}
         <div
           ref={page}
           tabIndex={-1}
-          // Maximized, the panel lies over it: still there, neither seen nor reached.
-          inert={maximized}
-          className={cn("h-full min-h-0 min-w-0 flex-1 outline-none", maximized && "invisible")}
+          inert={fullView && !pinned}
+          role={fullView ? "tabpanel" : undefined}
+          id={fullView ? ids.content(CONVERSATION_TAB) : undefined}
+          aria-labelledby={fullView ? ids.tab(CONVERSATION_TAB) : undefined}
+          data-tab-content={fullView ? CONVERSATION_TAB : undefined}
+          className={cn(
+            "h-full min-h-0 min-w-0 flex-1 outline-none",
+            // Under the row and its border.
+            fullView && "pt-[calc(3rem+1px)]",
+            fullView && !pinned && "invisible",
+          )}
         >
           {children}
         </div>
@@ -568,17 +643,18 @@ export function TabPanelLayout({ sessionId, children }: { sessionId: string; chi
             ref={panel}
             aria-label={t("tabPanel.label")}
             data-tab-panel
-            data-maximized={maximized || undefined}
+            data-full-view={fullView || undefined}
             className={cn(
-              "flex h-full min-h-0 flex-col bg-background",
-              maximized
-                ? "absolute inset-0 z-20"
+              "flex min-h-0 flex-col bg-background",
+              fullView
+                ? // The row across the page; with the conversation selected, only the row.
+                  cn("absolute inset-x-0 top-0 z-20", pinned ? "border-b" : "bottom-0")
                 : // At least 18rem, and at most what leaves the conversation 22rem.
-                  "relative w-[clamp(18rem,var(--panel-share),calc(100%-22rem))] shrink-0 border-l",
+                  "relative h-full w-[clamp(18rem,var(--panel-share),calc(100%-22rem))] shrink-0 border-l",
             )}
             style={{ "--panel-share": `${(share * 100).toFixed(1)}%` } as CSSProperties}
           >
-            {!maximized && (
+            {!fullView && (
               <div
                 role="separator"
                 aria-orientation="vertical"
@@ -668,12 +744,16 @@ function KeptSlot({ node, holder }: { node: HTMLDivElement; holder: React.RefObj
 /**
  * The row at the top of the panel, as high as the title row: the tabs
  * (scrolling sideways when they don't fit), "+", and at the far end
- * Maximize and the button that hides the panel. The tabs follow the
+ * the full view's button and the button that hides the panel. In the full
+ * view it spans the page: first the conversation's pinned tab (no close
+ * button, no menu) and the button back to the split view, and at the far
+ * end only the button that leaves the full view. The tabs follow the
  * WAI-ARIA tabs pattern: the arrow keys, Home and End move between them
- * and select, Delete closes one; the selected tab's close button is next
- * in the Tab order. A tab's menu (a right click, a long press, the
- * context-menu key or Shift+F10) reads it again (a Files or a file tab)
- * or closes it or others, without selecting it.
+ * (the pinned one included) and select, Delete closes one (not the pinned
+ * one); the selected tab's close button is next in the Tab order. A tab's
+ * menu (a right click, a long press, the context-menu key or Shift+F10)
+ * reads it again (a Files or a file tab) or closes it or others, without
+ * selecting it.
  */
 function TabRow({
   row,
@@ -683,8 +763,9 @@ function TabRow({
   onClose,
   onMenu,
   onNew,
-  maximized,
-  onMaximize,
+  pinned,
+  onFullView,
+  onRestore,
   onHide,
 }: {
   row: PanelTab[]
@@ -694,13 +775,19 @@ function TabRow({
   onClose: (tab: PanelTab) => void
   onMenu: (action: TabMenuAction, tab: PanelTab) => void
   onNew: () => void
-  maximized: boolean
-  /** Maximizes or restores; null where the panel is always whole (a phone). */
-  onMaximize: (() => void) | null
+  /** In the full view: the conversation's pinned tab, its title and its state's mark. Null outside it. */
+  pinned: { title: string; mark?: ReactNode } | null
+  /** Enters or leaves the full view; null where there is none (a phone). */
+  onFullView: (() => void) | null
+  /** Leaves the full view from the button after the pinned tab. */
+  onRestore: () => void
   onHide: () => void
 }) {
   const { t } = useTranslation()
   const list = useRef<HTMLDivElement>(null)
+  const fullView = pinned !== null
+  // The ids the arrow keys go through: the pinned tab first.
+  const keys = useMemo(() => (fullView ? [CONVERSATION_TAB, ...row.map((tab) => tab.id)] : row.map((tab) => tab.id)), [fullView, row])
 
   // Which ends have tabs scrolled out of sight: those ends fade out.
   const [edges, setEdges] = useState({ start: false, end: false })
@@ -779,40 +866,47 @@ function TabRow({
 
   const onKeyDown = (event: ReactKeyboardEvent) => {
     const element = (event.target as HTMLElement).closest<HTMLElement>("[data-tab]")
-    const at = row.findIndex((tab) => tab.id === element?.dataset.tab)
+    const at = keys.indexOf(element?.dataset.tab ?? "")
     if (at < 0 || !element) return
+    const onPinned = keys[at] === CONVERSATION_TAB
     if (event.key === "ContextMenu" || (event.key === "F10" && event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey)) {
       event.preventDefault()
-      openMenu(element)
+      // The pinned tab has no menu.
+      if (!onPinned) openMenu(element)
       return
     }
     let to: number
     switch (event.key) {
       case "ArrowRight":
-        to = (at + 1) % row.length
+        to = (at + 1) % keys.length
         break
       case "ArrowLeft":
-        to = (at - 1 + row.length) % row.length
+        to = (at - 1 + keys.length) % keys.length
         break
       case "Home":
         to = 0
         break
       case "End":
-        to = row.length - 1
+        to = keys.length - 1
         break
-      case "Delete":
+      case "Delete": {
         event.preventDefault()
-        onClose(row[at]!)
+        // The pinned tab doesn't close.
+        const tab = row.find((other) => other.id === keys[at])
+        if (tab) onClose(tab)
         return
+      }
       default:
         return
     }
     event.preventDefault()
-    onSelect(row[to]!.id, "tab")
+    onSelect(keys[to]!, "tab")
   }
 
   const hideLabel = t("tabPanel.hide")
+  const fullViewLabel = t(fullView ? "tabPanel.exitFullView" : "tabPanel.fullView")
   const iconButton = "text-muted-foreground hover:text-foreground"
+  const pinnedSelected = selectedId === CONVERSATION_TAB
   return (
     <div className="flex h-12 shrink-0 items-center gap-1 px-3" data-tab-row>
       {/* The tablist holds the tabs only (by aria-owns); each tab's close
@@ -821,9 +915,59 @@ function TabRow({
         role="tablist"
         aria-label={t("tabPanel.label")}
         aria-orientation="horizontal"
-        aria-owns={row.map((tab) => ids.tab(tab.id)).join(" ") || undefined}
+        aria-owns={keys.map((id) => ids.tab(id)).join(" ") || undefined}
         className="sr-only"
       />
+      {pinned && (
+        <>
+          {/* The conversation, pinned: one width, so what follows doesn't
+              move as its title comes or its mark changes. */}
+          <div
+            role="presentation"
+            data-tab={CONVERSATION_TAB}
+            data-kind={CONVERSATION_TAB}
+            onKeyDown={onKeyDown}
+            className={cn(
+              "relative flex h-8 w-40 shrink-0 items-center rounded-md text-sm",
+              pinnedSelected ? "bg-muted text-foreground" : "text-muted-foreground hover:bg-muted/60 hover:text-foreground",
+            )}
+          >
+            <button
+              type="button"
+              role="tab"
+              id={ids.tab(CONVERSATION_TAB)}
+              aria-selected={pinnedSelected}
+              aria-controls={ids.content(CONVERSATION_TAB)}
+              tabIndex={pinnedSelected ? 0 : -1}
+              title={pinned.title}
+              className="flex h-full min-w-0 flex-1 cursor-pointer items-center gap-1.5 rounded-md pr-1 pl-2.5 outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset"
+              onClick={() => onSelect(CONVERSATION_TAB, "content")}
+            >
+              <MessageSquareIcon className="size-3.5 shrink-0" aria-hidden />
+              <span className="min-w-0 flex-1 truncate text-left">{pinned.title}</span>
+              {/* Where other tabs have their close button: the state's mark, its room always kept. */}
+              <span className="mr-1 flex size-5 shrink-0 items-center justify-center" data-pinned-mark>
+                {pinned.mark}
+              </span>
+            </button>
+          </div>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                className={iconButton}
+                aria-label={t("tabPanel.restoreSplit")}
+                onClick={onRestore}
+                data-restore-split
+              >
+                <ChevronRightIcon />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent side="bottom">{t("tabPanel.restoreSplit")}</TooltipContent>
+          </Tooltip>
+        </>
+      )}
       <div
         ref={list}
         // No scrollbar: the faded edges say there is more, and a wheel scrolls it.
@@ -957,23 +1101,29 @@ function TabRow({
         <TooltipContent side="bottom">{t("tabPanel.newTab")}</TooltipContent>
       </Tooltip>
       <div className="ml-auto flex shrink-0 items-center gap-0.5">
-        {onMaximize && (
+        {onFullView && (
           <Tooltip>
             <TooltipTrigger asChild>
               <Button
                 variant="ghost"
                 size="icon-sm"
                 className={iconButton}
-                aria-label={t(maximized ? "tabPanel.restore" : "tabPanel.maximize")}
-                onClick={onMaximize}
-                data-maximize-button
+                aria-label={fullViewLabel}
+                onClick={onFullView}
+                data-full-view-button
               >
-                {maximized ? <Minimize2Icon /> : <Maximize2Icon />}
+                {fullView ? <ShrinkIcon /> : <ExpandIcon />}
               </Button>
             </TooltipTrigger>
-            <TooltipContent side="bottom">{t(maximized ? "tabPanel.restore" : "tabPanel.maximize")}</TooltipContent>
+            <TooltipContent side="bottom">{fullViewLabel}</TooltipContent>
           </Tooltip>
         )}
+        {/* Not in the full view, which its own buttons leave; its room
+            stays there, unseen and out of reach, so the full view's button
+            and what is left of it don't move as the full view comes and goes. */}
+        {fullView ? (
+          <span aria-hidden inert className="invisible size-7 shrink-0" data-tab-panel-hide-slot />
+        ) : (
         <Tooltip>
           <TooltipTrigger asChild>
             <Button
@@ -990,6 +1140,7 @@ function TabRow({
           </TooltipTrigger>
           <TooltipContent side="bottom">{t("tabPanel.withShortcut", { action: hideLabel, shortcut: SHORTCUT })}</TooltipContent>
         </Tooltip>
+        )}
       </div>
     </div>
   )

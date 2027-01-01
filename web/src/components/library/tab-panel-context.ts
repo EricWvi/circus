@@ -29,7 +29,16 @@ export interface TabPanelControl {
   sessionId: string
   /** The panel is shown. */
   shown: boolean
-  /** Shows or hides the panel; Ctrl+` too. */
+  /** The page is in the full view (never on a phone). */
+  fullView: boolean
+  /** The page under the panel is on screen: out of the full view, or with its conversation's pinned tab selected. */
+  pageShown: boolean
+  /** The full view's floating composer is put away into the page's corner; kept per session. */
+  composerAway: boolean
+  setComposerAway: (away: boolean) => void
+  /** The floating composer tells whether its card (with the conversation) is open. */
+  setCardOpen: (open: boolean) => void
+  /** Shows or hides the panel; Ctrl+` too (not in the full view). */
   toggle: () => void
   /** Takes the title row's toggle, which gets focus back when the panel hides. */
   takeToggle: (button: HTMLButtonElement | null) => void

@@ -74,8 +74,11 @@ the fade.
   session's attachments, its terminals, and a new tab. While it is shown,
   the hide button
   at the end of its own tab row stands where the title row's toggle was,
-  and the title row has no toggle. Maximized, it takes the whole page. See
-  [The tab panel](tab-panel.md).
+  and the title row has no toggle. In the full view its row spans the page
+  with the conversation as a pinned tab, and the whole page, title row
+  without its toggle included, shows under the row while that tab is
+  selected. See [The tab panel](tab-panel.md) and [The full
+  view](full-view.md).
 - **Phone**: the sidebar's toggle stands before the title, without a
   separator.
 

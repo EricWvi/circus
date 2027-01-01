@@ -1376,7 +1376,7 @@ describe("a file's tab", () => {
 
 /** Keeps a panel for the page to find as it renders: `tabs`, shown, with `selected` selected. */
 function storePanel(tabs: StoredTab[], selected: string) {
-  savePanel("web-vite", { shown: true, maximized: false, tabs, order: tabs.map((tab) => tab.id), selected })
+  savePanel("web-vite", { shown: true, fullView: false, tabs, order: tabs.map((tab) => tab.id), selected })
 }
 const fileTab = (path: string): StoredTab => ({ id: `file-${path.length}`, kind: "file", path })
 const keptPanel = () => JSON.parse(localStorage.getItem(TAB_PANEL_STORAGE_KEY)!)["web-vite"]

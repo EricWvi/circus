@@ -1,4 +1,4 @@
-import type { SessionState } from "./types"
+import type { SessionEvent, SessionState } from "./types"
 
 /** The control plane's session states. */
 export type ServerSessionState = "unspecified" | "idle" | "queued" | "running" | "broken" | "read_only"
@@ -114,3 +114,38 @@ export function listStateLabel(state: SessionState): "running" | "needsYou" | "q
  * weight alone says the session is unread.
  */
 export const unreadTakesMark = (state: SessionState) => state === "idle" || state === "read_only"
+
+/** What a mark of a session on screen tells (see `sessionAttention`). */
+export type SessionAttention = "awaiting_approval" | "awaiting_answer" | "running" | "queued" | "unread"
+
+/**
+ * What a mark of a session on screen tells (the full view's pinned tab and
+ * its floating composer's corner button): it waits for the user (a pending
+ * approval, or only a question), a turn runs, it waits for a worker
+ * (queued), or it has output the user hasn't seen; null when none of
+ * these. Waiting for an approval or a question that holds the turn comes
+ * first, then a running turn, then waiting to run, then a question that
+ * holds nothing (Codex's async one), as `viewState` orders them; unread
+ * last, as a list marks an idle session.
+ */
+export function sessionAttention(
+  events: readonly SessionEvent[],
+  { busy, queued = false, unread }: { busy: boolean; queued?: boolean; unread: boolean },
+): SessionAttention | null {
+  let approval = false
+  let question = false
+  let asyncQuestion = false
+  for (const e of events) {
+    if (e.kind === "tool_call" && e.status === "awaiting_approval") approval = true
+    else if (e.kind === "question" && (e.status === "asked" || e.status === "pending")) {
+      if (e.async) asyncQuestion = true
+      else question = true
+    }
+  }
+  if (approval) return "awaiting_approval"
+  if (question) return "awaiting_answer"
+  if (busy) return "running"
+  if (queued) return "queued"
+  if (asyncQuestion) return "awaiting_answer"
+  return unread ? "unread" : null
+}

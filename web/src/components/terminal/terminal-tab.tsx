@@ -64,7 +64,7 @@ export function TerminalTabContent({ tab, visible }: { tab: TerminalTab; visible
   useEffect(() => () => manager.setShown(id, false), [manager, id])
 
   // It fits its element whenever the element's size changes: the panel
-  // resized or maximized, the window, the tab selected (from no size).
+  // resized, the full view entered or left, the window, the tab selected (from no size).
   useEffect(() => {
     const element = host.current
     if (!element) return

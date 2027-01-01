@@ -1,7 +1,8 @@
 // The state of a session page's tab panel: whether it is shown and
-// maximized, the tabs this browser keeps for the session, the order of
-// every tab in the row (tabs supplied from elsewhere, such as the server,
-// included) and the selected one. Kept per session in this browser
+// whether the page is in the full view, the tabs this browser keeps for the
+// session, the order of every tab in the row (tabs supplied from elsewhere,
+// such as the server, included) and the selected one (in the full view,
+// maybe the conversation's pinned tab). Kept per session in this browser
 // (`localStorage`), for the sessions opened most recently. Pure functions:
 // the panel component (`components/library/tab-panel.tsx`) holds the state
 // and the kinds of tab (`components/library/tab-kinds.ts`) show it.
@@ -163,13 +164,22 @@ export interface RowTab {
 
 export interface TabPanelState {
   shown: boolean
-  maximized: boolean
+  /**
+   * The full view: the tab row spans the page, the conversation is a
+   * pinned tab at its start, and a floating composer lies over the other
+   * tabs. Not on a phone, where a stored full view shows the sheet.
+   */
+  fullView: boolean
   /** The tabs this browser keeps, in no particular order. */
   tabs: StoredTab[]
   /** The ids of the row's tabs in order, supplied ones included. */
   order: string[]
-  /** The selected tab's id. */
+  /** The selected tab's id; `CONVERSATION_TAB` only in the full view. */
   selected: string | null
+  /** While the conversation is selected: the tab selected before it, which leaving the full view selects. */
+  lastTab?: string
+  /** The full view's floating composer is put away, a button in the page's corner. */
+  composerAway?: boolean
   /**
    * Showing the panel doesn't collapse the sidebar on this session's page:
    * the user opened the sidebar while the panel had collapsed it.
@@ -177,7 +187,11 @@ export interface TabPanelState {
   keepSidebar?: boolean
 }
 
-export const EMPTY_PANEL: TabPanelState = { shown: false, maximized: false, tabs: [], order: [], selected: null }
+export const EMPTY_PANEL: TabPanelState = { shown: false, fullView: false, tabs: [], order: [], selected: null }
+
+/** The conversation's pinned tab in the full view: selected, the session's page shows under the row. */
+export const CONVERSATION_TAB = "conversation"
+
 
 const newId = (kind: string) => `${kind}-${randomUuid().slice(0, 8)}`
 
@@ -211,8 +225,18 @@ export function adoptRow(state: TabPanelState, row: readonly RowTab[]): TabPanel
   return missing.length === 0 ? state : { ...state, order: [...state.order, ...missing] }
 }
 
-/** The selected tab of a row: the state's, or the last one when that is gone. */
-export function selectedOf(state: TabPanelState, row: readonly RowTab[]): string | null {
+/**
+ * The selected tab of a row: the state's, or the last one when that is
+ * gone. The conversation while it is selected in the full view (`fullView`:
+ * whether the page shows it, not on a phone); out of it, the tab selected
+ * before the conversation, or the first when that one is gone (as leaving
+ * the full view selects).
+ */
+export function selectedOf(state: TabPanelState, row: readonly RowTab[], fullView = state.fullView): string | null {
+  if (state.selected === CONVERSATION_TAB) {
+    if (fullView) return CONVERSATION_TAB
+    return row.some((tab) => tab.id === state.lastTab) ? state.lastTab! : (row[0]?.id ?? null)
+  }
   return row.some((tab) => tab.id === state.selected) ? state.selected : (row.at(-1)?.id ?? null)
 }
 
@@ -464,6 +488,7 @@ export function replaceTab(state: TabPanelState, row: readonly RowTab[], keptId:
     tabs: state.tabs.filter((tab) => tab.id !== keptId),
     order,
     selected: selectedOf(state, row) === keptId ? suppliedId : state.selected,
+    ...(state.lastTab === keptId ? { lastTab: suppliedId } : {}),
   }
 }
 
@@ -480,7 +505,42 @@ export function navigate(state: TabPanelState, id: string, place: PanelPlace): T
   }
 }
 
-export const select = (state: TabPanelState, id: string): TabPanelState => ({ ...state, shown: true, selected: id })
+export function select(state: TabPanelState, id: string): TabPanelState {
+  const { lastTab: _lastTab, ...rest } = state
+  return { ...rest, shown: true, selected: id }
+}
+
+/** Selects the conversation's pinned tab (the full view only), keeping which tab was selected before it. */
+export function selectConversation(state: TabPanelState, row: readonly RowTab[]): TabPanelState {
+  if (!state.fullView || state.selected === CONVERSATION_TAB) return state
+  const before = selectedOf(state, row)
+  const { lastTab: _lastTab, ...rest } = state
+  return { ...rest, selected: CONVERSATION_TAB, ...(before === null ? {} : { lastTab: before }) }
+}
+
+/** Enters the full view, keeping the selected tab. */
+export const enterFullView = (state: TabPanelState): TabPanelState => ({ ...state, shown: true, fullView: true })
+
+/**
+ * Leaves the full view for the panel beside the conversation. With the
+ * conversation selected, the panel selects the tab selected before it, or
+ * the first, or a new tab when there is none.
+ */
+export function leaveFullView(state: TabPanelState, row: readonly RowTab[]): TabPanelState {
+  const { lastTab, ...rest } = state
+  const left: TabPanelState = { ...rest, fullView: false, shown: true }
+  if (state.selected !== CONVERSATION_TAB) return left
+  if (row.length === 0) return openNewTab({ ...left, selected: null })
+  const back = row.some((tab) => tab.id === lastTab) ? lastTab! : row[0]!.id
+  return { ...left, selected: back }
+}
+
+/** Puts the full view's floating composer away into the page's corner, or takes it back out. */
+export function setComposerAway(state: TabPanelState, away: boolean): TabPanelState {
+  if ((state.composerAway === true) === away) return state
+  const { composerAway: _away, ...rest } = state
+  return away ? { ...rest, composerAway: true } : rest
+}
 
 function withoutTab(state: TabPanelState, id: string): TabPanelState {
   return { ...state, tabs: state.tabs.filter((tab) => tab.id !== id), order: state.order.filter((tabId) => tabId !== id) }
@@ -496,7 +556,8 @@ export function closeTab(state: TabPanelState, row: readonly RowTab[], id: strin
   const rest = row.filter((tab) => tab.id !== id)
   const next = withoutTab(state, id)
   const selected = selectedOf(state, row)
-  if (rest.length === 0) return { ...next, shown: false, selected: null }
+  // The full view keeps its pinned conversation: closing the last tab selects it.
+  if (rest.length === 0) return state.fullView ? { ...next, selected: CONVERSATION_TAB } : { ...next, shown: false, selected: null }
   if (selected !== id) return { ...next, selected }
   return { ...next, selected: (rest[index] ?? rest[index - 1])!.id }
 }
@@ -518,8 +579,10 @@ export function closeTabs(
   const rest = row.filter((tab) => !closing.has(tab.id))
   let next = state
   for (const id of closing) next = withoutTab(next, id)
-  if (rest.length === 0) return { ...next, shown: false, selected: null }
-  const left = (id: string | undefined) => id !== undefined && rest.some((tab) => tab.id === id)
+  // The pinned conversation of the full view never closes: it stays, selected once nothing else is left.
+  if (rest.length === 0) return state.fullView ? { ...next, selected: CONVERSATION_TAB } : { ...next, shown: false, selected: null }
+  const left = (id: string | undefined) =>
+    id !== undefined && ((id === CONVERSATION_TAB && state.fullView) || rest.some((tab) => tab.id === id))
   const before = selectedOf(state, row) ?? undefined
   const chosen = [chosenId, before, fallback].find(left)
   if (chosen !== undefined) return { ...next, selected: chosen }
@@ -557,7 +620,6 @@ export function show(state: TabPanelState, row: readonly RowTab[]): TabPanelStat
 
 export const hide = (state: TabPanelState): TabPanelState => ({ ...state, shown: false })
 
-export const setMaximized = (state: TabPanelState, maximized: boolean): TabPanelState => ({ ...state, maximized })
 
 // Storage.
 
@@ -686,13 +748,20 @@ function parseTab(value: unknown): StoredTab | null {
 function parsePanel(value: unknown): StoredPanel | null {
   if (!isObject(value) || !Array.isArray(value.tabs) || !Array.isArray(value.order)) return null
   const tabs = value.tabs.map(parseTab).filter((tab): tab is StoredTab => tab !== null)
+  const fullView = value.fullView === true
+  const lastTab = typeof value.lastTab === "string" ? value.lastTab : undefined
+  // The conversation is selected only in the full view; out of it, the tab selected before it.
+  const selected =
+    typeof value.selected !== "string" ? null : value.selected === CONVERSATION_TAB && !fullView ? (lastTab ?? null) : value.selected
   return {
     shown: value.shown === true,
-    maximized: value.maximized === true,
+    fullView,
     tabs,
     order: value.order.filter((id): id is string => typeof id === "string"),
-    selected: typeof value.selected === "string" ? value.selected : null,
+    selected,
+    ...(selected === CONVERSATION_TAB && lastTab !== undefined ? { lastTab } : {}),
     ...(value.keepSidebar === true ? { keepSidebar: true } : {}),
+    ...(value.composerAway === true ? { composerAway: true } : {}),
     at: typeof value.at === "number" ? value.at : 0,
   }
 }
@@ -716,7 +785,12 @@ function writeStore(store: Store) {
 
 /** Whether a panel is as a session's page finds it with nothing kept. */
 const isEmpty = (state: TabPanelState) =>
-  !state.shown && !state.maximized && state.tabs.length === 0 && state.order.length === 0 && !state.keepSidebar
+  !state.shown &&
+  !state.fullView &&
+  state.tabs.length === 0 &&
+  state.order.length === 0 &&
+  !state.keepSidebar &&
+  !state.composerAway
 
 /** A session's panel as this browser keeps it (`EMPTY_PANEL` when it keeps none). */
 export function loadPanel(sessionId: string): TabPanelState {
@@ -734,8 +808,20 @@ export function loadPanel(sessionId: string): TabPanelState {
 export function savePanel(sessionId: string, state: TabPanelState, now = Date.now()) {
   const store = readStore()
   delete store[sessionId]
-  const { shown, maximized, tabs, order, selected, keepSidebar } = state
-  if (!isEmpty(state)) store[sessionId] = { shown, maximized, tabs, order, selected, ...(keepSidebar ? { keepSidebar } : {}), at: now }
+  const { shown, fullView, tabs, order, selected, lastTab, keepSidebar, composerAway } = state
+  if (!isEmpty(state)) {
+    store[sessionId] = {
+      shown,
+      fullView,
+      tabs,
+      order,
+      selected,
+      ...(selected === CONVERSATION_TAB && lastTab !== undefined ? { lastTab } : {}),
+      ...(keepSidebar ? { keepSidebar } : {}),
+      ...(composerAway ? { composerAway } : {}),
+      at: now,
+    }
+  }
   const ids = Object.keys(store)
   if (ids.length > MAX_STORED_PANELS) {
     const byAge = ids.sort((a, b) => (Number(store[a]?.at) || 0) - (Number(store[b]?.at) || 0))
