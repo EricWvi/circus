@@ -1243,7 +1243,7 @@ export const tabsEntries: Entry[] = [
       },
       {
         id: "running",
-        title: { en: "Running: Stop in the line, the pinned tab marked", zh: "运行中：输入行里是停止按钮，固定标签页带标记" },
+        title: { en: "Running: Stop in the line", zh: "运行中：输入行里是停止按钮" },
         play: async (p) => {
           await fullViewOnFile(p)
           await p.submit("look around")
@@ -1251,7 +1251,7 @@ export const tabsEntries: Entry[] = [
           // The editor had focus for the text: back to one line, as a click on the file would.
           await p.clickOn(document.querySelector("[data-tab-content=preview]")!, "the file")
           await floatingForm(p, "line")
-          await p.until("the pinned tab's mark", () => !!document.querySelector("[data-pinned-mark] [data-state=running]"))
+          await p.find("button", p.t("session.stop"))
         },
       },
       {

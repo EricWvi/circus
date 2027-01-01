@@ -18,8 +18,7 @@ floating composer in
 
 - **Entering**: the button at the right end of the panel's tab row, "Full
   view", left of the hide button. The selected tab stays selected.
-- **Leaving**: "Exit full view", in the place "Full view" had (the same
-  button; a click at its centre leaves again), or "Restore split view", the ">" right after the pinned tab. Both do
+- **Leaving**: "Exit full view", in words at the tab row's right end, or "Restore split view", the ">" right after the pinned tab. Both do
   the same; ">" also stands between the pinned tab, which has no close
   button, and the other tabs. Leaving gives the panel beside the
   conversation back, with the selected tab, or, while the conversation is
@@ -44,22 +43,21 @@ the user's reopening of it is kept for the session as always (see [The
 sidebar](tab-panel.md#the-sidebar)). From the left:
 
 - **The pinned conversation**: a conversation icon and the session's title,
-  truncated, the whole title in its tooltip, then a mark of the session's
-  state (see [Marks](#marks)) where other tabs have their close button. It
-  is one width, 10rem (as a terminal's tab), so the tabs after it don't move
-  when the session gets its title after the first message or its mark
-  changes. It has no close button and no menu: "Pin to sidebar" and
+  truncated, the whole title in its tooltip. It carries no mark of the
+  session's state (the corner button does, see [Marks](#marks)). It is one
+  width, 10rem (as a terminal's tab), so the tabs after it don't move when
+  the session gets its title after the first message. It has no close button and no menu: "Pin to sidebar" and
   "Close" don't apply to it, and closing the others from it is "Close all
   tabs" on any tab. It is part of the `tablist`: the arrow keys, Home and End
   reach it and select it, Delete and the menu keys do nothing on it.
 - **">"**, "Restore split view".
 - The other tabs, scrolling sideways as always, and "+".
-- At the right end, "Exit full view" where "Full view" was, then the hide
-  button's room, kept as an invisible, inert placeholder of its width (not
-  focusable, not in the accessibility tree): leaving the full view is the
-  way back, and neither that button nor "+" and the tabs' right edge move
-  as the full view comes and goes (with few tabs, "+" follows the row's
-  left edge, which moves from the panel's to the page's).
+- At the right end, "Exit full view": an icon and those words, with no
+  tooltip (the words say it). It is the same button as "Full view", so focus
+  stays on it, but not at the same place: outside the full view the hide
+  button stands at the row's end and "Full view" is an icon to its left;
+  in the full view there is no hide button (leaving the full view is the way
+  back) and no room kept for it, and the worded button ends the row.
 
 Closing tabs never closes the pinned one: "Close other tabs", "Close tabs to
 the right" and "Close all tabs" leave it, and closing the last other tab
@@ -86,10 +84,21 @@ session that can take a message (not a read-only, archived, broken or gone
 one). It has three forms, which belong to the session, not to a tab:
 switching tabs keeps the form.
 
-- **One line**, at the bottom centre over the tab's content: the attach
-  button, the editor and the send button, which is Stop while a turn runs.
-  Nothing else from the page's composer: no model, effort, speed,
-  permission mode, context ring or keepalive. Pointed at, or with keyboard
+- **One line**, at the bottom centre over the tab's content: the editor
+  and the send button, which is Stop while a turn runs. The button is
+  smaller and quieter than the page's (24px, no fill, the muted text colour,
+  the text colour while it is Stop), centred on the line's text: a filled
+  block at the line's end pulled the box's weight down. Nothing else from
+  the page's composer: no attach button, model, effort, speed, permission
+  mode, context ring or keepalive (files still come in by paste and by
+  dropping them on it, and what the page's composer holds shows above the
+  line). Its box is the page's composer's: the same border, corners, fill
+  and focus ring (the fill is opaque, since it lies over a tab's content:
+  in the dark theme the composer's tint over the page's background), with a
+  shadow. In the card, the row on top and the line keep that fill and the
+  conversation between them is on the page's own fill, so every colour in it
+  (message bubbles, code blocks, tool cards, borders) is the one it is on
+  the page; the two fills differ only in the dark theme. Pointed at, or with keyboard
   focus on one of its controls, a row grows above it, inside the same box:
   the session's title as plain text and, at its right end, "–" ("Put
   away"). The box grows upward, so the line doesn't move.
@@ -110,7 +119,7 @@ switching tabs keeps the form.
   tab's content, with the session's mark. Pressing it opens the card with
   the caret in the editor.
 
-A layer opened from the card (the attach menu, the Library picker, a
+A layer opened from the card (a
 code block enlarged, a tooltip, any dialog or popover over the page)
 doesn't fold it: presses and focus there aren't outside. When it closes,
 focus comes back into the card, to what opened it (the enlarged block's
@@ -169,13 +178,15 @@ other.
 
 ## Marks
 
-The pinned tab and the corner button carry the marks a session list would
+The corner button carries the marks a session list would
 (`AttentionMark` of [status-dot.tsx](../../src/components/status-dot.tsx),
 from `sessionAttention` in `lib/session-state.ts`): waiting for the user (an
 approval, or a question that holds the turn), a turn running, waiting for
 a worker (queued), then a question that holds nothing, then unread output. None otherwise, and none
-on the one-line form. The mark takes a room of its own on the tab and lies
-over the corner button's corner, so neither moves as it changes.
+on the one-line form or on the pinned tab. The mark lies over the corner
+button's corner on a small patch of the page's fill, so the button doesn't
+move as it changes; with nothing to mark there is no patch either, and the
+button's border is whole.
 
 ## Read marking
 
@@ -185,8 +196,7 @@ the floating composer folded or put away. The conversation coming back on
 screen (the pinned tab selected, the card opened, the full view left) goes
 the way the page coming back from another browser tab goes: the session is
 read anew, the unread line is placed anew when it became unread meanwhile,
-and it is marked read. So the pinned tab and the corner button can show
-unread output.
+and it is marked read. So the corner button can show unread output.
 
 ## What is stored
 
@@ -218,19 +228,16 @@ before is dropped.
 - The states panel's entry `tabs.fullView`: a file with the one line, the
   row over it, the card with a long conversation, a code block of the card
   enlarged over it (`cardEnlarge`), the card with an approval,
-  put away, the conversation selected, running (Stop, and the pinned tab's
-  and the corner button's marks), a read-only session and a terminal under
+  put away, the conversation selected, running (Stop, and the corner
+  button's mark), a read-only session and a terminal under
   the line. `tabs.panel/fullView` enters it from the panel.
 - Nothing jumps: at 1280 wide, measure with `boundingBox()` the selected
   tab before and after entering and leaving, the tabs after the pinned one
-  while its title and mark change, the editor in the one-line form, with
+  while its title changes, the editor in the one-line form, with
   the row shown and in the card, the card's box for a short and a long
   conversation, while a turn streams and when an approval arrives, and the
-  corner button and the line while the mark changes, and "Full view" and
-  "Exit full view" (with two tabs and with the tabs overflowing: the
-  button, and "+" when they overflow, at the same x). `elementFromPoint`
-  at the centres of attach, send, "–", the corner button, ">" and "Exit
-  full view" finds them, and a click at the centre of "Full view" then
-  hits "Exit full view". From the card, open the Library picker and close
-  it, and enlarge a code block and press Escape: the card stays open and
+  corner button and the line while the mark changes, and "Exit full
+  view" ending the row with the tab row's usual padding after it.
+  `elementFromPoint` at the centres of send, "–", the corner
+  button, ">" and "Exit full view" finds them. From the card, enlarge a code block and press Escape: the card stays open and
   focus is in it.

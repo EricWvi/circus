@@ -2,7 +2,7 @@
 // the user talks to the agent without leaving the tab (see
 // docs/design/full-view.md). Three forms, the session's and not a tab's:
 //
-// - one line at the bottom centre: attach, the editor, send (Stop while a
+// - one line at the bottom centre: the editor and send (Stop while a
 //   turn runs). Pointed at, or with keyboard focus on its controls, a row
 //   grows above it: the session's title and "–", which puts it away;
 // - the card, while its editor has focus: that row on top, the whole
@@ -34,7 +34,7 @@ import { lastInputWasKeyboard } from "@/lib/input-modality"
 import type { SessionAttention } from "@/lib/session-state"
 import { cn } from "@/lib/utils"
 
-import { AttachMenu, AttachmentList, DropHint } from "./composer-attachments"
+import { AttachmentList, DropHint } from "./composer-attachments"
 import { composerSubmit, useComposerField, useSharedComposer } from "./composer-context"
 import { ComposerTextarea } from "./composer-shared"
 import { TextPathLinks } from "./text-path-links"
@@ -226,10 +226,13 @@ export function FloatingComposer({
               data-floating-corner
             >
               <MessageSquareIcon className="size-5" aria-hidden />
-              {/* Over the button's corner, taking no room: nothing moves as it changes. */}
-              <span className="absolute -top-0.5 -right-0.5 flex size-3.5 items-center justify-center rounded-full bg-background" data-floating-mark>
-                <AttentionMark attention={attention} />
-              </span>
+              {/* Over the button's corner, taking no room: nothing moves as it changes. Only while there
+                  is something to mark: its patch would cut the button's border otherwise. */}
+              {attention !== null && (
+                <span className="absolute -top-0.5 -right-0.5 flex size-3.5 items-center justify-center rounded-full bg-background" data-floating-mark>
+                  <AttentionMark attention={attention} />
+                </span>
+              )}
             </Button>
           </TooltipTrigger>
           <TooltipContent side="top">{t("tabPanel.floating.open", { agent: agentName(agent) })}</TooltipContent>
@@ -249,8 +252,11 @@ export function FloatingComposer({
               data-pointed={pointed || undefined}
               data-floating-card={expanded ? "card" : "line"}
               className={cn(
-                "group/floating pointer-events-auto flex min-h-0 flex-col overflow-hidden rounded-2xl border bg-background shadow-lg",
-                "has-[[data-slot=input-group-control]:focus-visible]:border-ring",
+                // The page's composer's box (its input group's border, corners, fill and focus ring), opaque
+                // since it lies over a tab's content: in the dark theme the group's tint over the page's background.
+                "group/floating pointer-events-auto flex min-h-0 flex-col overflow-hidden rounded-lg border border-input bg-background shadow-lg transition-colors",
+                "dark:bg-[color-mix(in_oklab,var(--input)_30%,var(--background))]",
+                "has-[[data-slot=input-group-control]:focus-visible]:border-ring has-[[data-slot=input-group-control]:focus-visible]:ring-3 has-[[data-slot=input-group-control]:focus-visible]:ring-ring/50",
                 // One size whatever the conversation holds; it grows upward, the line staying where it was.
                 expanded && "h-[60%]",
               )}
@@ -279,7 +285,7 @@ export function FloatingComposer({
                       onClick={putAway}
                       data-floating-put-away
                     >
-                      <MinusIcon />
+                      <MinusIcon className="size-4" />
                     </Button>
                   </TooltipTrigger>
                   <TooltipContent side="top">{putAwayLabel}</TooltipContent>
@@ -287,7 +293,9 @@ export function FloatingComposer({
               </div>
               {expanded && (
                 // The whole conversation, scrolled to its end and following it.
-                <div className="relative flex min-h-0 flex-1 flex-col border-t" data-floating-conversation>
+                // On the page's own fill, so the conversation's colours are the ones they are on the page;
+                // the row above and the line below keep the composer's fill (the two differ in the dark theme only).
+                <div className="relative flex min-h-0 flex-1 flex-col border-t bg-background" data-floating-conversation>
                   <TextPathLinks target={conversationBox} />
                   <CodePathsProvider>
                     <div ref={conversationBox} className="contents">
@@ -314,15 +322,12 @@ export function FloatingComposer({
                   // The card draws the box; the group is only the line.
                   groupClassName="items-end rounded-none border-0 bg-transparent dark:bg-transparent has-[[data-slot=input-group-control]:focus-visible]:ring-0"
                 >
-                  <InputGroupAddon align="inline-start" className="pl-1.5">
-                    {files && <AttachMenu files={files} disabledReason={attachDisabledReason} />}
-                  </InputGroupAddon>
                   <ComposerTextarea
                     shared={shared}
                     placeholder={t("session.promptPlaceholder", { agent: agentName(agent) })}
                     disabledReason={null}
                     noFilesReason={attachDisabledReason}
-                    className="max-h-40 min-h-0 px-1 py-2.5"
+                    className="max-h-40 min-h-0 py-2.5 pr-1 pl-4"
                     onFocus={(e) => {
                       if (expanded) return
                       const from = beforeCorner.current ?? (e.relatedTarget instanceof HTMLElement ? e.relatedTarget : null)
@@ -331,9 +336,17 @@ export function FloatingComposer({
                       setExpanded(true)
                     }}
                   />
-                  <InputGroupAddon align="inline-end" className="pr-1.5">
+                  <InputGroupAddon align="inline-end" className="pr-1.5 pb-2">
                     <DisabledReason reason={blocked}>
-                      <PromptInputSubmit status={status} onStop={onStop} disabled={blocked !== null} />
+                      {/* Quieter and smaller than the page's: a filled block at the line's end pulled the box's weight down. */}
+                      <PromptInputSubmit
+                        variant="ghost"
+                        size="icon-xs"
+                        className={cn("hover:text-foreground", busy ? "text-foreground" : "text-muted-foreground")}
+                        status={status}
+                        onStop={onStop}
+                        disabled={blocked !== null}
+                      />
                     </DisabledReason>
                   </InputGroupAddon>
                 </PromptInput>

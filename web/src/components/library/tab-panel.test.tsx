@@ -385,7 +385,8 @@ describe("the session page's tab panel", () => {
     expect(toggle()).toBeNull()
     const exit = within(panel()!).getByRole("button", { name: "Exit full view" })
     expect(exit.getAttribute("aria-keyshortcuts")).toBeNull()
-    expect(await tipOf(exit)).toBe("Exit full view")
+    // Its words are on it, so it has no tooltip repeating them.
+    expect(exit.textContent).toBe("Exit full view")
 
     cleanup()
     await renderPanel()
@@ -434,24 +435,26 @@ describe("the session page's tab panel", () => {
     same()
   })
 
-  it("keeps the full view's button where it was: the hide button's room stays, unseen and out of reach", async () => {
+  it("says Exit full view in words at the row's right end, with no hide button and nothing after it", async () => {
     await renderPanel()
     await openRef("notes.md")
     const button = within(panel()!).getByRole("button", { name: "Full view" })
     const end = button.parentElement!
     expect(end.children).toHaveLength(2)
+    // Outside the full view it is an icon with a tooltip.
+    expect(button.textContent).toBe("")
     fireEvent.click(button)
     await advance(50)
-    // The same button, the same two places at the row's end.
-    expect(within(panel()!).getByRole("button", { name: "Exit full view" })).toBe(button)
+    // The same button (focus stays on it), now with its words, the last thing in the row.
+    const exit = within(panel()!).getByRole("button", { name: "Exit full view" })
+    expect(exit).toBe(button)
+    expect(exit.textContent).toBe("Exit full view")
+    expect(end.children).toHaveLength(1)
+    expect(panel()!.querySelector("[data-tab-panel-hide]")).toBeNull()
+    fireEvent.click(exit)
+    await advance(50)
+    expect(within(panel()!).getByRole("button", { name: "Full view" }).textContent).toBe("")
     expect(end.children).toHaveLength(2)
-    const slot = end.children[1] as HTMLElement
-    expect(slot.hasAttribute("data-tab-panel-hide-slot")).toBe(true)
-    expect(slot.inert).toBe(true)
-    expect(slot.getAttribute("aria-hidden")).toBe("true")
-    expect(slot.className).toContain("invisible")
-    expect(slot.className).toContain("size-7")
-    expect(slot.children).toHaveLength(0)
   })
 
   it("pins the conversation first: no close button, in the tablist, reached by the arrow keys, never closed", async () => {

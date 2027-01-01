@@ -91,10 +91,9 @@ describe("the full view's floating composer", () => {
     keepFullView(["web-vite"])
     await renderSession("/p/circus/s/web-vite")
     expect(form()).toBe("line")
-    // Attach, the editor and send; nothing else of the page's composer.
-    expect(within(card()).getByRole("button", { name: "Attach files" })).toBeTruthy()
+    // The editor and send; nothing else of the page's composer, no attach button either.
     expect(within(card()).getByRole("button", { name: "Submit" })).toBeTruthy()
-    expect(within(card()).getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual(["Put away", "Attach files", "Submit"])
+    expect(within(card()).getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual(["Put away", "Submit"])
     // The conversation selected: none.
     fireEvent.click(within(panel()).getByRole("tab", { name: "Which Vite version does web use?" }))
     await advance(50)
@@ -343,13 +342,16 @@ describe("the full view's floating composer", () => {
     keepFullView(["web-vite"])
     await renderSession("/p/circus/s/web-vite")
     await focusField()
-    const attach = within(card()).getByRole("button", { name: "Attach files" })
-    act(() => attach.focus())
-    fireEvent.pointerDown(attach, { button: 0, ctrlKey: false, pointerType: "mouse" })
-    await advance(50)
-    fireEvent.click(screen.getByRole("menuitem", { name: "Choose from Library" }))
+    // A reply with a code block too long to show whole, sent from the card.
+    fireEvent.change(field(), { target: { value: "markdown" } })
+    fireEvent.click(within(card()).getByRole("button", { name: "Submit" }))
+    await advance(2_000)
+    expect(form()).toBe("card")
+    const enlarge = within(card()).getByRole("button", { name: "Enlarge go" })
+    act(() => enlarge.focus())
+    fireEvent.click(enlarge)
     await advance(100)
-    const picker = screen.getByRole("dialog", { name: "Choose from Library" })
+    const picker = screen.getByRole("dialog", { name: "go" })
     // Focus went into the dialog, above the card's tree: the card stays.
     expect(picker.contains(document.activeElement)).toBe(true)
     expect(form()).toBe("card")

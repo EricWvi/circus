@@ -141,7 +141,7 @@ type FocusTarget = "content" | "tab" | "back" | null
  * The page's content with the panel beside it, and the control that opens
  * it for what is inside. `sessionId` names the session whose panel it is.
  * In the full view, `conversation` is what the pinned tab shows of the
- * session (its title, a mark of its state), and `floating` lies over the
+ * session (its title), and `floating` lies over the
  * other tabs (the floating composer; it reads its form from the panel).
  * `onConversationShown` is told whether the session's conversation is on
  * screen: the page's, or the floating composer's card.
@@ -154,7 +154,7 @@ export function TabPanelLayout({
   children,
 }: {
   sessionId: string
-  conversation?: { title: string; mark?: ReactNode }
+  conversation?: { title: string }
   floating?: ReactNode
   onConversationShown?: (shown: boolean) => void
   children: ReactNode
@@ -578,7 +578,7 @@ export function TabPanelLayout({
         onClose={(tab) => void closeOne(tab)}
         onMenu={onMenu}
         onNew={() => update(openNewTab)}
-        pinned={fullView ? { title: conversation?.title ?? t("tabPanel.conversation"), mark: conversation?.mark } : null}
+        pinned={fullView ? { title: conversation?.title ?? t("tabPanel.conversation") } : null}
         // Focus stays on the button, which becomes the other one in its place.
         onFullView={mobile ? null : () => update((s) => (s.fullView ? leaveFullView(s, rowOf(s, suppliedTabs)) : enterFullView(s)), null)}
         // The restore button goes with the full view: focus goes to the selected tab.
@@ -775,8 +775,8 @@ function TabRow({
   onClose: (tab: PanelTab) => void
   onMenu: (action: TabMenuAction, tab: PanelTab) => void
   onNew: () => void
-  /** In the full view: the conversation's pinned tab, its title and its state's mark. Null outside it. */
-  pinned: { title: string; mark?: ReactNode } | null
+  /** In the full view: the conversation's pinned tab, by its title. Null outside it. */
+  pinned: { title: string } | null
   /** Enters or leaves the full view; null where there is none (a phone). */
   onFullView: (() => void) | null
   /** Leaves the full view from the button after the pinned tab. */
@@ -921,7 +921,7 @@ function TabRow({
       {pinned && (
         <>
           {/* The conversation, pinned: one width, so what follows doesn't
-              move as its title comes or its mark changes. */}
+              move as its title comes. It carries no mark of the session's state. */}
           <div
             role="presentation"
             data-tab={CONVERSATION_TAB}
@@ -940,15 +940,11 @@ function TabRow({
               aria-controls={ids.content(CONVERSATION_TAB)}
               tabIndex={pinnedSelected ? 0 : -1}
               title={pinned.title}
-              className="flex h-full min-w-0 flex-1 cursor-pointer items-center gap-1.5 rounded-md pr-1 pl-2.5 outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset"
+              className="flex h-full min-w-0 flex-1 cursor-pointer items-center gap-1.5 rounded-md px-2.5 outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset"
               onClick={() => onSelect(CONVERSATION_TAB, "content")}
             >
               <MessageSquareIcon className="size-3.5 shrink-0" aria-hidden />
               <span className="min-w-0 flex-1 truncate text-left">{pinned.title}</span>
-              {/* Where other tabs have their close button: the state's mark, its room always kept. */}
-              <span className="mr-1 flex size-5 shrink-0 items-center justify-center" data-pinned-mark>
-                {pinned.mark}
-              </span>
             </button>
           </div>
           <Tooltip>
@@ -1104,26 +1100,25 @@ function TabRow({
         {onFullView && (
           <Tooltip>
             <TooltipTrigger asChild>
+              {/* One element in and out of the full view, so focus stays on it. In the
+                  full view it says what it does in words, at the row's right end. */}
               <Button
                 variant="ghost"
-                size="icon-sm"
+                size={fullView ? "sm" : "icon-sm"}
                 className={iconButton}
                 aria-label={fullViewLabel}
                 onClick={onFullView}
                 data-full-view-button
               >
                 {fullView ? <ShrinkIcon /> : <ExpandIcon />}
+                {fullView && <span aria-hidden>{fullViewLabel}</span>}
               </Button>
             </TooltipTrigger>
-            <TooltipContent side="bottom">{fullViewLabel}</TooltipContent>
+            {!fullView && <TooltipContent side="bottom">{fullViewLabel}</TooltipContent>}
           </Tooltip>
         )}
-        {/* Not in the full view, which its own buttons leave; its room
-            stays there, unseen and out of reach, so the full view's button
-            and what is left of it don't move as the full view comes and goes. */}
-        {fullView ? (
-          <span aria-hidden inert className="invisible size-7 shrink-0" data-tab-panel-hide-slot />
-        ) : (
+        {/* Not in the full view, which its own buttons leave. */}
+        {!fullView && (
         <Tooltip>
           <TooltipTrigger asChild>
             <Button

@@ -54,10 +54,9 @@ The row at the top of the panel is as high as the session's title row
 (48px), so the two line up, and its buttons are centered the same way.
 From the left: the tabs, then "+" (a new tab), and at the far right
 "Full view" and the hide button. In the full view the row starts with the
-conversation's pinned tab and ">" ("Restore split view"), and "Exit full
-view" takes the place of "Full view", the same button; the hide button's
-room stays, unseen and out of reach, so that button, "+" and the tabs'
-right edge don't move as the full view comes and goes (see [The full
+conversation's pinned tab and ">" ("Restore split view"), and it ends with
+"Exit full view" in words, the same button as "Full view"; there is no hide
+button there and no room kept for it (see [The full
 view](full-view.md#the-tab-row)). When the tabs don't fit, they
 scroll sideways (a mouse wheel scrolls them too) without a scrollbar: the
 faded edge says there is more. "+" and the buttons at

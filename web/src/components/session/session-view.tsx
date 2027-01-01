@@ -29,7 +29,6 @@ import type { ApprovalRequest, QuestionAnswer, QuestionEvent } from "@/lib/types
 import { IssueProjectContext } from "@/components/issues/issue-context"
 import { CodePreviewProvider } from "@/components/ai-elements/code-preview"
 import { TabPanelLayout, TabPanelToggle } from "@/components/library/tab-panel"
-import { AttentionMark } from "@/components/status-dot"
 import { CodePathsProvider } from "@/components/files/code-paths"
 import { SessionFiles } from "@/components/files/files-context"
 import { TerminalSession } from "@/components/terminal/terminal-session"
@@ -396,7 +395,7 @@ export function SessionView({
     transcript.queue,
   )
   const announcement = useWorkspaceAnnouncement(workspace, waitsForFolder)
-  // What the full view's pinned tab and its composer's corner button mark.
+  // What the full view's floating composer marks on its corner button.
   const attention = useMemo(
     () => sessionAttention(events, { busy, queued: waiting, unread: session.unread }),
     [events, busy, waiting, session.unread],
@@ -621,7 +620,7 @@ export function SessionView({
           sessionId={sessionId}
           onConversationShown={setConversationShown}
           // The full view's pinned tab: the session's title, and what it wants of the user.
-          conversation={{ title: sessionTitle(session.title), mark: <AttentionMark attention={attention} /> }}
+          conversation={{ title: sessionTitle(session.title) }}
           // Over the full view's other tabs, for a session that can take a message.
           floating={
             composerBlocked === null && session.archivedAtUnixMs === 0 ? (
