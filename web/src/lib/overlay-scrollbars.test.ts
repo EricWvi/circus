@@ -244,6 +244,25 @@ it("follows the interface size", () => {
   expect(shownThumb()).toMatchObject({ left: "497px", height: "48px" })
 })
 
+describe("a box that isn't drawn", () => {
+  // The session page stays mounted under the full view's other tabs, unseen, and follows its end.
+  it("gets no thumb while it is hidden, and loses the one it has when that happens", () => {
+    // Its own style here; in a browser the computed value is the same when an ancestor hides it.
+    const { box, runFrame, scrollTo } = classicScroller()
+    scrollTo(300)
+    expect(shownThumb()).not.toBeNull()
+    box.style.visibility = "hidden"
+    runFrame()
+    expect(shownThumb()).toBeNull()
+    scrollTo(600)
+    runFrame()
+    expect(shownThumb()).toBeNull()
+    box.style.visibility = ""
+    scrollTo(900)
+    expect(shownThumb()).not.toBeNull()
+  })
+})
+
 describe("under another layer", () => {
   function layer(rect: DOMRect, { before }: { before?: Element } = {}) {
     const node = document.createElement("div")

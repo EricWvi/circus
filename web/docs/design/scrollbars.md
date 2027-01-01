@@ -48,6 +48,9 @@ drawn these boxes have them as well.
   corner, a menu. Beside those handles 3 to 4px of the thumb, and the 3px
   next to it, are left to take it by.
 - **Goes at once** when its box stops scrolling, is hidden or is removed.
+  A box that isn't drawn (`visibility: hidden`, its own or an ancestor's)
+  never gets one: the session page stays mounted under the [full
+  view](full-view.md)'s other tabs and goes on following its end there.
   While shown it follows its box each frame, so it keeps to one that moves
   or zooms, such as a dialog closing.
 - **Belongs to its box.** Where a box around it cuts the box (a code block
