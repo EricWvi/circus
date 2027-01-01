@@ -236,14 +236,14 @@ func checkWorkspacePatch(w store.Workspace, p store.WorkspacePatch) error {
 }
 
 func (o *ops) workspaceNotices(ctx context.Context, w store.Workspace, durable bool) ([]store.WorkspaceNotice, error) {
-	rows, err := o.q.QueryContext(ctx, `SELECT session_id FROM sessions WHERE `+workspaceSessions+
+	rows, err := o.q.QueryContext(ctx, `SELECT session_id, draft FROM sessions WHERE `+workspaceSessions+
 		` AND state <> 'read_only' AND deleting = 0 ORDER BY session_id`, w.ProjectID, w.DeviceID)
 	if err != nil {
 		return nil, mapErr(err)
 	}
 	out, err := collect(rows, func(s scanner) (store.WorkspaceNotice, error) {
 		var n store.WorkspaceNotice
-		err := s.Scan(&n.SessionID)
+		err := s.Scan(&n.SessionID, &n.Draft)
 		return n, err
 	})
 	if err != nil || !durable {

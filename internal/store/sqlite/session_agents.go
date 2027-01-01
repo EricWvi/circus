@@ -35,7 +35,7 @@ func (o *ops) GetAgentSession(ctx context.Context, parentID, name string, now in
 
 // projectNamedSessionSQL reads a session by its project and name.
 var projectNamedSessionSQL = fixedSQL(`SELECT ` + sessionCols + ` FROM sessions
-	WHERE project_id = ?2 AND name = ?3`)
+	WHERE project_id = ?2 AND name = ?3 AND draft = 0`)
 
 func (o *ops) GetProjectNamedSession(ctx context.Context, project, name string, now int64) (store.Session, error) {
 	return scanSession(o.q.QueryRow(ctx, projectNamedSessionSQL, now, project, name))

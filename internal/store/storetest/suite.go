@@ -178,6 +178,7 @@ func Run(t *testing.T, b Backend) {
 		{"SetConnectedConcurrent", testSetConnectedConcurrent},
 		{"TxTimerAtomicity", testTxTimerAtomicity},
 		{"SessionCreate", testSessionCreate},
+		{"DraftSessions", testDraftSessions},
 		{"SessionCreateIdempotent", testSessionCreateIdempotent},
 		{"SessionCreateConcurrent", testSessionCreateConcurrent},
 		{"SessionLocal", testSessionLocal},

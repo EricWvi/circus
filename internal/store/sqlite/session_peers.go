@@ -19,7 +19,7 @@ func (o *ops) SessionCLIAlive(ctx context.Context, id string, now int64) (bool, 
 
 func (o *ops) ListTeamSessions(ctx context.Context, project, caller string, archived bool, limit int) ([]string, int, error) {
 	rows, err := o.q.QueryContext(ctx, `SELECT session_id, COUNT(*) OVER () FROM sessions
-		WHERE project_id = ?1 AND parent_session_id IS NULL AND deleting = 0
+		WHERE project_id = ?1 AND parent_session_id IS NULL AND deleting = 0 AND draft = 0
 		AND (?3 OR archived_at = 0 OR session_id = ?2)
 		ORDER BY (session_id = ?2) DESC, last_activity_at DESC, name ASC LIMIT ?4`, project, caller, archived, limit)
 	if err != nil {

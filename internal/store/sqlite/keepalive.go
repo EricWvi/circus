@@ -25,7 +25,7 @@ const clearKeepalive = `keepalive = 0, keepalive_state = '', keepalive_stop = ''
 func (o *ops) SaveSessionCache(ctx context.Context, id string, enabled bool, c store.SessionCache) error {
 	a := c.Attempt
 	_, err := o.exec(ctx, `UPDATE sessions SET (`+cacheCols+`) =
-		(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) WHERE session_id = ?`,
+		(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) WHERE session_id = ? AND draft = 0`,
 		enabled, c.ExpiresAt, c.TTL, c.PrefixStable, strconv.FormatUint(c.ContextTokens, 10), c.ProviderID,
 		c.State, c.StopReason, c.NextAt, c.Until, c.OnAt, c.TurnEndedAt, c.CheckAt, c.HadWorker, c.Eager, c.ReportedEpoch,
 		a.ID, a.Epoch, a.ConnID, a.At, a.TTL, strconv.FormatUint(a.ContextTokens, 10), a.Obsolete,
@@ -38,7 +38,7 @@ func (o *ops) ListDueKeepalives(ctx context.Context, now int64, after store.Keep
 		return nil, err
 	}
 	rows, err := o.q.QueryContext(ctx, `SELECT keepalive_check_at, session_id FROM sessions
-        WHERE agent = 'claude_code' AND keepalive_check_at <> 0 AND keepalive_check_at <= ? AND (keepalive_check_at, session_id) > (?, ?)
+        WHERE draft = 0 AND agent = 'claude_code' AND keepalive_check_at <> 0 AND keepalive_check_at <= ? AND (keepalive_check_at, session_id) > (?, ?)
         ORDER BY keepalive_check_at, session_id LIMIT ?`, now, after.CheckAt, after.ID, limit)
 	if err != nil {
 		return nil, mapErr(err)

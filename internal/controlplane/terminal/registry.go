@@ -4,10 +4,14 @@ package terminal
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
+	"strings"
 	"sync"
 	"time"
 
+	"connectrpc.com/connect"
 	pb "github.com/EricWvi/circus/gen/go/circus/v1"
 	"github.com/EricWvi/circus/internal/clock"
 	"github.com/EricWvi/circus/internal/store"
@@ -187,9 +191,22 @@ func (r *Registry) FilterAutoArchive(ids []string) ([]string, func()) {
 	return kept, r.admission.Unlock
 }
 
+// CanExpireDraft is checked under LockAdmission with the current stored
+// device. A connection has a boot ID only after its initial terminal report.
+func (r *Registry) CanExpireDraft(session, deviceID string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	d := r.devices[deviceID]
+	return d != nil && d.boot != "" && !r.hasLocked(session)
+}
+
 func (r *Registry) Has(session string) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	return r.hasLocked(session)
+}
+
+func (r *Registry) hasLocked(session string) bool {
 	for _, e := range r.live {
 		if e.info.SessionId == session {
 			return true
@@ -203,15 +220,23 @@ func (r *Registry) Has(session string) bool {
 	return false
 }
 
-func (r *Registry) End(session string, archived bool) {
+// LockAdmission blocks opens and daemon reports until the caller commits
+// or rolls back the location change. Acquire it before the store transaction.
+func (r *Registry) LockAdmission() func() {
 	r.admission.Lock()
-	defer r.admission.Unlock()
+	return r.admission.Unlock
+}
+
+func (r *Registry) End(session string, reason pb.TerminalClosed_Reason) {
+	release := r.LockAdmission()
+	defer release()
+	r.EndLocked(session, reason)
+}
+
+// EndLocked ends pending opens and live terminals under LockAdmission.
+func (r *Registry) EndLocked(session string, reason pb.TerminalClosed_Reason) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	reason := pb.TerminalClosed_REASON_SESSION_DELETED
-	if archived {
-		reason = pb.TerminalClosed_REASON_SESSION_ARCHIVED
-	}
 	for id, op := range r.pending {
 		if op.opening != nil && op.opening.info.SessionId == session {
 			r.closing[id] = op.device
@@ -230,7 +255,7 @@ func (r *Registry) End(session string, archived bool) {
 }
 
 func (r *Registry) Receive(ctx context.Context, id string, l *wire.Link, u *pb.DaemonUplink) bool {
-	if u.GetTerminalReport() != nil {
+	if u.GetTerminalReport() != nil || u.GetTerminalResult().GetTerminal() != nil {
 		r.admission.RLock()
 		defer r.admission.RUnlock()
 	}
@@ -278,6 +303,25 @@ func (r *Registry) Receive(ctx context.Context, id string, l *wire.Link, u *pb.D
 			if q.Terminal.GetTerminalId() != q.RequestId || q.Terminal.SessionId != e.info.SessionId {
 				return false
 			}
+			// Count successful opens once, before publishing them. Keep
+			// admission locked while the store runs outside the registry
+			// mutex. The device can still disconnect during the write.
+			if strings.HasPrefix(q.RequestId, draftPrefix) {
+				r.mu.Unlock()
+				err := r.st.TouchDraftSession(ctx, e.info.SessionId, r.clock.Now().UnixMilli())
+				r.mu.Lock()
+				if r.devices[id] != d || r.pending[q.RequestId] != op {
+					return true
+				}
+				if err != nil {
+					r.closing[q.RequestId] = id
+					d.stop(q.RequestId, "", true)
+					delete(r.pending, q.RequestId)
+					op.err = problem(connect.CodeInternal, "INTERNAL")
+					close(op.done)
+					return true
+				}
+			}
 			e.info = q.Terminal
 			e.info.Reachable = true
 			r.live[q.RequestId] = e
@@ -311,6 +355,21 @@ func (r *Registry) Receive(ctx context.Context, id string, l *wire.Link, u *pb.D
 		d.forget(q.TerminalId)
 	}
 	return true
+}
+
+const draftPrefix = "draft-"
+
+// A daemon may first report a draft shell after a move, even after the
+// control plane has restarted. The device alone cannot distinguish two
+// directories on the same machine. Bind draft terminal IDs to the location
+// so a late report can be checked even after promotion.
+func draftTerminalPrefix(s store.Session) string {
+	path := s.StartDirectory
+	if s.Workspace {
+		path = ""
+	}
+	digest := sha256.Sum256([]byte(s.DeviceID + "\x00" + path))
+	return draftPrefix + hex.EncodeToString(digest[:10]) + "-"
 }
 
 func (r *Registry) reconcile(ctx context.Context, d *device, rep *pb.TerminalReport) bool {
@@ -351,7 +410,7 @@ func (r *Registry) reconcile(ctx context.Context, d *device, rep *pb.TerminalRep
 		if _, ok := sessions[sid]; ok {
 			continue
 		}
-		sess, err := r.st.GetSession(ctx, sid, r.clock.Now().UnixMilli())
+		sess, err := r.st.GetSessionIncludingDraft(ctx, sid, r.clock.Now().UnixMilli())
 		if err != nil && !errors.Is(err, store.ErrNotFound) {
 			return false
 		}
@@ -409,15 +468,20 @@ func (r *Registry) reconcile(ctx context.Context, d *device, rep *pb.TerminalRep
 		}
 		sess := sessions[t.SessionId]
 		reason := pb.TerminalClosed_REASON_SESSION_DELETED
-		if sess.ArchivedAt != 0 {
+		draftTerminal := strings.HasPrefix(id, draftPrefix)
+		wrongDevice := sess.DeviceID != d.id
+		wrongLocation := draftTerminal && !strings.HasPrefix(id, draftTerminalPrefix(sess))
+		moved := sess.ID != "" && sess.UserID == d.user && (wrongLocation || wrongDevice && (sess.Draft || draftTerminal))
+		if moved {
+			reason = pb.TerminalClosed_REASON_SESSION_MOVED
+		} else if sess.ArchivedAt != 0 {
 			reason = pb.TerminalClosed_REASON_SESSION_ARCHIVED
 		}
-		if r.closing[id] != "" || sess.ID == "" || sess.Deleting || sess.UserID != d.user || sess.DeviceID != d.id || sess.ParentSessionID != "" || sess.ArchivedAt != 0 || !validSize(t.Cols, t.Rows) {
+		if r.closing[id] != "" || sess.ID == "" || sess.Deleting || sess.UserID != d.user || wrongDevice || moved || sess.ParentSessionID != "" || sess.ArchivedAt != 0 || !validSize(t.Cols, t.Rows) {
 			if old != nil {
 				r.remove(old, reason, 0)
-			} else if sess.UserID == d.user && sess.DeviceID == d.id && sess.ArchivedAt != 0 && r.closing[id] == "" {
-				// The daily job may have archived this session before the first
-				// report following a server restart.
+			} else if (moved || (sess.UserID == d.user && sess.DeviceID == d.id && sess.ArchivedAt != 0)) && r.closing[id] == "" {
+				// The session moved or was archived before the first report.
 				r.remove(&entry{user: d.user, info: t}, reason, 0)
 			}
 			if r.closing[id] == "" {

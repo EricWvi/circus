@@ -672,8 +672,12 @@ When the state stays the same, changes to the waiting reason or
 `WorkspaceStatus.background` are ephemeral with seq 0. Each workspace
 change advances `updated_at` in Unix milliseconds.
 `WorkspaceStatus.updated_at_unix_ms` reports that value. If the clock has not advanced past it, the value
-increases by 1 ms. Every durable or ephemeral KIND_WORKSPACE event's
-`ts_unix_ms` equals the value for the change it reports. Workspace events
+increases by 1 ms. A workspace event's `ts_unix_ms` equals the version
+it reports. Moving a draft records the destination workspace's current
+version, which can predate the old workspace's last update. A move to
+an explicit path records `{"state":"none"}` at the time of the move.
+The control plane checks queued ephemeral notices against the current
+workspace before sending them. Workspace events
 do not move session activity. Payloads are JSON of at most 4 KiB and use
 lower-case workspace enum names. Workspace status and events redact
 repository credentials. RetryWorkspace resets a failed workspace and both

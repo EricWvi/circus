@@ -36,6 +36,10 @@ it can be added, edited or removed like any other.
 
 ## Session snapshots
 
+A draft is a main session that holds tabs before the first message.
+The control plane prepares its memory snapshot only when the draft
+becomes an ordinary session, using the directory selected at that point.
+
 Every main session gets a memory snapshot at
 `<work_root>/.circus/<session_name>/memory/`. The daemon ensures that
 `.circus/.gitignore` ignores the generated directories. Preparation starts

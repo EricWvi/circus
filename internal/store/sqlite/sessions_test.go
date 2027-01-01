@@ -112,7 +112,9 @@ func seedSessionBatch(t *testing.T, sessions ...store.Session) *DB {
 		sess.UserID, sess.ProjectID, sess.DeviceID = "u", "p", "d"
 		sess.ClaudeSessionID, sess.CreatedAt = sess.ID, now
 		if sess.ParentSessionID == "" {
-			sess.ClientRequestID = sess.ID
+			if !sess.Draft {
+				sess.ClientRequestID = sess.ID
+			}
 		} else {
 			sess.Name = sess.ID
 			sess.StartDirectory = "/work"
@@ -121,4 +123,17 @@ func seedSessionBatch(t *testing.T, sessions ...store.Session) *DB {
 		must(err)
 	}
 	return d
+}
+
+func TestDraftExcludedFromDueKeepalives(t *testing.T) {
+	d := seedSessionBatch(t, store.Session{ID: "draft", Draft: true, Agent: store.AgentClaudeCode}, store.Session{ID: "ordinary", Agent: store.AgentClaudeCode})
+	// Bypass SaveSessionCache, which independently excludes drafts.
+	n, err := d.exec(t.Context(), `UPDATE sessions SET keepalive=1,keepalive_check_at=2 WHERE agent='claude_code'`)
+	if err != nil || n != 2 {
+		t.Fatalf("seed due Claude Code sessions: %d %v", n, err)
+	}
+	rows, err := d.ListDueKeepalives(t.Context(), 3, store.KeepaliveCursor{}, 10)
+	if err != nil || len(rows) != 1 || rows[0].ID != "ordinary" {
+		t.Fatalf("due keepalives = %v %v", rows, err)
+	}
 }

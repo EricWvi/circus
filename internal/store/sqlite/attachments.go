@@ -195,7 +195,9 @@ func (o *ops) insertAttachment(ctx context.Context, sid string, v *store.Library
 		return err
 	}
 	if sid != "" {
-		if _, err := o.exec(ctx, `UPDATE sessions SET attachment_bytes = attachment_bytes + ? WHERE session_id = ?`, v.Size, sid); err != nil {
+		if _, err := o.exec(ctx, `UPDATE sessions SET attachment_bytes = attachment_bytes + ?,
+			last_activity_at = CASE WHEN draft = 1 THEN max(last_activity_at, ?) ELSE last_activity_at END
+			WHERE session_id = ?`, v.Size, v.CreatedAt, sid); err != nil {
 			return err
 		}
 	}

@@ -18,6 +18,68 @@ disables auto-archive. New and existing users default to 14 days, the
 system's theme and language, the default code font at 14 px, and medium
 interface and content sizes.
 
+A **draft session** is a main session that holds terminals, session files
+and attachments before the first message. `Session.draft` identifies it.
+A user can have one draft per project. It has a generated name and counts
+toward the session cap. It stays read and idle, with no worker lease,
+Ledger snapshot or memory snapshot. `Session.ledger` is absent.
+
+- `GetDraftSession(project_id)` returns the caller's draft with its config.
+  The response omits `session` when the project has no draft.
+- `CreateDraftSession` requires `project_id` and `model`. The model determines
+  the provisional agent kind. An omitted `location_index` uses
+  `last_used_location`. Concurrent requests return the same draft. When
+  `existing` is true, the draft keeps its original model and location.
+- `MoveDraftSession(session_id, location_index)` returns FAILED_PRECONDITION
+  for an ordinary session. The index is required. Omitting it returns
+  INVALID_ARGUMENT on `location_index` before any terminal is closed.
+  Zero selects the first location. Choosing the current location changes
+  nothing. For a different location, the control plane removes the terminals
+  from its registry and tells the daemon to stop them. It changes the device,
+  start directory and local mode without waiting for the processes to exit.
+  If the write fails, the draft keeps its old location and the closed
+  terminals stay closed.
+
+Creating or moving a draft prepares the workspace at a default location.
+The device can be offline but must still belong to the caller. Neither
+operation changes `last_used_location`. Use `WatchSession` with the draft ID
+to follow workspace preparation. It delivers the same `KIND_WORKSPACE`
+events as for an ordinary session. Durable events remain in the conversation
+view after the draft becomes a session. These events never start a worker
+or mark a draft unread.
+
+Each actual move records one durable `KIND_WORKSPACE` event. At a default
+location it reports the current state of the destination workspace,
+including an existing workspace. At an explicit path the payload is
+`{"state":"none"}` and `GetSession` omits `workspace`. Clear the previous
+workspace when this event arrives. Follow event sequence numbers across
+locations because each workspace has its own version clock.
+
+To send the first message, call `CreateSession` with `draft_session_id`,
+then call `SendMessage`. A missing draft or one outside the caller's
+project returns NOT_FOUND. The selected location must match the draft's
+device and directory. A mismatch returns FAILED_PRECONDITION on
+`location_index`. Move the draft first to use a different location.
+
+The server applies the usual creation checks except the session cap. It
+updates the same row with the requested config, worker pin and orchestrator
+setting, clears `draft`, resets creation and last activity times and sets up
+the usual snapshots. The ID, name, workspace, terminals and attachments
+survive. A retry with the same `client_request_id` and matching settings
+returns that session. If sending fails, the session remains visible.
+
+`GetSession` and `DeleteSession` accept a draft ID. Set `draft_only` on
+`DeleteSession` when closing a draft. The server checks the draft flag in
+the transaction that marks the row for deletion. If another tab has already
+turned it into an ordinary session, the call returns FAILED_PRECONDITION
+and leaves that session intact. Deleting the project also deletes its draft.
+
+Session lists, including archived sessions, Library
+storage and the team list, omit drafts. Looking up a peer, a session to
+read or an issue assignee by name cannot find one. `SendMessage`,
+`UpdateSession`, `SetSessionsArchived` and `SetSessionsRead` return
+FAILED_PRECONDITION for a draft. A batch containing one fails as a whole.
+
 CreateSession requires a project of the caller and a model in the user's
 stored model reports. An omitted `location_index` uses the project's
 `last_used_location`. The control plane fills `config.device`
@@ -27,8 +89,10 @@ on that field if the request sets it to true. The model determines the
 session's kind. A supplied `config.agent` must match it.
 
 `CreateSession.orchestrator` enables the agent management tools and prompt
-for a main session. It is fixed at creation and returned in
-`Session.orchestrator`. Every main session can use `team`, `session_send`
+for a main session. The response reports it in `Session.orchestrator`.
+The device, local mode, agent kind and orchestrator flag become fixed
+when `CreateSession` succeeds, including when it turns a draft into a session.
+Every ordinary main session can use `team`, `session_send`
 and `session_read`. Agent sessions always report `orchestrator=false`.
 
 Unpinned sessions use the shared [local mode](wire/sessions.md#local-mode) placement
@@ -55,7 +119,8 @@ while its effective field is absent. Refresh on ephemeral `KIND_SETTINGS`
 (`{}`). Durable `KIND_SETTING_CHANGED` records `setting`, `chosen`,
 `effective` and an optional `reason` when the CLI overrides a choice or the catalog no longer supports it.
 
-Local mode and any explicit pin are fixed at creation. Responses with
+`CreateSession` fixes local mode and any explicit pin, including when it
+turns a draft into an ordinary session. Responses with
 config report `config.local`. `Session.pinned_worker_id` contains the
 explicit worker ID for a pinned Claude Code session and is empty for
 unpinned sessions of either kind.
@@ -120,7 +185,7 @@ transaction of the change, with JSON payloads:
 | RequestApproval that creates or merges an approval (worker link) | `KIND_APPROVAL_PENDING` (boundary) | `{"approval_id","kind":"tool"\|"question","tool","device","tool_use_id","display","reason"}`, plus `"input_json"` for a question (see [APPROVAL_PENDING](wire/turns.md#worker-event-payloads)). A merged TOOL call carries `merged: true` with the same approval ID and new tool-use ID. A distinct native item ID is in `codex_item_id` |
 | ResolveApproval of a pending approval | `KIND_APPROVAL_RESOLVED` (boundary) | `{"approval_id","state":"approved"\|"denied"}`. A QUESTION approval records `{"approval_id","kind":"question","state":"answered","answers":[{"question","selected","other"}],"input_id"}`, where `input_id` is the `KIND_ANSWER` input written in the same transaction (the worker pushes it with that uuid, so the answer's `USER` view event has `uuid` = `input_id`), or `{"approval_id","kind":"question","state":"dismissed"}`. Answering a question that is no longer pending and was not answered (dismissed, superseded, or expired on becoming read-only) answers FAILED_PRECONDITION and records nothing; repeating an answer or a dismissal, or dismissing an answered question, is an idempotent no-op |
 | A synchronous QUESTION replaces a pending synchronous QUESTION | `KIND_APPROVAL_RESOLVED` (boundary), one per superseded approval, before the new one's `APPROVAL_PENDING` | `{"approval_id","kind":"question","state":"superseded"}` |
-| Workspace preparation changed state | `KIND_WORKSPACE` (boundary) | `{"state","waiting","device","path","repo_url","background","action","error","error_detail"}`. Changes limited to the waiting reason or background flag are ephemeral. Each event timestamp equals the workspace version reported by `WorkspaceStatus.updated_at_unix_ms`. |
+| Workspace preparation changed state or a draft moved | `KIND_WORKSPACE` (boundary) | `{"state","waiting","device","path","repo_url","background","action","error","error_detail"}`. Changes limited to the waiting reason or background flag are ephemeral. The timestamp is the workspace version in `WorkspaceStatus.updated_at_unix_ms`, or the move time for `{"state":"none"}`. |
 | ReportKeepalive | `KIND_KEEPALIVE` | `{"outcome","ttl","input_tokens","cache_read_tokens","cache_creation_tokens","context_tokens","duration_ms","message"}`. Fork usage is omitted when the report has none. |
 | A full transcript or lost Codex thread makes the session read-only | `KIND_SESSION_STATE` (boundary) | `{"state":"read_only","reason":"transcript_full"}` or `{"state":"read_only","reason":"codex_thread_lost"}`. Each pending tool request or question first gets an `APPROVAL_RESOLVED` event with `{"approval_id","kind":"tool"\|"question","state":"expired"}`. Deletion records the same resolutions. |
 
@@ -318,7 +383,7 @@ internal use. The RPC leaves last activity and session state as they were.
 Clients refetch session and list archive state. A cleared keepalive switch also emits a live `KIND_CACHE` snapshot.
 
 SetSessionsRead uses the same batch size, distinct ID and ownership rules.
-It works in every session state. Marking read clears `unread` and moves
+It works in every state of a non-draft session. Marking read clears `unread` and moves
 `read_seq` to the latest durable seq, including for an already-read session.
 Marking a read session unread sets `unread` and moves `read_seq` to the last
 TURN_STARTED seq minus one, or to zero if there is no turn. Repeating a mark
@@ -328,11 +393,22 @@ questions, and transitions to BROKEN set `unread` in their own transactions
 and preserve `read_seq`. Existing sessions start read up to their last
 durable event.
 
-The daily job applies auto-archive before cold storage, including on a
-catch-up run. It sets `archived_at` on eligible sessions older than the
+Creating a draft, moving it to a different location, opening a terminal
+or adding an attachment sets its `last_activity_at` to the current time.
+For uploads, this happens on commit. Saving a session file as an attachment
+also counts. The API returns the time in `last_activity_at_unix_ms`.
+
+The daily job, including a catch-up run, first checks drafts. It deletes
+a draft and its attachments only when the last activity was more than
+seven days ago and there is no live terminal. The device must be connected
+and have reported its terminals on that connection. An offline device
+can delay cleanup indefinitely. This rule applies even when auto-archive
+is off. Drafts never enter automatic archiving or cold storage.
+
+The job then sets `archived_at` on eligible ordinary sessions older than the
 user's setting, measured from the later of last activity and last unarchive.
 It skips already-archived, deleting, running, queued, and unread sessions,
-along with sessions with pending approvals or open WatchSession streams.
+along with sessions with pending approvals, live terminals or open WatchSession streams.
 Archiving emits a live `KIND_CACHE` snapshot when it clears the switch.
 
 After 30 days cold storage replaces inline user images and tool output in transcripts and durable
@@ -586,6 +662,10 @@ and 503 for an unavailable device or timeout. Query saturation returns
 `RESOURCE_EXHAUSTED` (429) with `FILES_BUSY`. See [Files](features/files.md).
 
 ## Interactive terminals
+
+A draft accepts terminals under the same rules as an ordinary main session.
+Moving it closes each terminal with `TerminalClosed.REASON_SESSION_MOVED`.
+Creating the session in place leaves those terminals running.
 
 [TerminalService](../proto/circus/v1/terminal.proto) uses the browser cookie.
 `CreateTerminal` takes a main session ID, columns and rows. An optional

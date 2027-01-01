@@ -55,8 +55,16 @@ open in a tab of the tab panel. A slash and the percent-encoded path select
 a file inside a folder, and `?v=<n>` selects a version. Without a version, the
 link opens the latest one.
 
-Before a new session exists, the files a user adds in its composer are
-**pending**. They count toward the user's quota at once and expire after 24
+A draft is a main session that holds tabs before the first message.
+Files uploaded with its session ID belong to it immediately. They stay
+attached when the draft moves or becomes an ordinary session. The Library's
+session list omits drafts. Deleting a draft also deletes its attachments.
+Committing an upload or saving a session file as an attachment updates
+the draft's last activity time. The daily job deletes a draft only after
+more than seven days of inactivity, when its device is connected and has
+reported its terminals and the draft has no live terminal.
+
+Files uploaded without a session ID are **pending**. They count toward the user's quota at once and expire after 24
 hours unless the session's first message binds them. A user may have up to
 100 pending attachments, holding at most 100,000 folder entries in total,
 empty files included.

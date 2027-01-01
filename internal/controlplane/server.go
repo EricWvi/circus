@@ -426,7 +426,7 @@ func New(ctx context.Context, st store.Store, cfg Config) (*Server, error) {
 	// streams end when the listener has closed, so in-flight requests can
 	// finish; the session service closes with the call plane.
 	s.hooks = append(s.hooks, shutdownHook{"session watchers", func(context.Context) error { s.bus.Close(); return nil }})
-	web, err := webapi.New(webapi.Config{EndTerminals: s.terminals.End, Store: st, RevokeTunnelIdentity: s.revokeTunnelIdentity, Interceptor: s.webAuth.Interceptor(), Online: s.onlineDevices, Now: now, Logger: s.logger,
+	web, err := webapi.New(webapi.Config{Terminals: s.terminals, Store: st, RevokeTunnelIdentity: s.revokeTunnelIdentity, Interceptor: s.webAuth.Interceptor(), Online: s.onlineDevices, Now: now, Logger: s.logger,
 		Bus: s.bus, WatchOutput: s.router.WatchOutput, KeepaliveTiming: cfg.keepaliveTiming, WakeKeepalive: s.sessions.WakeKeepalive, StopJobs: s.router.StopSessionJobs, Waker: s.sessions, Scheduler: s.sessions, OnlineWorkers: s.sessions.OnlineWorkers, Secrets: s.secrets,
 		PublicURL: cfg.PublicURL, Version: cfg.Version, Query: s.query, Library: s.library, Workspaces: s.workspaces, Ledger: ledgerManager, Memory: s.memory,
 		ScanNativeMemory: s.scanNativeMemory,
@@ -437,6 +437,7 @@ func New(ctx context.Context, st store.Store, cfg Config) (*Server, error) {
 		defer cancel()
 		return nil, errors.Join(err, s.Shutdown(cleanup))
 	}
+	s.cold.SetDraftDeletion(web.DeleteExpiredDraft)
 	web.Register(s.mux)
 	s.library.Register(s.mux, s.webAuth)
 	web.RegisterSessionFilePreview(s.mux, s.webAuth)

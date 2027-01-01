@@ -65,6 +65,7 @@ export const groups = {
     "TestFakeWorkerCodexAgentWithDaemon",
     "TestFakeWorkerCodexMainSession",
     "TestFakeWorkerCodexChatGPTLogin",
+    "TestFakeWorkerDraftSession",
     "TestFakeWorkerIssuesWithDaemon",
     "TestImportNativeProjectMemory",
     "TestLedgerChangesets",

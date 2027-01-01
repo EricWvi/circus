@@ -979,6 +979,7 @@ const (
 
 // Session is one remote Claude Code session.
 type Session struct {
+	Draft                       bool // A main session reserved for tabs before the first message.
 	Name                        string
 	ParentSessionID             string
 	Orchestrator                bool
@@ -995,10 +996,12 @@ type Session struct {
 	// UserID owns the project, session, and the devices and workers that serve it.
 	UserID          string
 	ProjectID       string
-	ClientRequestID string // unique within the project, empty on legacy sessions
+	ClientRequestID string // unique within the project, empty on drafts and agents
 	LocationIndex   uint32 // resolved project location at creation
 	Title           string
-	// LastActivityAt is the maximum of creation, stored durable event times
+	// For a draft, creation, moving, opening a terminal and adding an
+	// attachment advance LastActivityAt. For an ordinary session it is
+	// the maximum of creation, stored durable event times
 	// (excluding workspace, ledger and keepalive events), and accepted user input times. It never decreases.
 	LastActivityAt int64
 	Keepalive      bool
@@ -1026,7 +1029,7 @@ type Session struct {
 	ClaudeSessionID string
 	CodexThreadID   string
 	State           SessionState
-	DeviceID        string // Fixed at creation and inherited by agents.
+	DeviceID        string // Fixed once the session is no longer a draft and inherited by agents.
 	StartDirectory  string // Session start path, independent of later shell changes.
 	// Model is the model the session's CLI starts with (ValidModel); it
 	// runs only on a worker whose provider offers it.
@@ -1039,10 +1042,10 @@ type Session struct {
 	EffectiveSpeed          *string
 	// PinnedWorkerID, when set, limits a Claude Code session to one worker.
 	PinnedWorkerID string
-	// Local is set at creation. Local sessions run on the device's machine.
+	// Local is fixed when CreateSession succeeds. Local sessions run on the device's machine.
 	Local bool
-	// Agent is the agent that runs the session, set at creation and never
-	// changed; CreateSession stores AgentClaudeCode for an empty one.
+	// Agent is fixed when CreateSession succeeds.
+	// CreateSession stores AgentClaudeCode for an empty one.
 	Agent           AgentKind
 	TurnCount       int64
 	LastTurnOutcome TurnOutcome // empty before the first turn ends
@@ -1147,6 +1150,8 @@ type SessionFilter struct {
 	Archived *bool
 	// IncludeDeleting is for the internal project deletion path.
 	IncludeDeleting bool
+	IncludeDrafts   bool // Project removal includes drafts.
+	DraftsOnly      bool // Daily maintenance scans drafts alone.
 	// WebUserID selects the sessions of the projects this Web user owns
 	// (projects.user_id).
 	WebUserID string

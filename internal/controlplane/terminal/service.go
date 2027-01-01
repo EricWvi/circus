@@ -67,7 +67,7 @@ func (r *Registry) CreateTerminal(ctx context.Context, req *connect.Request[pb.C
 }
 
 func (r *Registry) mainSession(ctx context.Context, user, id string, now int64) (store.Session, error) {
-	sess, err := r.st.GetSession(ctx, id, now)
+	sess, err := r.st.GetSessionIncludingDraft(ctx, id, now)
 	if err != nil && !errors.Is(err, store.ErrNotFound) {
 		return store.Session{}, problem(connect.CodeInternal, "INTERNAL")
 	}
@@ -121,6 +121,9 @@ func (r *Registry) open(ctx context.Context, user string, q *pb.CreateTerminalRe
 		return nil, nil, offline
 	}
 	id := uuid.Must(uuid.NewV7()).String()
+	if sess.Draft {
+		id = draftTerminalPrefix(sess) + id
+	}
 	t := &pb.Terminal{TerminalId: id, SessionId: sess.ID, Cols: q.Cols, Rows: q.Rows, CreatedAtUnixMs: now}
 	op := &operation{device: d.id, opening: &entry{user: user, device: d.id, boot: d.boot, info: t, request: q.ClientRequestId}, done: make(chan struct{})}
 	r.pending[id] = op

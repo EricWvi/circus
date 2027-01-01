@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest"
 import type { RawSessionEvent, SessionEventKind } from "@/api/types"
 import { NO_RESULT_TOOL_ERROR } from "@/lib/settle"
 import { interruptedTurnMessage } from "@/lib/turns"
+import { currentWorkspace } from "@/lib/workspace"
 import type { SessionEvent, ToolCallEvent } from "@/lib/types"
 
 import fixture from "@/lib/session-events/fake-worker.fixture.json"
@@ -1067,6 +1068,17 @@ describe("workspace events", () => {
     ]
     expect(run(all).events).toEqual(ready.events)
     expect(run(all, ready).events).toBe(ready.events)
+  })
+
+  it("uses sequence order across locations with independent workspace clocks", () => {
+    const preparing = run([ws(1, 500, { state: "preparing" })])
+    const path = run([ws(2, 400, { state: "none" })], preparing)
+    expect(currentWorkspace(undefined, path.workspace)).toBeUndefined()
+    const moved = run([ws(3, 100, { state: "preparing", device: "other" })], path)
+    expect(moved.workspace?.attemptStartedAtUnixMs).toBe(100)
+    const failed = run([ws(1, 600, { state: "failed" })])
+    const ready = run([ws(2, 200, { state: "ready", device: "other", path: "/other" })], failed)
+    expect(currentWorkspace(failed.workspace?.status, ready.workspace)).toMatchObject({ state: "ready", device: "other", path: "/other" })
   })
 
   it("shows a failure only once a retry supersedes it", () => {

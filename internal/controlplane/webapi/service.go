@@ -103,9 +103,9 @@ type Config struct {
 	Bus *sessions.Bus
 	// WatchOutput subscribes a WatchSession stream to running device calls.
 	WatchOutput func(sessionID string) func()
+	Terminals   TerminalRegistry
 	// StopJobs requests a best-effort stop for a session's online device jobs.
-	EndTerminals func(string, bool)
-	StopJobs     func(context.Context, string, string) error
+	StopJobs func(context.Context, string, string) error
 	// Waker hints the scheduler after commits a worker must act on.
 	Waker sessions.Waker
 	// Scheduler reports queue reasons and hears of provider changes;
@@ -174,7 +174,7 @@ type Service struct {
 	bus             *sessions.Bus
 	watchOutput     func(string) func()
 	waker           sessions.Waker
-	endTerminals    func(string, bool)
+	terminals       TerminalRegistry
 	stopJobs        func(context.Context, string, string) error
 	scheduler       Scheduler
 	keepaliveTiming sessions.KeepaliveTiming
@@ -221,7 +221,7 @@ func New(cfg Config) (*Service, error) {
 	s := &Service{st: cfg.Store, interceptor: cfg.Interceptor, online: cfg.Online, now: cfg.Now, logger: cfg.Logger,
 		publicURL: strings.TrimRight(cfg.PublicURL, "/"), version: cfg.Version,
 		keepaliveTiming: cfg.KeepaliveTiming, wakeKeepalive: cfg.WakeKeepalive,
-		bus: cfg.Bus, watchOutput: cfg.WatchOutput, waker: cfg.Waker, stopJobs: cfg.StopJobs, endTerminals: cfg.EndTerminals, scheduler: cfg.Scheduler, onlineWorkers: cfg.OnlineWorkers, secrets: cfg.Secrets, keepalive: cfg.WatchKeepalive, recheck: cfg.WatchRecheck,
+		bus: cfg.Bus, watchOutput: cfg.WatchOutput, waker: cfg.Waker, stopJobs: cfg.StopJobs, terminals: cfg.Terminals, scheduler: cfg.Scheduler, onlineWorkers: cfg.OnlineWorkers, secrets: cfg.Secrets, keepalive: cfg.WatchKeepalive, recheck: cfg.WatchRecheck,
 		maxLifetime: cfg.WatchMaxLifetime, writeTimeout: cfg.WatchWriteTimeout,
 		query: cfg.Query, library: cfg.Library, workspaces: cfg.Workspaces, ledger: cfg.Ledger, memory: cfg.Memory, snapshots: cfg.Snapshots, writes: cfg.LedgerWrites,
 		scanMemory:           cfg.ScanNativeMemory,

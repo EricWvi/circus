@@ -374,3 +374,27 @@ func (o *faultyOps) SaveSettings(ctx context.Context, s store.Session) error {
 func (o *faultyOps) ApplyModelFallback(ctx context.Context, s store.Session, model store.OfferedModel) error {
 	return o.write(ctx, func(x store.Ops) error { return x.ApplyModelFallback(ctx, s, model) })
 }
+
+func (o *faultyOps) GetDraftSession(ctx context.Context, userID, projectID string, now int64) (v store.Session, err error) {
+	err = o.read(ctx, func(x store.Ops) error { v, err = x.GetDraftSession(ctx, userID, projectID, now); return err })
+	return v, err
+}
+
+func (o *faultyOps) GetSessionIncludingDraft(ctx context.Context, id string, now int64) (v store.Session, err error) {
+	err = o.read(ctx, func(x store.Ops) error { v, err = x.GetSessionIncludingDraft(ctx, id, now); return err })
+	return v, err
+}
+
+func (o *faultyOps) TouchDraftSession(ctx context.Context, id string, now int64) error {
+	return o.write(ctx, func(x store.Ops) error { return x.TouchDraftSession(ctx, id, now) })
+}
+
+func (o *faultyOps) MoveDraftSession(ctx context.Context, s store.Session, now int64) (v store.Session, err error) {
+	err = o.write(ctx, func(x store.Ops) error { v, err = x.MoveDraftSession(ctx, s, now); return err })
+	return v, err
+}
+
+func (o *faultyOps) PromoteDraftSession(ctx context.Context, s store.Session) (v store.SessionCreated, err error) {
+	err = o.write(ctx, func(x store.Ops) error { v, err = x.PromoteDraftSession(ctx, s); return err })
+	return v, err
+}

@@ -62,7 +62,7 @@ func (s *Service) RetryWorkspace(ctx context.Context, req *connect.Request[circu
 	var change store.WorkspaceChange
 	err = s.st.Tx(ctx, func(ctx context.Context, tx store.Ops) error {
 		now := s.now().UnixMilli()
-		sess, err := ownSession(ctx, tx, u, id, now)
+		sess, err := ownSessionIncludingDraft(ctx, tx, u, id, now)
 		if err != nil {
 			return err
 		}

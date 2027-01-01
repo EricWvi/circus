@@ -9,8 +9,9 @@ tasks, progress and open questions across sessions.
 
 Two settings decide who gets what:
 
-- **Orchestrator** (per session, fixed at creation, on by default in the
-  new-session box): only an orchestrator main session runs agents. Agents
+- Only a main session with **Orchestrator** enabled can run agents.
+  The new-session box enables it by default. `CreateSession` fixes the
+  setting when it creates a session or turns a draft into one. Agents
   are never orchestrators.
 - **Ledger and Issues** (per project, `Project.ledger_and_issues`): a
   session captures it at creation. On, the session gets a Ledger snapshot
@@ -24,6 +25,11 @@ The rest is documented elsewhere: the protocol in
 the worker's side in [worker/DESIGN.md](../../worker/DESIGN.md).
 
 ## Tools
+
+A draft is a main session reserved for tabs before the first message.
+It takes its orchestrator and project settings when it becomes an ordinary
+session. Until then, `team` omits it and `session_send`, `session_read` and
+issue assignment cannot find it by name.
 
 All tools come from the worker's `circus` MCP server (`worker/src/agent-tools.ts`,
 `worker/src/issue-tools.ts`).

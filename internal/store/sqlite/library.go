@@ -238,7 +238,7 @@ func (o *ops) ListLibrarySessions(ctx context.Context, userID string, after *sto
 	}
 	query := `SELECT session_id, project_id, title, COALESCE(parent_session_id, ''), name,
 		transcript_bytes, attachment_bytes, last_activity_at, storage_stage
-		FROM sessions WHERE user_id = ? AND deleting = 0`
+		FROM sessions WHERE user_id = ? AND deleting = 0 AND draft = 0`
 	args := []any{userID}
 	if after != nil {
 		if err := store.CheckID("session id", after.ID); err != nil {

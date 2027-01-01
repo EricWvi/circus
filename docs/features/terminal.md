@@ -39,8 +39,12 @@ daemon's environment, plus `TERM=xterm-256color` and
 From then on the shell is independent. Changing its directory affects
 neither the agent nor the session's other terminals.
 
-A main session can have up to 8 terminals. Agent sessions have none: an
-agent shows in a dialog over its main session's page, without tabs.
+A main session can have up to 8 terminals. This includes a draft, the main
+session that holds tabs before the first message. Its terminals keep running
+when it becomes an ordinary session.
+
+Agent sessions have no terminals. An agent appears in a dialog over its
+main session's page, without tabs.
 
 The "Terminal" card is disabled, with one line under the cards saying why,
 when:
@@ -89,13 +93,22 @@ A terminal ends when:
 
 - you close its tab;
 - its shell exits, for example after `exit`;
+- its draft moves to another location (`REASON_SESSION_MOVED`). Choosing the
+  current location leaves every terminal running.
 - its session is archived or deleted (deleting a project deletes its
   sessions);
 - the device daemon that runs it stops, for a restart or an update;
 - its device is deleted.
 
-The daily job that archives idle sessions skips sessions that have
-terminals.
+When a draft moves, the control plane removes its terminals from the
+list and tells the daemon to stop them. The move can finish before the
+shell processes exit.
+
+Opening a terminal updates the draft's last activity time, as do creating
+the draft, changing its location and adding an attachment. The daily job
+skips sessions with live terminals when it archives idle sessions. It
+deletes a draft only if the last activity was more than seven days ago
+and the connected device has reported that the draft has no live terminal.
 
 When a program is still running in the terminal, that is, anything but the
 shell waiting at its prompt, closing the tab asks first: "A program is
@@ -214,9 +227,13 @@ from what each daemon reports when it reconnects.
 - Until a device reconnects for the first time, its terminals are missing
   from the list a page gets (`TerminalList`). Each terminal that survived
   appears (`TerminalOpened`) when the daemon reports it.
-- During that gap the daily job can archive a session, because it can't
-  see the session's terminals. On reconnect the control plane closes them
-  because the session is archived (`REASON_SESSION_ARCHIVED`).
+- During that gap the daily job cannot see the session's terminals. It
+  can archive an idle session. Draft cleanup waits until the device is
+  connected and has reported its terminals on the current connection.
+  A draft on a device that stays offline stays in storage. On reconnect
+  the control plane closes terminals belonging to an archived or deleted
+  session. It also closes a draft terminal reported from an old location,
+  even if the new directory is on the same device.
 
 ## How a terminal's processes end
 

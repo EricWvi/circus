@@ -36,6 +36,10 @@ const (
 	// The last attempt failed; see error. RetryWorkspace, or creating
 	// another session in this location, starts over.
 	WorkspaceStatus_STATE_FAILED WorkspaceStatus_State = 4
+	// Only in a durable KIND_WORKSPACE payload. A draft moved to an
+	// explicit path and no longer uses a workspace. Session.workspace
+	// is absent at that location.
+	WorkspaceStatus_STATE_NONE WorkspaceStatus_State = 5
 )
 
 // Enum value maps for WorkspaceStatus_State.
@@ -46,6 +50,7 @@ var (
 		2: "STATE_PREPARING",
 		3: "STATE_READY",
 		4: "STATE_FAILED",
+		5: "STATE_NONE",
 	}
 	WorkspaceStatus_State_value = map[string]int32{
 		"STATE_UNSPECIFIED": 0,
@@ -53,6 +58,7 @@ var (
 		"STATE_PREPARING":   2,
 		"STATE_READY":       3,
 		"STATE_FAILED":      4,
+		"STATE_NONE":        5,
 	}
 )
 
@@ -170,8 +176,8 @@ type WorkspaceStatus struct {
 	AttemptStartedAtUnixMs int64 `protobuf:"varint,10,opt,name=attempt_started_at_unix_ms,json=attemptStartedAtUnixMs,proto3" json:"attempt_started_at_unix_ms,omitempty"`
 	// Changes on every change of this status, including a change of only
 	// waiting or background, and strictly increases across changes of one
-	// workspace. Every KIND_WORKSPACE event carries it as ts_unix_ms, so a
-	// client keeps whichever of a fetched status and an event is newer.
+	// workspace. KIND_WORKSPACE events for this workspace carry it as
+	// ts_unix_ms. Versions of different workspaces are independent.
 	UpdatedAtUnixMs int64 `protobuf:"varint,11,opt,name=updated_at_unix_ms,json=updatedAtUnixMs,proto3" json:"updated_at_unix_ms,omitempty"`
 	unknownFields   protoimpl.UnknownFields
 	sizeCache       protoimpl.SizeCache
@@ -288,7 +294,7 @@ var File_circus_v1_workspace_proto protoreflect.FileDescriptor
 
 const file_circus_v1_workspace_proto_rawDesc = "" +
 	"\n" +
-	"\x19circus/v1/workspace.proto\x12\tcircus.v1\x1a\x16circus/v1/device.proto\"\xc8\x05\n" +
+	"\x19circus/v1/workspace.proto\x12\tcircus.v1\x1a\x16circus/v1/device.proto\"\xd8\x05\n" +
 	"\x0fWorkspaceStatus\x126\n" +
 	"\x05state\x18\x01 \x01(\x0e2 .circus.v1.WorkspaceStatus.StateR\x05state\x12<\n" +
 	"\awaiting\x18\x02 \x01(\x0e2\".circus.v1.WorkspaceStatus.WaitingR\awaiting\x12\x16\n" +
@@ -303,13 +309,15 @@ const file_circus_v1_workspace_proto_rawDesc = "" +
 	"\ferror_detail\x18\t \x01(\tR\verrorDetail\x12:\n" +
 	"\x1aattempt_started_at_unix_ms\x18\n" +
 	" \x01(\x03R\x16attemptStartedAtUnixMs\x12+\n" +
-	"\x12updated_at_unix_ms\x18\v \x01(\x03R\x0fupdatedAtUnixMs\"i\n" +
+	"\x12updated_at_unix_ms\x18\v \x01(\x03R\x0fupdatedAtUnixMs\"y\n" +
 	"\x05State\x12\x15\n" +
 	"\x11STATE_UNSPECIFIED\x10\x00\x12\x11\n" +
 	"\rSTATE_PENDING\x10\x01\x12\x13\n" +
 	"\x0fSTATE_PREPARING\x10\x02\x12\x0f\n" +
 	"\vSTATE_READY\x10\x03\x12\x10\n" +
-	"\fSTATE_FAILED\x10\x04\"n\n" +
+	"\fSTATE_FAILED\x10\x04\x12\x0e\n" +
+	"\n" +
+	"STATE_NONE\x10\x05\"n\n" +
 	"\aWaiting\x12\x17\n" +
 	"\x13WAITING_UNSPECIFIED\x10\x00\x12\x1a\n" +
 	"\x16WAITING_DEVICE_OFFLINE\x10\x01\x12\x1b\n" +

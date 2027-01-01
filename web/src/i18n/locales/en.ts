@@ -2316,6 +2316,7 @@ export const en = {
     // When the device sent no words of its own.
     startFailedUnknown: "The device couldn't start the shell.",
     // Created, but its shell ended before the tab showed it.
+    sessionMoved: "The terminal closed because the draft moved to another location.",
     endedAtStart: "Its shell ended as it started.",
     sessionGone: "The session is gone.",
     // The terminal's code couldn't be loaded (a page older than the server's release).

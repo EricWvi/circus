@@ -73,6 +73,7 @@ type WorkspaceCursor struct {
 }
 
 type WorkspaceNotice struct {
+	Draft     bool // Publish to watchers without waking a worker or preparing snapshots.
 	SessionID string
 	Seq       int64 // zero for an ephemeral update
 }

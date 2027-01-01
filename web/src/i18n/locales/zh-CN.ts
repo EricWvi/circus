@@ -2102,6 +2102,7 @@ export const zhCN = {
     starting: "正在启动",
     startFailed: "终端没有启动",
     startFailedUnknown: "设备无法启动 shell。",
+    sessionMoved: "草稿移到了其他位置，终端已关闭。",
     endedAtStart: "它的 shell 刚启动就结束了。",
     sessionGone: "会话已不存在。",
     viewFailed: "无法显示终端：它的代码没有加载。",

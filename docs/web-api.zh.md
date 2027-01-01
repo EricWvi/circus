@@ -6,15 +6,33 @@
 
 用户侧 Connect API 认证浏览器会话 cookie，使用与 ProjectService 相同的 Origin 规则。用于 CLI 的 Bearer 凭据稍后再说。AuthService.UpdateSettings 要求浏览器会话，并更新该用户上提供的字段。它接受可选的 `developer_mode`、`auto_archive_days`、`display_name` 和外观设置（`theme`、`language`、`code_font_family`、`code_font_size`、`ui_size`、`content_size`），并返回更新后的 User。空请求、超出 0、7、14、30 和 90 的天数值、未指定的枚举值、超出 10 到 24 的代码字号，或者未去掉首尾空白、含控制字符、超过 128 个码点的代码字体名，都返回 INVALID_ARGUMENT。零禁用自动归档。新用户和现有用户默认 14 天，主题和语言跟随系统，代码字体为默认字体、14 px，界面字号和内容字号为中。
 
+**草稿会话**是发送第一条消息前用来承载终端、会话文件和附件的主会话。服务器用 `Session.draft` 标记草稿。每名用户在每个项目里最多有一个草稿。草稿有自动生成的名称，占用一个会话名额。它始终已读且空闲，没有 worker 租约、Ledger 快照或记忆快照，响应里也没有 `Session.ledger`。
+
+- `GetDraftSession(project_id)` 返回调用者的草稿及其配置。项目没有草稿时，响应省略 `session`。
+- `CreateDraftSession` 要求提供 `project_id` 和 `model`。模型决定草稿暂用的 agent 种类。省略 `location_index` 时使用项目的 `last_used_location`。并发请求返回同一个草稿。`existing` 为真时，已有草稿保留原来的模型和位置。
+- 对普通会话调用 `MoveDraftSession(session_id, location_index)` 会返回 FAILED_PRECONDITION。必须提供位置索引。省略时，服务器在关闭任何终端前就会对 `location_index` 返回 INVALID_ARGUMENT。零表示第一个位置。选择当前位置时什么也不变。换位置时，控制面先从登记表中移除终端，并通知 daemon 停止它们，随后更改设备、启动目录和本机模式，无需等待进程退出。写入失败时草稿仍在原位置，已经关闭的终端不会恢复。
+
+创建草稿或把它移到默认位置时，服务器会准备该位置的工作区。设备可以离线，但必须仍属于调用者。这两个操作都不会改变 `last_used_location`。用草稿 ID 调用 `WatchSession` 可以跟踪工作区准备进度。它会推送与普通会话相同的 `KIND_WORKSPACE` 事件。草稿转为普通会话后，持久事件仍保留在会话视图里。这些事件不会启动 worker，也不会把草稿标为未读。
+
+每次实际移动都会记录一条持久的 `KIND_WORKSPACE` 事件。移到默认位置时，事件报告目标工作区的当前状态，即使工作区已存在。移到显式路径时，事件载荷为 `{"state":"none"}`，`GetSession` 省略 `workspace`。客户端收到这条事件后应清除原工作区状态。每个工作区独立维护版本时间，因此跨位置时应按事件序号确定先后。
+
+发送第一条消息时，先带上 `draft_session_id` 调用 `CreateSession`，再调用 `SendMessage`。指定的草稿不存在或不属于调用者的这个项目时，服务器返回 NOT_FOUND。所选位置必须与草稿的设备和目录一致，否则服务器在 `location_index` 字段上返回 FAILED_PRECONDITION。要换位置，先移动草稿。
+
+服务器执行创建会话的常规检查，跳过会话数量上限检查。它在原记录上应用请求中的配置、指定的 worker 和编排者设置，清除 `draft`，把创建时间和最后活动时间设为当前时间，并按常规准备快照。会话保留原来的 ID、名称、工作区、终端和附件。使用相同的 `client_request_id` 和匹配的设置重试会返回这个会话。即使随后发送消息失败，会话仍然可见。
+
+`GetSession` 和 `DeleteSession` 都接受草稿 ID。关闭草稿时可以给 `DeleteSession` 设置 `draft_only`。服务器在标记删除的事务里检查草稿标记。如果另一个标签页已经把草稿转为普通会话，调用会返回 FAILED_PRECONDITION，并保留该会话。删除项目也会删除草稿。
+
+普通和已归档会话列表、Library 的会话存储列表和团队列表都不显示草稿。发送同伴消息、读取会话或指派 issue 负责人时，按名称找不到草稿。对草稿调用 `SendMessage`、`UpdateSession`、`SetSessionsArchived` 或 `SetSessionsRead` 会返回 FAILED_PRECONDITION。批量操作中含有草稿时，整批失败。
+
 CreateSession 要求调用者的一个项目以及用户存储的模型报告中的一个模型。省略的 `location_index` 使用项目的 `last_used_location`。控制面从该位置填充 `config.device` 和 `config.cwd`，并要求请求中这两个字段为空。它决定 `config.local`，如果请求将其设为 true 则对该字段返回 INVALID_ARGUMENT。模型决定会话的 kind。提供的 `config.agent` 必须与其匹配。
 
-`CreateSession.orchestrator` 为主会话启用 agent 管理工具和提示。该值在创建时固定，并通过 `Session.orchestrator` 返回。所有主会话都可使用 `team`、`session_send` 和 `session_read`。Agent 会话始终返回 `orchestrator=false`。
+`CreateSession.orchestrator` 为主会话启用 agent 管理工具和提示。服务器通过 `Session.orchestrator` 返回该值。`CreateSession` 成功后，设备、本机模式、agent 种类和编排者标记就固定下来，草稿转为普通会话时也是如此。所有普通主会话都可使用 `team`、`session_send` 和 `session_read`。Agent 会话始终返回 `orchestrator=false`。
 
 未 pin 的会话使用共享的[本机模式](wire/sessions.zh.md#本机模式)放置规则。Claude Code 接受显式的 `pinned_worker_id`，并在 worker 与会话设备同机时选择本机模式。Codex 拒绝非空的 worker pin。空权限模式为 Claude Code 选择 `auto`，为 Codex 选择 `full-access`。两种主会话都接受 `config.speed`，默认为 `standard`。额外档位包括 `fast` 和 Codex 的 `ultrafast`。速度和推理强度必须同时符合某个可用 worker 对该模型上报的 `supported_speeds` 和 `supported_efforts`。
 
 修改 `permission_mode` 或 `speed` 时立即调用 `UpdateSession`。Agent 会话对任一字段返回 INVALID_ARGUMENT。SendMessage 可同时携带模型、推理强度和速度。三者都省略时保留当前设置。切换到不支持当前速度的模型时回到 Standard。只指定模型或显式传入空 effort 时，使用与创建会话相同的起始档位。Codex 优先使用模型支持的默认档。两种模型随后都优先使用支持的 `medium`，否则取支持列表中的第一档。列表为空时请省略 effort，服务端内部使用 `medium`。SessionConfig 返回用户选择和可选的 `effective_permission_mode`、`effective_speed`。生效值缺失时显示选择值。收到临时事件 `KIND_SETTINGS`（`{}`）时刷新。CLI 改写选择或目录不再支持原设置时，持久事件 `KIND_SETTING_CHANGED` 记录 `setting`、`chosen`、`effective` 和可选的 `reason`。
 
-本机模式和任何显式 pin 在创建时固定。带 config 的响应报告 `config.local`。`Session.pinned_worker_id` 对已 pin 的 Claude Code 会话包含显式 worker ID，对任一 kind 的未 pin 会话为空。
+`CreateSession` 会确定本机模式和显式指定的 worker，草稿转为普通会话时也是如此。带 config 的响应报告 `config.local`。`Session.pinned_worker_id` 对已 pin 的 Claude Code 会话包含显式 worker ID，对任一 kind 的未 pin 会话为空。
 
 授权：会话属于拥有其项目的 Web 用户。每次调用都在其所授权写入的事务中，通过调用者的一个项目解析会话（对于 ResolveApproval，是审批的会话），其他情况返回 NOT_FOUND，包括其他用户项目的会话。带 project_id 的 ListSessions 首先要求调用者的该项目（否则 NOT_FOUND）；没有它时，存储列出调用者拥有的每个项目的会话。存储错误映射为固定消息：NOT_FOUND；只读会话、未合并的 Ledger 变更或无效恢复为 FAILED_PRECONDITION；会话、输入和流上限为 RESOURCE_EXHAUSTED；以不同数据复用 client_msg_id 或 client_request_id 为 ALREADY_EXISTS；存储忙碌为 UNAVAILABLE；请求结束为 CANCELED 或 DEADLINE_EXCEEDED；否则为 INTERNAL。参数错误是 INVALID_ARGUMENT，并带一个 `google.rpc.BadRequest` 字段违规，指明请求字段。
 
@@ -30,7 +48,7 @@ CreateSession 要求一个 1 到 128 字节的 client_request_id，在项目内�
 | 创建或合并审批的 RequestApproval（worker 链路） | `KIND_APPROVAL_PENDING`（边界） | `{"approval_id","kind":"tool"\|"question","tool","device","tool_use_id","display","reason"}`，问题还会加 `"input_json"`（见 [APPROVAL_PENDING](wire/turns.zh.md#worker-事件载荷)）。合并的工具调用携带 `merged: true`、原审批 ID 和新调用 ID。不同的原生条目 ID 通过 `codex_item_id` 传递 |
 | 解析待处理审批的 ResolveApproval | `KIND_APPROVAL_RESOLVED`（边界） | `{"approval_id","state":"approved"\|"denied"}`。QUESTION 审批记录 `{"approval_id","kind":"question","state":"answered","answers":[{"question","selected","other"}],"input_id"}`，其中 `input_id` 是同一事务中写入的 `KIND_ANSWER` 输入（worker 用该 uuid 推送它，因此该回答的 `USER` 视图事件具有 `uuid` = `input_id`），或者 `{"approval_id","kind":"question","state":"dismissed"}`。回答一个不再待处理且未被回答的问题（已关闭、被取代，或因变为只读而过期）会返回 FAILED_PRECONDITION 且不记录任何内容；重复回答或关闭，或关闭一个已回答的问题，都是幂等的空操作 |
 | 新的同步提问取代待答的同步提问（QUESTION） | `KIND_APPROVAL_RESOLVED`（边界），每个被取代的审批一个，位于新审批的 `APPROVAL_PENDING` 之前 | `{"approval_id","kind":"question","state":"superseded"}` |
-| 工作区准备状态改变 | `KIND_WORKSPACE`（边界） | `{"state","waiting","device","path","repo_url","background","action","error","error_detail"}`。仅限于等待原因或后台标志的变化是短暂的。每个事件时间戳等于 `WorkspaceStatus.updated_at_unix_ms` 报告的工作区版本。 |
+| 工作区准备状态改变或草稿移动 | `KIND_WORKSPACE`（边界） | `{"state","waiting","device","path","repo_url","background","action","error","error_detail"}`。仅限于等待原因或后台标志的变化是短暂的。时间戳等于 `WorkspaceStatus.updated_at_unix_ms` 报告的工作区版本。`{"state":"none"}` 使用移动时间。 |
 | ReportKeepalive | `KIND_KEEPALIVE` | `{"outcome","ttl","input_tokens","cache_read_tokens","cache_creation_tokens","context_tokens","duration_ms","message"}`。当报告没有 fork 用量时省略它。 |
 | 会话记录达到存储上限或 Codex 线程丢失 | `KIND_SESSION_STATE`（边界） | `{"state":"read_only","reason":"transcript_full"}` 或 `{"state":"read_only","reason":"codex_thread_lost"}`。在此之前，每条待批工具请求和待答问题都会收到一个 `APPROVAL_RESOLVED` 事件，内容为 `{"approval_id","kind":"tool"\|"question","state":"expired"}`。删除时同样记录这些事件。 |
 
@@ -73,9 +91,13 @@ WatchSession 严格重放 after_seq 之后的持久事件，然后流式发送�
 
 SetSessionsArchived 接受 1 到 1000 个不同的会话 ID。它通过项目检查所有权并原子地应用整批。缺失、外来或正在删除的会话会使该批返回 NOT_FOUND。重复请求的状态会保留时间戳。归档设置 `archived_at`，取消归档清除它并记录 `unarchived_at` 供内部使用。该 RPC 保持最后活动和会话状态不变。客户端会重新获取会话和列表归档状态。被清除的保活开关还会发出一个实时的 `KIND_CACHE` 快照。
 
-SetSessionsRead 使用相同的批大小、不同 ID 和所有权规则。它在每种会话状态下都有效。标记已读会清除 `unread` 并把 `read_seq` 移到最新的持久 seq，包括对已经已读的会话。把已读会话标记为未读会设置 `unread` 并把 `read_seq` 移到最后一个 TURN_STARTED seq 减一，如果没有轮次则移到零。重复标记未读会保留其位置。已读更改不发出实时事件，并保持活动和归档状态不变。轮次关闭、新的审批或问题，以及向 BROKEN 的转换会在各自事务中设置 `unread` 并保留 `read_seq`。现有会话初始为已读，直到其最后一个持久事件。
+SetSessionsRead 使用相同的批大小、不同 ID 和所有权规则。它适用于普通会话的所有状态。标记已读会清除 `unread` 并把 `read_seq` 移到最新的持久 seq，包括对已经已读的会话。把已读会话标记为未读会设置 `unread` 并把 `read_seq` 移到最后一个 TURN_STARTED seq 减一，如果没有轮次则移到零。重复标记未读会保留其位置。已读更改不发出实时事件，并保持活动和归档状态不变。轮次关闭、新的审批或问题，以及向 BROKEN 的转换会在各自事务中设置 `unread` 并保留 `read_seq`。现有会话初始为已读，直到其最后一个持久事件。
 
-每日任务在冷存储之前应用自动归档，包括在补跑时。它在早于用户设置的符合条件的会话上设置 `archived_at`，时间从最后活动和最后一次取消归档中较晚者算起。它跳过已归档、正在删除、正在运行、排队中和未读的会话，以及有待处理审批或打开 WatchSession 流的会话。归档在清除开关时发出一个实时的 `KIND_CACHE` 快照。
+创建草稿、把草稿移到不同位置、成功打开终端或添加附件时，服务器都会把草稿的最后活动时间（`last_activity_at`）设为当前时间。上传附件在提交成功时计入活动，把会话文件保存为附件也算一次活动。API 用 `last_activity_at_unix_ms` 返回这个时间。
+
+每日任务和补跑都会先检查草稿。草稿的最后活动时间距今超过七天且没有存活终端时，任务才会删除它和它的附件。设备还必须在线，并已在当前连接上报告终端。设备一直离线，清理就会一直推迟。关闭自动归档也不影响这项清理。草稿不参与自动归档和冷存储。
+
+任务随后在早于用户设置的符合条件的普通会话上设置 `archived_at`，时间从最后活动和最后一次取消归档中较晚者算起。它跳过已归档、正在删除、正在运行、排队中和未读的会话，以及有待处理审批、存活终端或打开的 WatchSession 流的会话。归档在清除开关时发出一个实时的 `KIND_CACHE` 快照。
 
 30 天后，冷存储在 transcript 和持久视图事件中替换用户内联图片和工具输出。对于 Codex，这涵盖 `codex-rollout` 中的原始输出，包括已完成条目和压缩检查点中的副本，以及 `CODEX_ITEM` 视图事件中的输出。已清除的 rollout 记录保留其 schema 和标识符，以便 worker 能重新加载它们。同一任务随后还会清除会话附件的内容（见[会话附件](#会话附件)）。
 
@@ -167,6 +189,8 @@ Cache-Control: no-store
 所有会话文件请求都要求所有者的浏览器登录会话，且主会话未归档、工作目录已就绪、设备在线。RPC 用 `google.rpc.ErrorInfo` 报告原因。HTTP 错误使用纯文本和 `Circus-Error-Reason`。参数无效返回 400，权限不足返回 403，会话或路径不存在返回 404，前置条件不满足返回 409，设备不可用或超时返回 503。查询槽位已满时返回 `RESOURCE_EXHAUSTED`（429）和 `FILES_BUSY`。详见[会话文件](features/files.zh.md)。
 
 ## 交互式终端
+
+草稿和普通主会话按相同规则使用终端。移动草稿时，每个终端都以 `TerminalClosed.REASON_SESSION_MOVED` 为原因关闭。草稿在原位置转为普通会话时，已有终端继续运行。
 
 [TerminalService](../proto/circus/v1/terminal.proto) 使用浏览器会话 Cookie。`CreateTerminal` 接收主会话 ID 和列数、行数。可选的 `client_request_id` 最多包含 64 个 ASCII 字母、数字、下划线或连字符。在同一会话中用它重试会等待首次启动完成或返回仍在运行的同一个终端，即使重试时指定了其他目录。调用会等到 shell 启动后才返回终端。
 

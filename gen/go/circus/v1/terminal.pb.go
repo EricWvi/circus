@@ -35,6 +35,8 @@ const (
 	// The daemon process that ran it exited (a restart, an update).
 	TerminalClosed_REASON_DAEMON_EXITED TerminalClosed_Reason = 5
 	TerminalClosed_REASON_UNKNOWN       TerminalClosed_Reason = 6
+	// MoveDraftSession changed the location of the draft it belonged to.
+	TerminalClosed_REASON_SESSION_MOVED TerminalClosed_Reason = 7
 )
 
 // Enum value maps for TerminalClosed_Reason.
@@ -47,6 +49,7 @@ var (
 		4: "REASON_SESSION_DELETED",
 		5: "REASON_DAEMON_EXITED",
 		6: "REASON_UNKNOWN",
+		7: "REASON_SESSION_MOVED",
 	}
 	TerminalClosed_Reason_value = map[string]int32{
 		"REASON_UNSPECIFIED":      0,
@@ -56,6 +59,7 @@ var (
 		"REASON_SESSION_DELETED":  4,
 		"REASON_DAEMON_EXITED":    5,
 		"REASON_UNKNOWN":          6,
+		"REASON_SESSION_MOVED":    7,
 	}
 )
 
@@ -1426,12 +1430,12 @@ const file_circus_v1_terminal_proto_rawDesc = "" +
 	"\x0eTerminalOpened\x12/\n" +
 	"\bterminal\x18\x01 \x01(\v2\x13.circus.v1.TerminalR\bterminal\"B\n" +
 	"\x0fTerminalUpdated\x12/\n" +
-	"\bterminal\x18\x01 \x01(\v2\x13.circus.v1.TerminalR\bterminal\"\xb8\x02\n" +
+	"\bterminal\x18\x01 \x01(\v2\x13.circus.v1.TerminalR\bterminal\"\xd2\x02\n" +
 	"\x0eTerminalClosed\x12\x1f\n" +
 	"\vterminal_id\x18\x01 \x01(\tR\n" +
 	"terminalId\x128\n" +
 	"\x06reason\x18\x02 \x01(\x0e2 .circus.v1.TerminalClosed.ReasonR\x06reason\x12\x1b\n" +
-	"\texit_code\x18\x03 \x01(\x05R\bexitCode\"\xad\x01\n" +
+	"\texit_code\x18\x03 \x01(\x05R\bexitCode\"\xc7\x01\n" +
 	"\x06Reason\x12\x16\n" +
 	"\x12REASON_UNSPECIFIED\x10\x00\x12\x11\n" +
 	"\rREASON_CLOSED\x10\x01\x12\x11\n" +
@@ -1439,7 +1443,8 @@ const file_circus_v1_terminal_proto_rawDesc = "" +
 	"\x17REASON_SESSION_ARCHIVED\x10\x03\x12\x1a\n" +
 	"\x16REASON_SESSION_DELETED\x10\x04\x12\x18\n" +
 	"\x14REASON_DAEMON_EXITED\x10\x05\x12\x12\n" +
-	"\x0eREASON_UNKNOWN\x10\x06\"s\n" +
+	"\x0eREASON_UNKNOWN\x10\x06\x12\x18\n" +
+	"\x14REASON_SESSION_MOVED\x10\a\"s\n" +
 	"\x0eTerminalOutput\x12\x1f\n" +
 	"\vterminal_id\x18\x01 \x01(\tR\n" +
 	"terminalId\x12\x16\n" +

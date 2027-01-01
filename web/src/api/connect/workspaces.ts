@@ -27,6 +27,7 @@ const states: Record<WorkspaceStatus_State, WorkspaceState> = {
   [WorkspaceStatus_State.PREPARING]: "preparing",
   [WorkspaceStatus_State.READY]: "ready",
   [WorkspaceStatus_State.FAILED]: "failed",
+  [WorkspaceStatus_State.NONE]: "none",
 }
 
 const waitings: Record<WorkspaceStatus_Waiting, WorkspaceWaiting> = {

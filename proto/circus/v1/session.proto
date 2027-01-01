@@ -34,6 +34,10 @@ service SessionService {
   rpc SetSessionsRead(SetSessionsReadRequest) returns (SetSessionsReadResponse);
   rpc RecoverSession(RecoverSessionRequest) returns (RecoverSessionResponse);
   rpc RetryWorkspace(RetryWorkspaceRequest) returns (RetryWorkspaceResponse);
+  // The three calls below are for a project's draft session (Session.draft).
+  rpc GetDraftSession(GetDraftSessionRequest) returns (GetDraftSessionResponse);
+  rpc CreateDraftSession(CreateDraftSessionRequest) returns (CreateDraftSessionResponse);
+  rpc MoveDraftSession(MoveDraftSessionRequest) returns (MoveDraftSessionResponse);
 }
 
 // SessionConfig is reused unchanged when creating a session and acquiring it.
@@ -42,7 +46,8 @@ service SessionService {
 message SessionConfig {
   // User-unique device name (at most 128 bytes). In both local and remote
   // mode each main session uses exactly one device. Its agents inherit that
-  // device. Neither the main session nor its agents can change it.
+  // device. A draft can change devices when it moves. The device is
+  // fixed once the session is no longer a draft.
   string device = 1;
   // Session start directory, at most 4 KiB. A runnable lease supplies an
   // absolute device path. Before a default workspace is READY, the Web API
@@ -83,8 +88,9 @@ message SessionConfig {
   string permission_mode = 4;
   // Local mode: the worker runs the agent's built-in tools on the machine
   // of the session's device, starting in cwd. The control plane sets
-  // local at creation and never changes it; CreateSession refuses it set
-  // by the client. A local session is later scheduled only on the worker
+  // local when a draft is created or moved. CreateSession chooses the
+  // final mode, including when it turns a draft into a session, and
+  // refuses a client setting. A local session runs only on the worker
   // local to the device; a remote one on any worker of the user.
   // A worker is local to a device while the worker is connected, its
   // machine_id equals the device's (that of the device's live connection
@@ -124,8 +130,8 @@ message SessionConfig {
   // it, Claude Code). CreateSession refuses a model no provider of
   // the user offers (INVALID_ARGUMENT with field "config.model"), and a
   // set agent that differs from the derived kind (field "config.agent");
-  // UNSPECIFIED is the usual request. It never changes, so a main
-  // session's later model changes stay within its kind. Offers require
+  // UNSPECIFIED is the usual request. CreateSession can replace a draft's
+  // agent kind. Later model changes stay within that kind. Offers require
   // this agent INSTALLED at the worker's target version and a provider of
   // the same kind.
   AgentKind agent = 6;
@@ -367,9 +373,42 @@ message Session {
   string parent_session_id = 26;
   // Set only for an agent.
   AgentInfo agent = 27;
-  // Fixed at creation. Only a main session can be an orchestrator.
+  // CreateSession fixes this flag, including when it turns a draft into
+  // a session. Only a main session can be an orchestrator.
   // Enables the agent tools and agent prompt.
   bool orchestrator = 30;
+  // A draft holds the tabs on a project's new session page before the
+  // first message. A user has at most one draft per project
+  // (CreateDraftSession). It is a main session row, so
+  // terminals, session files, attachments and WatchSession work on it.
+  // WatchSession delivers workspace events, which stay in the session's
+  // view when it becomes an ordinary session. A draft has these rules:
+  //   - no listing returns it: ListSessions (archived or not), the
+  //     Library's sessions, the agent tools' team list; no lookup by name
+  //     finds it (a peer message, reading a session, an issue's assignee);
+  //     GetSession returns it, for the Web to go to the new session page;
+  //   - it has no Ledger or memory snapshot (Session.ledger is unset), and
+  //     a default location's workspace is prepared when it is created or
+  //     moved there;
+  //   - it takes no message and runs no turn: SendMessage, UpdateSession,
+  //     SetSessionsArchived and SetSessionsRead on it are
+  //     FAILED_PRECONDITION; it is never unread, never archived and never
+  //     put in cold storage;
+  //   - MoveDraftSession changes its location, which nothing can for
+  //     another session;
+  //   - CreateSession with draft_session_id turns it into an ordinary
+  //     session in place, keeping its id, name, terminals and attachments;
+  //   - DeleteSession deletes it as any session; deleting its project
+  //     deletes it too. Creation, a change of location, opening a
+  //     terminal and adding an attachment set last_activity_at to now.
+  //     An upload counts when committed, as does saving a session file
+  //     as an attachment. The daily job deletes a draft only when its
+  //     last activity was more than 7 days ago, the device is connected
+  //     and has reported its terminals on the current connection, and
+  //     the draft has no live terminal.
+  // It counts toward the session cap. Its config.model is the one it was
+  // created with and says nothing until it becomes a session.
+  bool draft = 32;
 }
 
 // AgentInfo is what an agent session has beyond a session (D131).
@@ -623,10 +662,13 @@ message SessionEvent {
     // (AgentRequest.Create and Send), with "sender":"<main session name>"
     // and an empty client_msg_id.
     KIND_INPUT_ACCEPTED = 18;
-    // Recorded by the control plane only, for sessions with a workspace:
-    // its status changed. Durable for state changes; ephemeral (seq 0) when
-    // only waiting or background changed. ts_unix_ms equals the status's
-    // new updated_at_unix_ms. payload_json:
+    // The control plane records a durable event for each workspace state
+    // change and each move of a draft. A move to an explicit path sends
+    // {"state":"none"} at the time of the move and clears the old status.
+    // A move to a default location reports its current workspace, even
+    // if its version predates the previous location's. Changes to only
+    // waiting or background are ephemeral (seq 0). For a workspace,
+    // ts_unix_ms equals its updated_at_unix_ms. payload_json:
     // {"state","waiting","device","path","repo_url","background","action",
     // "error","error_detail"} with the lower-case names of WorkspaceStatus
     // values ("pending", "device_offline", "cloned", "not_empty", ...),
@@ -779,11 +821,78 @@ message CreateSessionRequest {
   string client_request_id = 5;
   reserved 6;
   reserved "provider_id";
-  // Fixed at creation. Only a main session can be an orchestrator.
+  // CreateSession fixes this flag, including when it turns a draft into
+  // a session. Only a main session can be an orchestrator.
   // Enables the agent tools and agent prompt.
   bool orchestrator = 7;
+  // Set: instead of inserting a session, turn this draft of the caller in
+  // project_id into it (NOT_FOUND when it is no such draft). The draft's
+  // row is rewritten with this request's config (the model and the agent
+  // kind it decides, effort, speed, permission_mode), pinned_worker_id and
+  // orchestrator, Session.draft is cleared, created_at and
+  // last_activity_at become now, and the Ledger and memory snapshots are
+  // set up as for a new session. The id, the name, the location, the
+  // workspace, the terminals and the attachments stay. location_index must
+  // name the draft's location (FAILED_PRECONDITION, field
+  // "location_index", otherwise: move the draft first). Everything else
+  // CreateSession checks is checked as without it, except the session cap
+  // (the draft already counts). A repeat with the same client_request_id
+  // returns the session as for any CreateSession.
+  optional string draft_session_id = 8;
 }
 message CreateSessionResponse {
+  Session session = 1;
+}
+
+// GetDraftSession returns the caller's draft in a project, with its config
+// as GetSession does.
+message GetDraftSessionRequest {
+  // Required: a project of the caller.
+  string project_id = 1;
+}
+message GetDraftSessionResponse {
+  // Unset when the project has no draft.
+  Session session = 1;
+}
+
+// CreateDraftSession creates the caller's draft in a project, or returns
+// the one that is there, as it is (its location and model are not changed
+// to the request's: compare, and use MoveDraftSession). Concurrent calls
+// return the same draft. The location's device must not be revoked; it may
+// be offline. Nothing else is started: no snapshot, no scheduling.
+message CreateDraftSessionRequest {
+  // Required: a project of the caller.
+  string project_id = 1;
+  // Index into the project's locations; unset uses the project's
+  // last_used_location, as CreateSession does. Creating a draft does not
+  // change last_used_location.
+  optional uint32 location_index = 2;
+  // Required, as SessionConfig.model at CreateSession: it decides the
+  // draft's agent kind until CreateSession with draft_session_id replaces
+  // both.
+  string model = 3;
+}
+message CreateDraftSessionResponse {
+  Session session = 1;
+  // The draft was there already.
+  bool existing = 2;
+}
+
+// MoveDraftSession changes a draft's location (FAILED_PRECONDITION for a
+// session that is not a draft). The control plane first drops the
+// draft's terminals (TerminalClosed.REASON_SESSION_MOVED) and tells
+// the daemon to stop them. Without waiting for the processes to exit,
+// it sets the device, start directory and local mode from the new
+// location and prepares the workspace if it is a default location.
+// Naming the current location changes nothing and ends no terminal.
+// The location's device must not be revoked.
+message MoveDraftSessionRequest {
+  string session_id = 1;
+  // Required: index into the project's locations. Zero selects the first
+  // location. Omitting the field is INVALID_ARGUMENT on "location_index".
+  optional uint32 location_index = 2;
+}
+message MoveDraftSessionResponse {
   Session session = 1;
 }
 
@@ -1039,6 +1148,10 @@ message StopBackgroundTaskResponse {}
 message DeleteSessionRequest {
   string session_id = 1;
   bool discard_ledger_changes = 2;
+  // Set: delete only if the session is still a draft. The check and
+  // deletion mark share a transaction. FAILED_PRECONDITION if another
+  // tab has turned it into a session or it was never a draft.
+  bool draft_only = 3;
 }
 message DeleteSessionResponse {}
 

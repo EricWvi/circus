@@ -63,7 +63,7 @@ const pendingApprovals = `SELECT COUNT(*) FROM session_approvals a WHERE a.sessi
 
 const asyncQuestion = `(a.kind = 'question' AND a.tool = '` + store.CodexAsyncQuestionTool + `')`
 
-const sessionCols = `orchestrator, issues, name, parent_session_id, agent_path, agent_shutdown_at, speed, agent_speed, agent_speed_reason,
+const sessionCols = `draft, orchestrator, issues, name, parent_session_id, agent_path, agent_shutdown_at, speed, agent_speed, agent_speed_reason,
 	effective_permission_mode, effective_speed, start_directory, session_id, user_id, claude_session_id, codex_thread_id, codex_thread_lost, state, device_id, model, permission_mode,
 	pinned_worker_id, turn_count, last_turn_outcome, interrupt_turn_no, previous_turn_interrupted, transcript_gap_turn_no, input_tokens, output_tokens,
 	cache_read_tokens, cache_create_tokens, cost_micro_usd, duration_ms, transcript_bytes, attachment_bytes, view_bytes,
@@ -87,7 +87,7 @@ func scanSession(s scanner) (store.Session, error) {
 	var speedReason string
 	c, a := &x.Cache, &x.Cache.Attempt
 	aInfo := &x.AgentInfo
-	err := s.Scan(&x.Orchestrator, &x.Issues, &x.Name, nullStr{&x.ParentSessionID}, &aInfo.Path, &aInfo.ShutdownAt, &x.Speed, &speedState, nullStr{&speedReason},
+	err := s.Scan(&x.Draft, &x.Orchestrator, &x.Issues, &x.Name, nullStr{&x.ParentSessionID}, &aInfo.Path, &aInfo.ShutdownAt, &x.Speed, &speedState, nullStr{&speedReason},
 		&x.EffectivePermissionMode, &x.EffectiveSpeed, &x.StartDirectory, &x.ID, &x.UserID, &x.ClaudeSessionID, &x.CodexThreadID, &aInfo.CodexThreadLost, &state, &x.DeviceID, nullStr{&x.Model},
 		nullStr{&x.PermissionMode}, nullStr{&x.PinnedWorkerID}, &x.TurnCount, nullStr{&outcome}, &x.InterruptTurnNo, &x.PreviousTurnInterrupted, &x.TranscriptGapTurnNo,
 		&x.Usage.InputTokens, &x.Usage.OutputTokens, &x.Usage.CacheReadInputTokens,
@@ -121,6 +121,14 @@ func scanSession(s scanner) (store.Session, error) {
 var getSessionSQL = fixedSQL(`SELECT ` + sessionCols + ` FROM sessions WHERE session_id = ?`)
 
 func (o *ops) getSession(ctx context.Context, id string, now int64) (store.Session, error) {
+	s, err := o.sessionRow(ctx, id, now)
+	if err == nil && s.Draft {
+		return store.Session{}, store.ErrNotFound
+	}
+	return s, err
+}
+
+func (o *ops) sessionRow(ctx context.Context, id string, now int64) (store.Session, error) {
 	return scanSession(o.q.QueryRow(ctx, getSessionSQL, now, id))
 }
 
@@ -133,7 +141,7 @@ func (o *ops) setState(ctx context.Context, id string, state store.SessionState,
 }
 
 var sessionByClientRequestIDQuery = fixedSQL(`SELECT ` + sessionCols + ` FROM sessions
-	WHERE project_id = ? AND client_request_id = ? AND deleting = 0`)
+	WHERE project_id = ? AND client_request_id = ? AND deleting = 0 AND draft = 0`)
 
 func (o *ops) GetSessionByClientRequestID(ctx context.Context, projectID, clientRequestID string, now int64) (store.Session, error) {
 	if err := store.CheckID("project id", projectID); err != nil {
@@ -152,11 +160,22 @@ func (o *ops) GetSessionByClientRequestID(ctx context.Context, projectID, client
 var insertSessionSQL = fixedSQL(`INSERT INTO sessions (session_id, user_id, claude_session_id, state, device_id,
 	model, permission_mode, pinned_worker_id, created_at, updated_at, project_id, last_activity_at,
 	client_request_id, location_index, workspace, local, effort, agent, initial_model, initial_effort,
-	name, parent_session_id, agent_path, start_directory, speed, initial_permission_mode, initial_speed, orchestrator, issues, effective_permission_mode, effective_speed)
-	VALUES (?,?,?,'idle',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+	name, parent_session_id, agent_path, start_directory, speed, initial_permission_mode, initial_speed, orchestrator, issues, effective_permission_mode, effective_speed, draft)
+	VALUES (?,?,?,'idle',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
 
 func (o *ops) CreateSession(ctx context.Context, s store.Session, maxSessions int) (store.SessionCreated, error) {
+	return o.createSession(ctx, s, maxSessions, false)
+}
+
+func (o *ops) PromoteDraftSession(ctx context.Context, s store.Session) (store.SessionCreated, error) {
+	return o.createSession(ctx, s, 0, true)
+}
+
+func (o *ops) createSession(ctx context.Context, s store.Session, maxSessions int, promote bool) (store.SessionCreated, error) {
 	var out store.SessionCreated
+	if promote && (s.Draft || s.ParentSessionID != "") || s.Draft && (s.ParentSessionID != "" || s.Orchestrator || s.PinnedWorkerID != "") {
+		return out, store.ErrInvalid
+	}
 	for _, c := range []struct{ what, v string }{
 		{"session id", s.ID}, {"user id", s.UserID}, {"project id", s.ProjectID}, {"claude session id", s.ClaudeSessionID}, {"device id", s.DeviceID},
 	} {
@@ -172,7 +191,7 @@ func (o *ops) CreateSession(ctx context.Context, s store.Session, maxSessions in
 		}
 	}
 	if s.ParentSessionID == "" {
-		if s.ClientRequestID == "" || s.Name != "" || s.AgentInfo != (store.AgentInfo{}) {
+		if (s.ClientRequestID == "") != s.Draft || s.Name != "" || s.AgentInfo != (store.AgentInfo{}) {
 			return out, store.ErrInvalid
 		}
 	} else {
@@ -219,7 +238,7 @@ func (o *ops) CreateSession(ctx context.Context, s store.Session, maxSessions in
 	if s.State != "" && s.State != store.SessionIdle {
 		return out, invalid("a new session starts idle, not %q", s.State)
 	}
-	if maxSessions < 1 {
+	if !promote && maxSessions < 1 {
 		return out, invalid("maxSessions must be positive")
 	}
 	if s.StartDirectory != "" {
@@ -243,11 +262,20 @@ func (o *ops) CreateSession(ctx context.Context, s store.Session, maxSessions in
 			if err := tx.checkAgentCapacity(ctx, s.ParentSessionID); err != nil {
 				return err
 			}
+		} else if s.Draft {
+			old, err := tx.GetDraftSession(ctx, s.UserID, s.ProjectID, s.CreatedAt)
+			if err == nil {
+				out.Session = old
+				return nil
+			}
+			if !isNotFound(err) {
+				return err
+			}
 		} else {
 			old, err := tx.GetSessionByClientRequestID(ctx, s.ProjectID, s.ClientRequestID, s.CreatedAt)
 			switch {
 			case err == nil:
-				if !old.MatchesCreate(&s.LocationIndex, s.PinnedWorkerID, s.Model, s.Effort, s.PermissionMode, s.Speed) || old.Agent != s.Agent || old.Orchestrator != s.Orchestrator {
+				if (promote && old.ID != s.ID) || !old.MatchesCreate(&s.LocationIndex, s.PinnedWorkerID, s.Model, s.Effort, s.PermissionMode, s.Speed) || old.Agent != s.Agent || old.Orchestrator != s.Orchestrator {
 					return fmt.Errorf("%w: client request %q was used for a different session", store.ErrExists, s.ClientRequestID)
 				}
 				out.Session = old
@@ -255,6 +283,19 @@ func (o *ops) CreateSession(ctx context.Context, s store.Session, maxSessions in
 			case !isNotFound(err):
 				return err
 			}
+		}
+		initialMode := s.PermissionMode
+		if s.Agent == store.AgentClaudeCode {
+			initialMode = cmp.Or(initialMode, "auto")
+		}
+		if promote {
+			if err := tx.rewriteDraft(ctx, s, initialMode); err != nil {
+				return err
+			}
+			var err error
+			out.Session, err = tx.GetSession(ctx, s.ID, s.CreatedAt)
+			out.Created = err == nil
+			return err
 		}
 		if _, err := tx.DeletedSessionOwner(ctx, s.ID); err == nil {
 			return fmt.Errorf("%w: session ID belongs to a recently deleted session", store.ErrExists)
@@ -272,15 +313,12 @@ func (o *ops) CreateSession(ctx context.Context, s store.Session, maxSessions in
 		if err != nil {
 			return err
 		}
-		initialMode := s.PermissionMode
-		if s.Agent == store.AgentClaudeCode {
-			initialMode = cmp.Or(initialMode, "auto")
-		}
+
 		if _, err := tx.exec(ctx, insertSessionSQL,
 			s.ID, s.UserID, s.ClaudeSessionID, s.DeviceID, nstr(s.Model), nstr(s.PermissionMode),
 			nstr(s.PinnedWorkerID), s.CreatedAt, s.CreatedAt, s.ProjectID, s.CreatedAt, nstr(s.ClientRequestID), s.LocationIndex, b2i(s.Workspace),
 			b2i(s.Local), s.Effort, string(s.Agent), s.Model, s.Effort,
-			name, nstr(s.ParentSessionID), s.AgentInfo.Path, s.StartDirectory, s.Speed, initialMode, s.Speed, s.Orchestrator, s.Issues, s.PermissionMode, s.Speed); err != nil {
+			name, nstr(s.ParentSessionID), s.AgentInfo.Path, s.StartDirectory, s.Speed, initialMode, s.Speed, s.Orchestrator, s.Issues, s.PermissionMode, s.Speed, s.Draft); err != nil {
 			return err
 		}
 		if _, err := tx.exec(ctx, `INSERT INTO session_leases (session_id) VALUES (?)`, s.ID); err != nil {
@@ -291,7 +329,7 @@ func (o *ops) CreateSession(ctx context.Context, s store.Session, maxSessions in
 				return err
 			}
 		}
-		out.Session, err = tx.getSession(ctx, s.ID, s.CreatedAt)
+		out.Session, err = tx.GetSessionIncludingDraft(ctx, s.ID, s.CreatedAt)
 		out.Created = err == nil
 		return err
 	})
@@ -326,7 +364,7 @@ func (o *ops) GetSessions(ctx context.Context, sessionIDs []string, now int64) (
 	if err := store.CheckIDs("session id", sessionIDs); err != nil {
 		return nil, err
 	}
-	query := `SELECT ` + sessionCols + ` FROM sessions WHERE session_id IN (` + placeholders(len(sessionIDs)) + `) AND deleting = 0`
+	query := `SELECT ` + sessionCols + ` FROM sessions WHERE session_id IN (` + placeholders(len(sessionIDs)) + `) AND deleting = 0 AND draft = 0`
 	rows, err := o.q.QueryContext(ctx, query, append([]any{now}, anys(sessionIDs)...)...)
 	if err != nil {
 		return nil, mapErr(err)
@@ -432,7 +470,7 @@ func (o *ops) SaveSettings(ctx context.Context, s store.Session) error {
 		return store.ErrInvalid
 	}
 	n, err := o.exec(ctx, `UPDATE sessions SET permission_mode = ?, speed = ?,
-  effective_permission_mode = ?, effective_speed = ? WHERE session_id = ? AND parent_session_id IS NULL`,
+  effective_permission_mode = ?, effective_speed = ? WHERE session_id = ? AND parent_session_id IS NULL AND draft = 0`,
 		nstr(s.PermissionMode), s.Speed, s.EffectivePermissionMode, s.EffectiveSpeed, s.ID)
 	if err == nil && n == 0 {
 		return store.ErrInvalid
@@ -447,7 +485,7 @@ func (o *ops) SetSessionTitle(ctx context.Context, sessionID, title string) erro
 	if title == "" || len(title) > store.MaxSessionTitleBytes {
 		return invalid("title must be 1..%d bytes", store.MaxSessionTitleBytes)
 	}
-	n, err := o.exec(ctx, `UPDATE sessions SET title = ? WHERE session_id = ? AND deleting = 0`, title, sessionID)
+	n, err := o.exec(ctx, `UPDATE sessions SET title = ? WHERE session_id = ? AND deleting = 0 AND draft = 0`, title, sessionID)
 	if err == nil && n == 0 {
 		return store.ErrNotFound
 	}
@@ -537,12 +575,15 @@ func (o *ops) updateOwnedSessions(ctx context.Context, webUserID string, session
 		AND project_id IN (SELECT id FROM projects WHERE user_id = ? AND deleting = 0)`
 	args := append(anys(sessionIDs), webUserID)
 	return o.atomic(ctx, func(tx *ops) error {
-		var count int
-		if err := tx.q.QueryRow(ctx, `SELECT COUNT(*) FROM sessions`+scope, args...).Scan(&count); err != nil {
+		var count, drafts int
+		if err := tx.q.QueryRow(ctx, `SELECT COUNT(*), coalesce(sum(draft),0) FROM sessions`+scope, args...).Scan(&count, &drafts); err != nil {
 			return mapErr(err)
 		}
 		if count != len(sessionIDs) {
 			return store.ErrNotFound
+		}
+		if drafts > 0 {
+			return store.ErrDraft
 		}
 		return update(tx, scope, args)
 	})
@@ -560,6 +601,9 @@ func (o *ops) ListSessions(ctx context.Context, f store.SessionFilter) ([]store.
 	}
 	if err := store.CheckOptionalID("web user id", f.WebUserID); err != nil {
 		return nil, err
+	}
+	if f.DraftsOnly && (f.Runnable || f.IncludeDrafts) {
+		return nil, invalid("conflicting draft session filters")
 	}
 	if f.Now == 0 {
 		return nil, invalid("ListSessions needs a time")
@@ -588,6 +632,11 @@ func (o *ops) ListSessions(ctx context.Context, f store.SessionFilter) ([]store.
 
 func listSessionsQuery(f store.SessionFilter) (string, []any) {
 	var where []string
+	if f.DraftsOnly {
+		where = append(where, "draft = 1")
+	} else if !f.IncludeDrafts || f.Runnable {
+		where = append(where, "draft = 0")
+	}
 	if !f.IncludeDeleting {
 		where = append(where, "deleting = 0")
 	}
@@ -885,7 +934,7 @@ func (o *ops) DeleteSession(ctx context.Context, sessionID string, now int64) er
 
 // deletable returns the session when DeleteSession's preconditions hold.
 func (o *ops) deletable(ctx context.Context, sessionID string, now int64) (store.Session, error) {
-	s, err := o.getSession(ctx, sessionID, now)
+	s, err := o.sessionRow(ctx, sessionID, now)
 	if err != nil {
 		return s, err
 	}

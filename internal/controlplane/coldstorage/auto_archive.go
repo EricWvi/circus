@@ -2,12 +2,41 @@ package coldstorage
 
 import (
 	"context"
+	"time"
 
 	"github.com/EricWvi/circus/internal/controlplane/sessions"
 	"github.com/EricWvi/circus/internal/store"
 )
 
 const autoArchiveUserPageSize = 100
+
+func (m *Manager) expireDrafts(ctx context.Context, now time.Time) {
+	if m.deleteDraft == nil {
+		return
+	}
+	before := now.Add(-7 * 24 * time.Hour).UnixMilli()
+	filter := store.SessionFilter{DraftsOnly: true, Oldest: true, Now: now.UnixMilli(), Limit: candidateBatch}
+	for ctx.Err() == nil {
+		rows, err := m.st.ListSessions(ctx, filter)
+		if err != nil {
+			m.log.WarnContext(ctx, "could not list drafts", "error", err)
+			return
+		}
+		for _, row := range rows {
+			if row.LastActivityAt >= before || ctx.Err() != nil {
+				return
+			}
+			if err := m.deleteDraft(ctx, row.ID, before); err != nil {
+				m.log.WarnContext(ctx, "could not delete draft", "session_id", row.ID, "error", err)
+			}
+		}
+		if len(rows) < filter.Limit {
+			return
+		}
+		last := rows[len(rows)-1]
+		filter.After = &store.SessionCursor{LastActivityAt: last.LastActivityAt, ID: last.ID}
+	}
+}
 
 func (m *Manager) autoArchive(ctx context.Context, now int64, watching func(string) bool) {
 	var after string

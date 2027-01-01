@@ -6,12 +6,14 @@
 
 两个设置决定谁拿到什么：
 
-- **编排者**（按会话，建会话时定格，新建会话框里默认勾选）：只有编排者主会话能运行 agent。agent 永远不是编排者。
+- 只有启用**编排者**的主会话能运行 agent。新建会话框默认勾选这个选项。`CreateSession` 在创建普通会话或将草稿转为普通会话时确定这个设置。agent 永远不是编排者。
 - **Ledger 与 Issue**（按项目，`Project.ledger_and_issues`）：会话在创建时定格。打开时会话拿到 Ledger 快照（见 [ledger.zh.md](ledger.zh.md)）和 issue 工具；关闭时两者都没有。开关关着时，控制面拒绝 issue 操作，开关打开时建的会话也一样；Web 隐藏 issue 页和 Ledger 页。数据保留。
 
 其余部分见：协议在 [wire/worker-link.zh.md，"worker 链路上的 agent"](../wire/worker-link.zh.md#worker-链路上的-agent)，worker 一侧在 [worker/DESIGN.md](../../worker/DESIGN.md)（英文）。
 
 ## 工具
+
+草稿是发送第一条消息前承载标签页的主会话。它在转为普通会话时确定编排者和项目设置。在此之前，`team` 不列出它，`session_send`、`session_read` 和指派 issue 负责人时也都无法按名称找到它。
 
 所有工具都来自 worker 的 `circus` MCP 服务器（`worker/src/agent-tools.ts`、`worker/src/issue-tools.ts`）。
 

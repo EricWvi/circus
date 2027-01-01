@@ -78,6 +78,15 @@ const (
 	// SessionServiceRetryWorkspaceProcedure is the fully-qualified name of the SessionService's
 	// RetryWorkspace RPC.
 	SessionServiceRetryWorkspaceProcedure = "/circus.v1.SessionService/RetryWorkspace"
+	// SessionServiceGetDraftSessionProcedure is the fully-qualified name of the SessionService's
+	// GetDraftSession RPC.
+	SessionServiceGetDraftSessionProcedure = "/circus.v1.SessionService/GetDraftSession"
+	// SessionServiceCreateDraftSessionProcedure is the fully-qualified name of the SessionService's
+	// CreateDraftSession RPC.
+	SessionServiceCreateDraftSessionProcedure = "/circus.v1.SessionService/CreateDraftSession"
+	// SessionServiceMoveDraftSessionProcedure is the fully-qualified name of the SessionService's
+	// MoveDraftSession RPC.
+	SessionServiceMoveDraftSessionProcedure = "/circus.v1.SessionService/MoveDraftSession"
 )
 
 // SessionServiceClient is a client for the circus.v1.SessionService service.
@@ -103,6 +112,10 @@ type SessionServiceClient interface {
 	SetSessionsRead(context.Context, *connect.Request[v1.SetSessionsReadRequest]) (*connect.Response[v1.SetSessionsReadResponse], error)
 	RecoverSession(context.Context, *connect.Request[v1.RecoverSessionRequest]) (*connect.Response[v1.RecoverSessionResponse], error)
 	RetryWorkspace(context.Context, *connect.Request[v1.RetryWorkspaceRequest]) (*connect.Response[v1.RetryWorkspaceResponse], error)
+	// The three calls below are for a project's draft session (Session.draft).
+	GetDraftSession(context.Context, *connect.Request[v1.GetDraftSessionRequest]) (*connect.Response[v1.GetDraftSessionResponse], error)
+	CreateDraftSession(context.Context, *connect.Request[v1.CreateDraftSessionRequest]) (*connect.Response[v1.CreateDraftSessionResponse], error)
+	MoveDraftSession(context.Context, *connect.Request[v1.MoveDraftSessionRequest]) (*connect.Response[v1.MoveDraftSessionResponse], error)
 }
 
 // NewSessionServiceClient constructs a client for the circus.v1.SessionService service. By default,
@@ -206,6 +219,24 @@ func NewSessionServiceClient(httpClient connect.HTTPClient, baseURL string, opts
 			connect.WithSchema(sessionServiceMethods.ByName("RetryWorkspace")),
 			connect.WithClientOptions(opts...),
 		),
+		getDraftSession: connect.NewClient[v1.GetDraftSessionRequest, v1.GetDraftSessionResponse](
+			httpClient,
+			baseURL+SessionServiceGetDraftSessionProcedure,
+			connect.WithSchema(sessionServiceMethods.ByName("GetDraftSession")),
+			connect.WithClientOptions(opts...),
+		),
+		createDraftSession: connect.NewClient[v1.CreateDraftSessionRequest, v1.CreateDraftSessionResponse](
+			httpClient,
+			baseURL+SessionServiceCreateDraftSessionProcedure,
+			connect.WithSchema(sessionServiceMethods.ByName("CreateDraftSession")),
+			connect.WithClientOptions(opts...),
+		),
+		moveDraftSession: connect.NewClient[v1.MoveDraftSessionRequest, v1.MoveDraftSessionResponse](
+			httpClient,
+			baseURL+SessionServiceMoveDraftSessionProcedure,
+			connect.WithSchema(sessionServiceMethods.ByName("MoveDraftSession")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -226,6 +257,9 @@ type sessionServiceClient struct {
 	setSessionsRead     *connect.Client[v1.SetSessionsReadRequest, v1.SetSessionsReadResponse]
 	recoverSession      *connect.Client[v1.RecoverSessionRequest, v1.RecoverSessionResponse]
 	retryWorkspace      *connect.Client[v1.RetryWorkspaceRequest, v1.RetryWorkspaceResponse]
+	getDraftSession     *connect.Client[v1.GetDraftSessionRequest, v1.GetDraftSessionResponse]
+	createDraftSession  *connect.Client[v1.CreateDraftSessionRequest, v1.CreateDraftSessionResponse]
+	moveDraftSession    *connect.Client[v1.MoveDraftSessionRequest, v1.MoveDraftSessionResponse]
 }
 
 // CreateSession calls circus.v1.SessionService.CreateSession.
@@ -303,6 +337,21 @@ func (c *sessionServiceClient) RetryWorkspace(ctx context.Context, req *connect.
 	return c.retryWorkspace.CallUnary(ctx, req)
 }
 
+// GetDraftSession calls circus.v1.SessionService.GetDraftSession.
+func (c *sessionServiceClient) GetDraftSession(ctx context.Context, req *connect.Request[v1.GetDraftSessionRequest]) (*connect.Response[v1.GetDraftSessionResponse], error) {
+	return c.getDraftSession.CallUnary(ctx, req)
+}
+
+// CreateDraftSession calls circus.v1.SessionService.CreateDraftSession.
+func (c *sessionServiceClient) CreateDraftSession(ctx context.Context, req *connect.Request[v1.CreateDraftSessionRequest]) (*connect.Response[v1.CreateDraftSessionResponse], error) {
+	return c.createDraftSession.CallUnary(ctx, req)
+}
+
+// MoveDraftSession calls circus.v1.SessionService.MoveDraftSession.
+func (c *sessionServiceClient) MoveDraftSession(ctx context.Context, req *connect.Request[v1.MoveDraftSessionRequest]) (*connect.Response[v1.MoveDraftSessionResponse], error) {
+	return c.moveDraftSession.CallUnary(ctx, req)
+}
+
 // SessionServiceHandler is an implementation of the circus.v1.SessionService service.
 type SessionServiceHandler interface {
 	CreateSession(context.Context, *connect.Request[v1.CreateSessionRequest]) (*connect.Response[v1.CreateSessionResponse], error)
@@ -326,6 +375,10 @@ type SessionServiceHandler interface {
 	SetSessionsRead(context.Context, *connect.Request[v1.SetSessionsReadRequest]) (*connect.Response[v1.SetSessionsReadResponse], error)
 	RecoverSession(context.Context, *connect.Request[v1.RecoverSessionRequest]) (*connect.Response[v1.RecoverSessionResponse], error)
 	RetryWorkspace(context.Context, *connect.Request[v1.RetryWorkspaceRequest]) (*connect.Response[v1.RetryWorkspaceResponse], error)
+	// The three calls below are for a project's draft session (Session.draft).
+	GetDraftSession(context.Context, *connect.Request[v1.GetDraftSessionRequest]) (*connect.Response[v1.GetDraftSessionResponse], error)
+	CreateDraftSession(context.Context, *connect.Request[v1.CreateDraftSessionRequest]) (*connect.Response[v1.CreateDraftSessionResponse], error)
+	MoveDraftSession(context.Context, *connect.Request[v1.MoveDraftSessionRequest]) (*connect.Response[v1.MoveDraftSessionResponse], error)
 }
 
 // NewSessionServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -425,6 +478,24 @@ func NewSessionServiceHandler(svc SessionServiceHandler, opts ...connect.Handler
 		connect.WithSchema(sessionServiceMethods.ByName("RetryWorkspace")),
 		connect.WithHandlerOptions(opts...),
 	)
+	sessionServiceGetDraftSessionHandler := connect.NewUnaryHandler(
+		SessionServiceGetDraftSessionProcedure,
+		svc.GetDraftSession,
+		connect.WithSchema(sessionServiceMethods.ByName("GetDraftSession")),
+		connect.WithHandlerOptions(opts...),
+	)
+	sessionServiceCreateDraftSessionHandler := connect.NewUnaryHandler(
+		SessionServiceCreateDraftSessionProcedure,
+		svc.CreateDraftSession,
+		connect.WithSchema(sessionServiceMethods.ByName("CreateDraftSession")),
+		connect.WithHandlerOptions(opts...),
+	)
+	sessionServiceMoveDraftSessionHandler := connect.NewUnaryHandler(
+		SessionServiceMoveDraftSessionProcedure,
+		svc.MoveDraftSession,
+		connect.WithSchema(sessionServiceMethods.ByName("MoveDraftSession")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/circus.v1.SessionService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case SessionServiceCreateSessionProcedure:
@@ -457,6 +528,12 @@ func NewSessionServiceHandler(svc SessionServiceHandler, opts ...connect.Handler
 			sessionServiceRecoverSessionHandler.ServeHTTP(w, r)
 		case SessionServiceRetryWorkspaceProcedure:
 			sessionServiceRetryWorkspaceHandler.ServeHTTP(w, r)
+		case SessionServiceGetDraftSessionProcedure:
+			sessionServiceGetDraftSessionHandler.ServeHTTP(w, r)
+		case SessionServiceCreateDraftSessionProcedure:
+			sessionServiceCreateDraftSessionHandler.ServeHTTP(w, r)
+		case SessionServiceMoveDraftSessionProcedure:
+			sessionServiceMoveDraftSessionHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -524,4 +601,16 @@ func (UnimplementedSessionServiceHandler) RecoverSession(context.Context, *conne
 
 func (UnimplementedSessionServiceHandler) RetryWorkspace(context.Context, *connect.Request[v1.RetryWorkspaceRequest]) (*connect.Response[v1.RetryWorkspaceResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("circus.v1.SessionService.RetryWorkspace is not implemented"))
+}
+
+func (UnimplementedSessionServiceHandler) GetDraftSession(context.Context, *connect.Request[v1.GetDraftSessionRequest]) (*connect.Response[v1.GetDraftSessionResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("circus.v1.SessionService.GetDraftSession is not implemented"))
+}
+
+func (UnimplementedSessionServiceHandler) CreateDraftSession(context.Context, *connect.Request[v1.CreateDraftSessionRequest]) (*connect.Response[v1.CreateDraftSessionResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("circus.v1.SessionService.CreateDraftSession is not implemented"))
+}
+
+func (UnimplementedSessionServiceHandler) MoveDraftSession(context.Context, *connect.Request[v1.MoveDraftSessionRequest]) (*connect.Response[v1.MoveDraftSessionResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("circus.v1.SessionService.MoveDraftSession is not implemented"))
 }

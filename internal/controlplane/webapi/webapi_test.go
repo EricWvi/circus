@@ -44,16 +44,17 @@ import (
 const password = "password-123"
 
 type harness struct {
-	st     *sqlite.DB
-	ledger *ledger.Manager
-	dir    string
-	server *httptest.Server
-	owner  store.User // the super user
-	clock  atomic.Int64
-	bus    *sessions.Bus
-	waker  *recordingWaker
-	box    *providers.Box
-	sched  *recordingScheduler
+	service *webapi.Service
+	st      *sqlite.DB
+	ledger  *ledger.Manager
+	dir     string
+	server  *httptest.Server
+	owner   store.User // the super user
+	clock   atomic.Int64
+	bus     *sessions.Bus
+	waker   *recordingWaker
+	box     *providers.Box
+	sched   *recordingScheduler
 
 	mu      sync.Mutex
 	online  map[string]bool // device id → link connected
@@ -136,6 +137,7 @@ func newHarness(t *testing.T, options ...func(*webapi.Config)) (*harness, *clien
 	if err != nil {
 		t.Fatal(err)
 	}
+	h.service = svc
 	svc.Register(mux)
 	svc.RegisterSessionFilePreview(mux, web)
 

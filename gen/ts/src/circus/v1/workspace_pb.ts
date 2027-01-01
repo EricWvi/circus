@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file circus/v1/workspace.proto.
  */
 export const file_circus_v1_workspace: GenFile = /*@__PURE__*/
-  fileDesc("ChljaXJjdXMvdjEvd29ya3NwYWNlLnByb3RvEgljaXJjdXMudjEi0AQKD1dvcmtzcGFjZVN0YXR1cxIvCgVzdGF0ZRgBIAEoDjIgLmNpcmN1cy52MS5Xb3Jrc3BhY2VTdGF0dXMuU3RhdGUSMwoHd2FpdGluZxgCIAEoDjIiLmNpcmN1cy52MS5Xb3Jrc3BhY2VTdGF0dXMuV2FpdGluZxIOCgZkZXZpY2UYAyABKAkSDAoEcGF0aBgEIAEoCRIQCghyZXBvX3VybBgFIAEoCRISCgpiYWNrZ3JvdW5kGAYgASgIEjgKBmFjdGlvbhgHIAEoDjIoLmNpcmN1cy52MS5QcmVwYXJlV29ya3NwYWNlUmVzdWx0LkFjdGlvbhIoCgVlcnJvchgIIAEoDjIZLmNpcmN1cy52MS5Xb3Jrc3BhY2VFcnJvchIUCgxlcnJvcl9kZXRhaWwYCSABKAkSIgoaYXR0ZW1wdF9zdGFydGVkX2F0X3VuaXhfbXMYCiABKAMSGgoSdXBkYXRlZF9hdF91bml4X21zGAsgASgDImkKBVN0YXRlEhUKEVNUQVRFX1VOU1BFQ0lGSUVEEAASEQoNU1RBVEVfUEVORElORxABEhMKD1NUQVRFX1BSRVBBUklORxACEg8KC1NUQVRFX1JFQURZEAMSEAoMU1RBVEVfRkFJTEVEEAQibgoHV2FpdGluZxIXChNXQUlUSU5HX1VOU1BFQ0lGSUVEEAASGgoWV0FJVElOR19ERVZJQ0VfT0ZGTElORRABEhsKF1dBSVRJTkdfREFFTU9OX09VVERBVEVEEAISEQoNV0FJVElOR19SRVRSWRADQjVaM2dpdGh1Yi5jb20vRXJpY1d2aS9jaXJjdXMvZ2VuL2dvL2NpcmN1cy92MTtjaXJjdXN2MWIGcHJvdG8z", [file_circus_v1_device]);
+  fileDesc("ChljaXJjdXMvdjEvd29ya3NwYWNlLnByb3RvEgljaXJjdXMudjEi4AQKD1dvcmtzcGFjZVN0YXR1cxIvCgVzdGF0ZRgBIAEoDjIgLmNpcmN1cy52MS5Xb3Jrc3BhY2VTdGF0dXMuU3RhdGUSMwoHd2FpdGluZxgCIAEoDjIiLmNpcmN1cy52MS5Xb3Jrc3BhY2VTdGF0dXMuV2FpdGluZxIOCgZkZXZpY2UYAyABKAkSDAoEcGF0aBgEIAEoCRIQCghyZXBvX3VybBgFIAEoCRISCgpiYWNrZ3JvdW5kGAYgASgIEjgKBmFjdGlvbhgHIAEoDjIoLmNpcmN1cy52MS5QcmVwYXJlV29ya3NwYWNlUmVzdWx0LkFjdGlvbhIoCgVlcnJvchgIIAEoDjIZLmNpcmN1cy52MS5Xb3Jrc3BhY2VFcnJvchIUCgxlcnJvcl9kZXRhaWwYCSABKAkSIgoaYXR0ZW1wdF9zdGFydGVkX2F0X3VuaXhfbXMYCiABKAMSGgoSdXBkYXRlZF9hdF91bml4X21zGAsgASgDInkKBVN0YXRlEhUKEVNUQVRFX1VOU1BFQ0lGSUVEEAASEQoNU1RBVEVfUEVORElORxABEhMKD1NUQVRFX1BSRVBBUklORxACEg8KC1NUQVRFX1JFQURZEAMSEAoMU1RBVEVfRkFJTEVEEAQSDgoKU1RBVEVfTk9ORRAFIm4KB1dhaXRpbmcSFwoTV0FJVElOR19VTlNQRUNJRklFRBAAEhoKFldBSVRJTkdfREVWSUNFX09GRkxJTkUQARIbChdXQUlUSU5HX0RBRU1PTl9PVVREQVRFRBACEhEKDVdBSVRJTkdfUkVUUlkQA0I1WjNnaXRodWIuY29tL0VyaWNXdmkvY2lyY3VzL2dlbi9nby9jaXJjdXMvdjE7Y2lyY3VzdjFiBnByb3RvMw", [file_circus_v1_device]);
 
 /**
  * WorkspaceStatus is the user-facing state of a project's default directory
@@ -98,8 +98,8 @@ export type WorkspaceStatus = Message<"circus.v1.WorkspaceStatus"> & {
   /**
    * Changes on every change of this status, including a change of only
    * waiting or background, and strictly increases across changes of one
-   * workspace. Every KIND_WORKSPACE event carries it as ts_unix_ms, so a
-   * client keeps whichever of a fetched status and an event is newer.
+   * workspace. KIND_WORKSPACE events for this workspace carry it as
+   * ts_unix_ms. Versions of different workspaces are independent.
    *
    * @generated from field: int64 updated_at_unix_ms = 11;
    */
@@ -154,6 +154,15 @@ export enum WorkspaceStatus_State {
    * @generated from enum value: STATE_FAILED = 4;
    */
   FAILED = 4,
+
+  /**
+   * Only in a durable KIND_WORKSPACE payload. A draft moved to an
+   * explicit path and no longer uses a workspace. Session.workspace
+   * is absent at that location.
+   *
+   * @generated from enum value: STATE_NONE = 5;
+   */
+  NONE = 5,
 }
 
 /**

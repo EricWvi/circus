@@ -1,5 +1,5 @@
 // Package coldstorage runs the daily session maintenance job. Each scheduled
-// or catch-up run auto-archives eligible sessions, then moves idle transcripts
+// or catch-up run removes expired drafts, auto-archives eligible sessions, then moves idle transcripts
 // between SQLite and object storage.
 package coldstorage
 
@@ -53,6 +53,7 @@ type Manager struct {
 	wake            chan struct{}
 	changed         func(string)
 	freed           func(string)
+	deleteDraft     func(context.Context, string, int64) error
 	filterTerminals func([]string) ([]string, func())
 	archiveBus      sessions.Events
 	archiveWaker    sessions.Waker
@@ -62,6 +63,11 @@ type Manager struct {
 func New(st store.Store, objects Objects, cfg Config, now func() time.Time, log *slog.Logger, changed, freed func(string)) *Manager {
 	return &Manager{st: st, objects: objects, transferStall: time.Minute, cfg: cfg.Defaults(), now: now, log: log,
 		wake: make(chan struct{}, 1), changed: changed, freed: freed}
+}
+
+// SetDraftDeletion connects the same guarded deletion path as DeleteSession.
+func (m *Manager) SetDraftDeletion(remove func(context.Context, string, int64) error) {
+	m.deleteDraft = remove
 }
 
 // SetTerminalFilter installs the gate for daily archive batches before startup.
@@ -87,6 +93,7 @@ type DailyResult struct {
 
 func (m *Manager) RunDaily(ctx context.Context, watching func(string) bool) (result DailyResult, err error) {
 	now := m.now()
+	m.expireDrafts(ctx, now)
 	m.autoArchive(ctx, now.UnixMilli(), watching)
 	if err := m.drainPruning(ctx); err != nil {
 		return result, err

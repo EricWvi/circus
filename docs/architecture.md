@@ -239,6 +239,25 @@ content recognition. The control plane keeps no copy after the response.
 
 ### Sessions and leases
 
+A draft is a main session that holds tabs before the first message. The
+store marks the row with `sessions.draft` and enforces one active draft
+per user and project. Ordinary reads exclude drafts. A draft can prepare
+a default workspace and use terminals, session files and attachments.
+It holds no worker lease and has no snapshots. The usual `WatchSession`
+stream delivers workspace events. Each notice carries the draft flag so
+the control plane can skip worker and snapshot notifications.
+
+Moving a draft blocks new terminal opens and reconnections until the
+location change commits or rolls back. The control plane drops the old
+terminals and asks the daemon to stop them before updating the location.
+It does not wait for the processes to exit.
+
+`CreateSession` can turn a draft into an ordinary session in place. The
+same transaction applies the requested settings and records the snapshots
+to prepare. The device, local mode, agent kind and orchestrator flag are
+fixed from then on. Terminals and attachments keep their session ID. The client
+then sends the first message in a separate request.
+
 The session service on the worker link serves every session operation in
 one store transaction, checks the fence (session, epoch, worker, boot,
 connection) atomically with each write, binds each lease to the connection
@@ -262,8 +281,9 @@ when a turn ends. The scheduler chooses the provider for each lease.
 
 ### Scheduling
 
-The control plane chooses local or remote once for a main session or
-agent. It considers connected workers whose installed agent and current
+The control plane fixes local or remote mode when it creates an ordinary
+session or agent. A draft has a provisional mode that can change when it
+moves or becomes an ordinary session. It considers connected workers whose installed agent and current
 provider support the model and effort, with readable credentials and any
 required ChatGPT login on its bound worker. Worker and provider capacity
 do not affect the choice. A candidate is healthy when its provider
@@ -391,8 +411,13 @@ name, and divergent changesets wait for an integrator. See [ledger.md](features/
 
 Device-call records store metadata. Session transcripts and durable view
 events can include tool output. SQLite runs in WAL mode with `synchronous=FULL`; durable timers live in
-the same database and run under leases. A daily job auto-archives idle
-sessions, packs old transcripts into compressed Library objects and later
+the same database and run under leases. Creating or moving a draft, opening
+a terminal or adding an attachment advances the draft's last activity
+time. The daily job deletes drafts with no live terminal after more than
+seven days of inactivity. It waits for the device to connect and report
+its terminals before checking. Drafts skip automatic archiving and cold
+storage. The job then archives eligible idle sessions, packs old transcripts
+into compressed Library objects and later
 clears their tool output from Claude Code transcripts, Codex rollouts and
 the stored conversation view. Code: `internal/store`
 ([doc.go](../internal/store/doc.go)), `internal/store/sqlite`,
@@ -425,7 +450,7 @@ the machine. Code: `internal/selfupdate`, `internal/workerservice`,
 | `internal/controlplane/` | circus server: enrollment, auth, HTTP, TLS, health, timers, call-path composition |
 | `internal/controlplane/calls/` | Metadata-only routing with boot-fenced at-most-once dispatch |
 | `internal/controlplane/terminal/` | Terminal registry, Web API and per-page relay |
-| `internal/controlplane/coldstorage/` | Daily session maintenance: auto-archive, transcript packing and clearing |
+| `internal/controlplane/coldstorage/` | Draft cleanup, automatic archiving, transcript packing and clearing |
 | `internal/controlplane/gateway/` | Authenticated daemon links, their shared wire budget and registry |
 | `internal/controlplane/ledgerslots/` | Bounds the ledger's memory-heavy operations, in total and per user |
 | `internal/controlplane/ledgersnaps/` | Session Ledger and memory snapshot preparation, collection and rebase |

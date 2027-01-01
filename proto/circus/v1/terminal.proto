@@ -218,6 +218,8 @@ message TerminalClosed {
     // The daemon process that ran it exited (a restart, an update).
     REASON_DAEMON_EXITED = 5;
     REASON_UNKNOWN = 6;
+    // MoveDraftSession changed the location of the draft it belonged to.
+    REASON_SESSION_MOVED = 7;
   }
   string terminal_id = 1;
   Reason reason = 2;

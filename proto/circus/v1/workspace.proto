@@ -25,6 +25,10 @@ message WorkspaceStatus {
     // The last attempt failed; see error. RetryWorkspace, or creating
     // another session in this location, starts over.
     STATE_FAILED = 4;
+    // Only in a durable KIND_WORKSPACE payload. A draft moved to an
+    // explicit path and no longer uses a workspace. Session.workspace
+    // is absent at that location.
+    STATE_NONE = 5;
   }
   // Why a PENDING workspace has not started.
   enum Waiting {
@@ -60,7 +64,7 @@ message WorkspaceStatus {
   int64 attempt_started_at_unix_ms = 10;
   // Changes on every change of this status, including a change of only
   // waiting or background, and strictly increases across changes of one
-  // workspace. Every KIND_WORKSPACE event carries it as ts_unix_ms, so a
-  // client keeps whichever of a fetched status and an event is newer.
+  // workspace. KIND_WORKSPACE events for this workspace carry it as
+  // ts_unix_ms. Versions of different workspaces are independent.
   int64 updated_at_unix_ms = 11;
 }

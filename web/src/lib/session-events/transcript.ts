@@ -1420,14 +1420,17 @@ class Builder {
     if (!status) return
     const durable = raw.seq > 0
     const previous = this.workspace
-    if (!previous || raw.tsUnixMs >= previous.tsUnixMs) {
+    // A move can select a workspace whose version is older than the
+    // last one, or an explicit path that clears the workspace entirely.
+    const changedLocation = status.state === "none" || previous?.status.state === "none" || previous?.status.device !== status.device
+    if (!previous || (changedLocation ? durable : raw.tsUnixMs >= previous.tsUnixMs)) {
       // An attempt starts when the workspace moves to preparing (from
       // pending: a new attempt always waits first). Anything said while it
       // prepares, such as moving to the background, belongs to the same
       // attempt, whether sent live or recorded.
       let attemptStartedAtUnixMs = 0
       if (status.state === "preparing") {
-        const same = previous?.status.state === "preparing" && previous.attemptStartedAtUnixMs > 0
+        const same = !changedLocation && previous?.status.state === "preparing" && previous.attemptStartedAtUnixMs > 0
         if (same) attemptStartedAtUnixMs = previous.attemptStartedAtUnixMs
         else if (durable) attemptStartedAtUnixMs = raw.tsUnixMs
       }

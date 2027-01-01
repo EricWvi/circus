@@ -315,7 +315,7 @@ func (s *Service) DeleteProject(ctx context.Context, req *connect.Request[circus
 }
 
 func (s *Service) visitProjectSessions(ctx context.Context, ops store.Ops, id string, visit func(store.Session) error) error {
-	filter := store.SessionFilter{ProjectID: id, IncludeDeleting: true, Now: s.now().UnixMilli(), Limit: store.MaxPageSize}
+	filter := store.SessionFilter{ProjectID: id, IncludeDeleting: true, IncludeDrafts: true, Now: s.now().UnixMilli(), Limit: store.MaxPageSize}
 	for {
 		page, err := ops.ListSessions(ctx, filter)
 		if err != nil {

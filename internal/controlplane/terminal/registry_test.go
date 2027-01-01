@@ -5,11 +5,14 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"connectrpc.com/connect"
 	pb "github.com/EricWvi/circus/gen/go/circus/v1"
 	"github.com/EricWvi/circus/internal/clock"
 	"github.com/EricWvi/circus/internal/store"
+	"github.com/EricWvi/circus/internal/store/sqlite"
+	"github.com/EricWvi/circus/internal/store/sqlite/sqlitetest"
 	"github.com/EricWvi/circus/internal/testutil/leakcheck"
 	"github.com/EricWvi/circus/internal/testutil/wait"
 	"github.com/EricWvi/circus/internal/wire"
@@ -25,7 +28,7 @@ type testStore struct {
 	notifications []*pb.Notification
 }
 
-func (s *testStore) GetSession(_ context.Context, id string, _ int64) (store.Session, error) {
+func (s *testStore) GetSessionIncludingDraft(_ context.Context, id string, _ int64) (store.Session, error) {
 	if id != s.session.ID {
 		return store.Session{}, store.ErrNotFound
 	}
@@ -156,7 +159,7 @@ func TestOfflineExitAndDeletion(t *testing.T) {
 	p.pop()
 	r.Disconnect("device", l)
 	p.pop()
-	r.End("session", false)
+	r.End("session", pb.TerminalClosed_REASON_SESSION_DELETED)
 	if p.pop().GetClosed().Reason != pb.TerminalClosed_REASON_SESSION_DELETED || r.Has("session") {
 		t.Fatal("delete")
 	}
@@ -283,10 +286,10 @@ func (s *checkedStore) unlocked() {
 	s.r.mu.Unlock()
 }
 
-func (s *checkedStore) GetSession(ctx context.Context, id string, now int64) (store.Session, error) {
+func (s *checkedStore) GetSessionIncludingDraft(ctx context.Context, id string, now int64) (store.Session, error) {
 	s.unlocked()
 	s.reads++
-	return s.testStore.GetSession(ctx, id, now)
+	return s.testStore.GetSessionIncludingDraft(ctx, id, now)
 }
 
 func (s *checkedStore) GetWorkspace(context.Context, string, string) (store.Workspace, error) {
@@ -432,5 +435,153 @@ func TestTerminalDirectory(t *testing.T) {
 	check(t, err)
 	if live.GetTerminalId() != info.TerminalId {
 		t.Fatal("retry created another terminal")
+	}
+}
+
+func TestDraftMove(t *testing.T) {
+	r, p, st := fixture(t)
+	st.session.Draft = true
+	report := &pb.TerminalReport{ProcessId: "one", Live: []*pb.TerminalRecord{record("shell")}}
+	link, read := attach(t, r, report)
+	if p.pop().GetOpened().GetTerminal().GetTerminalId() != "shell" {
+		t.Fatal("draft terminal was not adopted")
+	}
+	release := r.LockAdmission()
+	r.EndLocked("session", pb.TerminalClosed_REASON_SESSION_MOVED)
+	release()
+	if p.pop().GetClosed().GetReason() != pb.TerminalClosed_REASON_SESSION_MOVED || r.Has("session") {
+		t.Fatal("moved terminal still live or wrong reason")
+	}
+	if !read().GetTerminalStop().GetClose().GetForce() {
+		t.Fatal("missing force stop")
+	}
+	r.Disconnect("device", link)
+	_, read = attach(t, r, report)
+	if read().GetTerminalStop().GetClose().GetTerminalId() != "shell" || r.Has("session") {
+		t.Fatal("old terminal adopted on reconnect")
+	}
+}
+
+func TestLateDraftReportAfterPromotion(t *testing.T) {
+	ctx := t.Context()
+	db, err := sqlite.Open(ctx, sqlitetest.Path(t), sqlite.Options{})
+	check(t, err)
+	defer db.Close()
+	clk := clock.New()
+	now := func() int64 { return clk.Now().UnixMilli() }
+	check(t, db.CreateUser(ctx, store.User{ID: "owner", Name: "User", CreatedAt: now()}))
+	check(t, db.CreateIdentity(ctx, store.Identity{ID: "device", Kind: store.KindDevice, UserID: "owner", Name: "desk", MachineID: "desk", CreatedAt: now()}))
+	_, err = db.CreateProject(ctx, store.Project{ID: "project", UserID: "owner", Name: "Project", CreatedAt: now(), UpdatedAt: now()})
+	check(t, err)
+	sess := store.Session{ID: "session", ProjectID: "project", UserID: "owner", DeviceID: "device", ClaudeSessionID: "cli", Draft: true, Model: "model", StartDirectory: "/first", CreatedAt: now()}
+	_, err = db.CreateSession(ctx, sess, 1)
+	check(t, err)
+	r := New(db, clk)
+	link, receive := attach(t, r, &pb.TerminalReport{ProcessId: "one"})
+	open := func(key string) *pb.TerminalRecord {
+		t.Helper()
+		q := &pb.CreateTerminalRequest{SessionId: sess.ID, ClientRequestId: key, Cols: 80, Rows: 24}
+		op, _, err := r.open(ctx, "owner", q)
+		check(t, err)
+		rec := receive().GetTerminalOpen().GetRecord()
+		clk.Advance(time.Second)
+		result := &pb.TerminalResult{RequestId: rec.Terminal.TerminalId, Terminal: rec.Terminal}
+		if !r.Receive(ctx, "device", link, &pb.DaemonUplink{Payload: &pb.DaemonUplink_TerminalResult{TerminalResult: result}}) {
+			t.Fatal("open rejected")
+		}
+		wait.Recv(t, op.done)
+		check(t, op.err)
+		openedAt := now()
+		clk.Advance(time.Second)
+		_, live, err := r.open(ctx, "owner", q)
+		check(t, err)
+		got, err := db.GetDraftSession(ctx, "owner", "project", now())
+		check(t, err)
+		if live.GetTerminalId() != rec.Terminal.TerminalId || got.LastActivityAt != openedAt {
+			t.Fatalf("open or retry changed activity incorrectly: %v %d", live, got.LastActivityAt)
+		}
+		return rec
+	}
+	old := open("first")
+	r.End(sess.ID, pb.TerminalClosed_REASON_SESSION_MOVED)
+	if receive().GetTerminalStop().GetClose().GetTerminalId() != old.Terminal.TerminalId {
+		t.Fatal("missing stop on move")
+	}
+	sess.StartDirectory = "/second"
+	_, err = db.MoveDraftSession(ctx, sess, now())
+	check(t, err)
+	kept := open("second")
+	r.Disconnect("device", link)
+
+	// A fresh registry has lost the pending stop. Both shells come back
+	// in one report after promotion, from the same device.
+	restarted, p, _ := fixture(t)
+	restarted.st = db
+	sess.Draft, sess.ClientRequestID, sess.CreatedAt = false, "promote", now()
+	_, err = db.PromoteDraftSession(ctx, sess)
+	check(t, err)
+	_, read := attach(t, restarted, &pb.TerminalReport{ProcessId: "one", Live: []*pb.TerminalRecord{old, kept}})
+	if read().GetTerminalStop().GetClose().GetTerminalId() != old.Terminal.TerminalId || p.pop().GetClosed().GetReason() != pb.TerminalClosed_REASON_SESSION_MOVED {
+		t.Fatal("old location adopted")
+	}
+	if p.pop().GetOpened().GetTerminal().GetTerminalId() != kept.Terminal.TerminalId {
+		t.Fatal("same location lost on promotion")
+	}
+}
+
+func TestDraftExpiryWaitsForTerminalReport(t *testing.T) {
+	r, _, st := fixture(t)
+	st.session.Draft = true
+	eligible := func(want bool) {
+		t.Helper()
+		release := r.LockAdmission()
+		defer release()
+		if got := r.CanExpireDraft("session", "device"); got != want {
+			t.Fatalf("expiry eligibility = %v, want %v", got, want)
+		}
+	}
+	eligible(false)
+	a, _ := wiretest.Pipe(wiretest.Options{})
+	link, err := wire.New(a, wire.DaemonControlSide, wire.Options{DisableHeartbeat: true})
+	check(t, err)
+	defer link.Close()
+	r.Connect("owner", "device", 1, link, func() { t.Fatal("send failed") })
+	eligible(false)
+	if !r.Receive(t.Context(), "device", link, &pb.DaemonUplink{Payload: &pb.DaemonUplink_TerminalReport{TerminalReport: &pb.TerminalReport{ProcessId: "one"}}}) {
+		t.Fatal("report rejected")
+	}
+	eligible(true)
+	r.Disconnect("device", link)
+	eligible(false)
+	attach(t, r, &pb.TerminalReport{ProcessId: "one", Live: []*pb.TerminalRecord{record("shell")}})
+	eligible(false)
+}
+
+func TestTerminalReportedOnWrongDevice(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		draft  bool
+		reason pb.TerminalClosed_Reason
+	}{
+		{"ordinary", false, pb.TerminalClosed_REASON_SESSION_DELETED},
+		{"draft", true, pb.TerminalClosed_REASON_SESSION_MOVED},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r, p, st := fixture(t)
+			st.session.Draft = tc.draft
+			report := &pb.TerminalReport{ProcessId: "one", Live: []*pb.TerminalRecord{record("shell")}}
+			link, _ := attach(t, r, report)
+			p.pop()
+			r.Disconnect("device", link)
+			p.pop()
+			st.session.DeviceID = "different"
+			_, read := attach(t, r, report)
+			if read().GetTerminalStop().GetClose().GetTerminalId() != "shell" || r.Has("session") {
+				t.Fatal("wrong device adopted")
+			}
+			if got := p.pop().GetClosed().GetReason(); got != tc.reason {
+				t.Fatalf("closed with %v, want %v", got, tc.reason)
+			}
+		})
 	}
 }

@@ -16,7 +16,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file circus/v1/session.proto.
  */
 export const file_circus_v1_session: GenFile = /*@__PURE__*/
-  fileDesc("ChdjaXJjdXMvdjEvc2Vzc2lvbi5wcm90bxIJY2lyY3VzLnYxIp8CCg1TZXNzaW9uQ29uZmlnEg4KBmRldmljZRgBIAEoCRILCgNjd2QYAiABKAkSDQoFbW9kZWwYAyABKAkSFwoPcGVybWlzc2lvbl9tb2RlGAQgASgJEg0KBWxvY2FsGAUgASgIEiMKBWFnZW50GAYgASgOMhQuY2lyY3VzLnYxLkFnZW50S2luZBIOCgZlZmZvcnQYByABKAkSDQoFc3BlZWQYCCABKAkSJgoZZWZmZWN0aXZlX3Blcm1pc3Npb25fbW9kZRgJIAEoCUgAiAEBEhwKD2VmZmVjdGl2ZV9zcGVlZBgKIAEoCUgBiAEBQhwKGl9lZmZlY3RpdmVfcGVybWlzc2lvbl9tb2RlQhIKEF9lZmZlY3RpdmVfc3BlZWQitwgKB1Nlc3Npb24SEgoKc2Vzc2lvbl9pZBgBIAEoCRInCgVzdGF0ZRgCIAEoDjIYLmNpcmN1cy52MS5TZXNzaW9uLlN0YXRlEjEKEWxhc3RfdHVybl9vdXRjb21lGAMgASgOMhYuY2lyY3VzLnYxLlR1cm5PdXRjb21lEhIKCnR1cm5fY291bnQYBCABKAQSGgoSY3JlYXRlZF9hdF91bml4X21zGAUgASgDEigKBmNvbmZpZxgHIAEoCzIYLmNpcmN1cy52MS5TZXNzaW9uQ29uZmlnEhYKDnZpZXdfdHJ1bmNhdGVkGAggASgIEhgKEHBpbm5lZF93b3JrZXJfaWQYCSABKAkSEgoKcHJvamVjdF9pZBgKIAEoCRINCgV0aXRsZRgLIAEoCRIgChhsYXN0X2FjdGl2aXR5X2F0X3VuaXhfbXMYDCABKAMSHgoWcGVuZGluZ19hcHByb3ZhbF9jb3VudBgNIAEoDRIkChxwZW5kaW5nX2FzeW5jX3F1ZXN0aW9uX2NvdW50GB8gASgNEi0KCXdvcmtzcGFjZRgOIAEoCzIaLmNpcmN1cy52MS5Xb3Jrc3BhY2VTdGF0dXMSLAoMcXVldWVfcmVhc29uGBAgASgOMhYuY2lyY3VzLnYxLlF1ZXVlUmVhc29uEh8KF3F1ZXVlX3Jlc2V0c19hdF91bml4X21zGB0gASgDEiYKHndvcmtlcl9kaXNjb25uZWN0ZWRfYXRfdW5peF9tcxgRIAEoAxIuCgZsZWRnZXIYEiABKAsyHi5jaXJjdXMudjEuU2Vzc2lvbkxlZGdlclN0YXR1cxIZChFsZWFzZV9wcm92aWRlcl9pZBgTIAEoCRIXCg9sZWFzZV93b3JrZXJfaWQYHCABKAkSGwoTYXJjaGl2ZWRfYXRfdW5peF9tcxgUIAEoAxIOCgZ1bnJlYWQYFSABKAgSEAoIcmVhZF9zZXEYFiABKAQSEQoJa2VlcGFsaXZlGBcgASgIEiYKBWNhY2hlGBggASgLMhcuY2lyY3VzLnYxLlNlc3Npb25DYWNoZRIMCgRuYW1lGBkgASgJEhkKEXBhcmVudF9zZXNzaW9uX2lkGBogASgJEiMKBWFnZW50GBsgASgLMhQuY2lyY3VzLnYxLkFnZW50SW5mbxIUCgxvcmNoZXN0cmF0b3IYHiABKAgijwEKBVN0YXRlEhUKEVNUQVRFX1VOU1BFQ0lGSUVEEAASDgoKU1RBVEVfSURMRRABEhAKDFNUQVRFX1FVRVVFRBACEhEKDVNUQVRFX1JVTk5JTkcQAxIQCgxTVEFURV9CUk9LRU4QBRITCg9TVEFURV9SRUFEX09OTFkQBiIECAQQBCoNU1RBVEVfU1RPUFBFREoECAYQB0oECA8QEFISc3RvcHBlZF9hdF91bml4X21zUgtwcm92aWRlcl9pZCLHAQoJQWdlbnRJbmZvEgwKBHBhdGgYAiABKAkSGwoTc2h1dGRvd25fYXRfdW5peF9tcxgHIAEoAxIjCgVzcGVlZBgJIAEoCzIULmNpcmN1cy52MS5GYXN0U3RhdGUSGQoRY29kZXhfdGhyZWFkX2xvc3QYCiABKAhKBAgBEAJKBAgDEAdKBAgIEAlSC3Byb3ZpZGVyX2lkUgZicmFuY2hSC2Jhc2VfY29tbWl0UhBzaGFyZWRfZGlyZWN0b3J5UglwcmVwYXJpbmciKgoJRmFzdFN0YXRlEg0KBXN0YXRlGAEgASgJEg4KBnJlYXNvbhgCIAEoCSKQAgoMU2Vzc2lvbkNhY2hlEhoKEmV4cGlyZXNfYXRfdW5peF9tcxgBIAEoAxIgCgN0dGwYAiABKA4yEy5jaXJjdXMudjEuQ2FjaGVUdGwSMgoPa2VlcGFsaXZlX3N0YXRlGAMgASgOMhkuY2lyY3VzLnYxLktlZXBhbGl2ZVN0YXRlEjMKC3N0b3BfcmVhc29uGAQgASgOMh4uY2lyY3VzLnYxLktlZXBhbGl2ZVN0b3BSZWFzb24SIQoZbmV4dF9rZWVwYWxpdmVfYXRfdW5peF9tcxgFIAEoAxIfChdrZWVwYWxpdmVfdW50aWxfdW5peF9tcxgGIAEoAxIVCg1wcmVmaXhfc3RhYmxlGAcgASgIItYHCgxTZXNzaW9uRXZlbnQSCwoDc2VxGAEgASgEEhIKCnRzX3VuaXhfbXMYAiABKAMSKgoEa2luZBgDIAEoDjIcLmNpcmN1cy52MS5TZXNzaW9uRXZlbnQuS2luZBIUCgxwYXlsb2FkX2pzb24YBCABKAkSEQoJZXBoZW1lcmFsGAUgASgIEhEKCXRydW5jYXRlZBgGIAEoCCK8BgoES2luZBIUChBLSU5EX1VOU1BFQ0lGSUVEEAASFQoRS0lORF9UVVJOX1NUQVJURUQQARISCg5LSU5EX0FTU0lTVEFOVBACEg0KCUtJTkRfVVNFUhADEhYKEktJTkRfVE9PTF9QUk9HUkVTUxAEEg8KC0tJTkRfUkVTVUxUEAUSGgoWS0lORF9QRVJNSVNTSU9OX0RFTklFRBAGEhkKFUtJTkRfQVBQUk9WQUxfUEVORElORxAHEhoKFktJTkRfQVBQUk9WQUxfUkVTT0xWRUQQCBIZChVLSU5EX1RVUk5fSU5URVJSVVBURUQQCRIWChJLSU5EX1NFU1NJT05fU1RBVEUQChIXChNLSU5EX0JHVEFTS19TVEFSVEVEEAsSFQoRS0lORF9CR1RBU0tfRU5ERUQQDBIfChtLSU5EX05PVElGSUNBVElPTl9ERUxJVkVSRUQQDRIOCgpLSU5EX0VSUk9SEA4SIAocS0lORF9UUkFOU0NSSVBUX0dBUF9BQ0NFUFRFRBAPEiAKHEtJTkRfVFJBTlNDUklQVF9HQVBfREVURUNURUQQEBIVChFLSU5EX1RVUk5fU1RPUFBFRBAREhcKE0tJTkRfSU5QVVRfQUNDRVBURUQQEhISCg5LSU5EX1dPUktTUEFDRRATEg4KCktJTkRfUVVFVUUQFBIPCgtLSU5EX1dPUktFUhAVEg8KC0tJTkRfTEVER0VSEBYSFgoSS0lORF9CR1RBU0tfT1VUUFVUEBcSEAoMS0lORF9DT05URVhUEBgSEwoPS0lORF9TREtfTk9USUNFEBkSEgoOS0lORF9LRUVQQUxJVkUQGhIOCgpLSU5EX0NBQ0hFEBsSEwoPS0lORF9DT0RFWF9JVEVNEBwSFAoQS0lORF9DT0RFWF9ERUxUQRAdEhQKEEtJTkRfQ09ERVhfRVJST1IQHhIVChFLSU5EX0NPREVYX1JFVklFVxAfEhgKFEtJTkRfU0VUVElOR19DSEFOR0VEECASEQoNS0lORF9TRVRUSU5HUxAhEhwKGEtJTkRfQVRUQUNITUVOVF9UUkFOU0ZFUhAiEhQKEEtJTkRfVE9PTF9PVVRQVVQQIyL8AQoUQ3JlYXRlU2Vzc2lvblJlcXVlc3QSKAoGY29uZmlnGAEgASgLMhguY2lyY3VzLnYxLlNlc3Npb25Db25maWcSHQoQcGlubmVkX3dvcmtlcl9pZBgCIAEoCUgAiAEBEhIKCnByb2plY3RfaWQYAyABKAkSGwoObG9jYXRpb25faW5kZXgYBCABKA1IAYgBARIZChFjbGllbnRfcmVxdWVzdF9pZBgFIAEoCRIUCgxvcmNoZXN0cmF0b3IYByABKAhCEwoRX3Bpbm5lZF93b3JrZXJfaWRCEQoPX2xvY2F0aW9uX2luZGV4SgQIBhAHUgtwcm92aWRlcl9pZCI8ChVDcmVhdGVTZXNzaW9uUmVzcG9uc2USIwoHc2Vzc2lvbhgBIAEoCzISLmNpcmN1cy52MS5TZXNzaW9uIoQCChJTZW5kTWVzc2FnZVJlcXVlc3QSFgoOYXR0YWNobWVudF9pZHMYCSADKAkSEgoKc2Vzc2lvbl9pZBgBIAEoCRIVCg1jbGllbnRfbXNnX2lkGAIgASgJEgwKBHRleHQYAyABKAkSKgoIcHJpb3JpdHkYBCABKA4yGC5jaXJjdXMudjEuSW5wdXRQcmlvcml0eRISCgVtb2RlbBgFIAEoCUgAiAEBEhMKBmVmZm9ydBgGIAEoCUgBiAEBEhIKBXNwZWVkGAggASgJSAKIAQFCCAoGX21vZGVsQgkKB19lZmZvcnRCCAoGX3NwZWVkSgQIBxAIUg9wZXJtaXNzaW9uX21vZGUiOgoTU2VuZE1lc3NhZ2VSZXNwb25zZRIQCghpbnB1dF9pZBgBIAEoCRIRCglldmVudF9zZXEYAiABKAQiPAoTV2F0Y2hTZXNzaW9uUmVxdWVzdBISCgpzZXNzaW9uX2lkGAEgASgJEhEKCWFmdGVyX3NlcRgCIAEoBCJ9ChNMaXN0U2Vzc2lvbnNSZXF1ZXN0EhEKCXBhZ2Vfc2l6ZRgBIAEoDRISCgpwYWdlX3Rva2VuGAIgASgJEhIKCnByb2plY3RfaWQYAyABKAkSEAoIYXJjaGl2ZWQYBCABKAgSGQoRcGFyZW50X3Nlc3Npb25faWQYBSABKAkiVQoUTGlzdFNlc3Npb25zUmVzcG9uc2USJAoIc2Vzc2lvbnMYASADKAsyEi5jaXJjdXMudjEuU2Vzc2lvbhIXCg9uZXh0X3BhZ2VfdG9rZW4YAiABKAkiJwoRR2V0U2Vzc2lvblJlcXVlc3QSEgoKc2Vzc2lvbl9pZBgBIAEoCSLsAQoUVXBkYXRlU2Vzc2lvblJlcXVlc3QSEgoKc2Vzc2lvbl9pZBgBIAEoCRISCgV0aXRsZRgCIAEoCUgAiAEBEhYKCWtlZXBhbGl2ZRgGIAEoCEgBiAEBEhwKD3Blcm1pc3Npb25fbW9kZRgHIAEoCUgCiAEBEhIKBXNwZWVkGAggASgJSAOIAQFCCAoGX3RpdGxlQgwKCl9rZWVwYWxpdmVCEgoQX3Blcm1pc3Npb25fbW9kZUIICgZfc3BlZWRKBAgDEARKBAgEEAVKBAgFEAZSC3Byb3ZpZGVyX2lkUgVtb2RlbFIGZWZmb3J0IqYCCg9TZXNzaW9uQXBwcm92YWwSEwoLYXBwcm92YWxfaWQYASABKAkSEgoKc2Vzc2lvbl9pZBgCIAEoCRITCgt0b29sX3VzZV9pZBgDIAEoCRIQCghhZ2VudF9pZBgEIAEoCRIMCgR0b29sGAUgASgJEg4KBmRldmljZRgGIAEoCRIRCgltYXRjaF9rZXkYByABKAkSDwoHZGlzcGxheRgIIAEoCRIOCgZyZWFzb24YCSABKAkSGgoSY3JlYXRlZF9hdF91bml4X21zGAogASgDEhoKEmV4cGlyZXNfYXRfdW5peF9tcxgLIAEoAxIlCgRraW5kGAwgASgOMhcuY2lyY3VzLnYxLkFwcHJvdmFsS2luZBISCgppbnB1dF9qc29uGA0gASgJIioKFExpc3RBcHByb3ZhbHNSZXF1ZXN0EhIKCnNlc3Npb25faWQYASABKAkiRgoVTGlzdEFwcHJvdmFsc1Jlc3BvbnNlEi0KCWFwcHJvdmFscxgBIAMoCzIaLmNpcmN1cy52MS5TZXNzaW9uQXBwcm92YWwiagoWUmVzb2x2ZUFwcHJvdmFsUmVxdWVzdBITCgthcHByb3ZhbF9pZBgBIAEoCRIPCgdhcHByb3ZlGAIgASgIEioKB2Fuc3dlcnMYAyADKAsyGS5jaXJjdXMudjEuUXVlc3Rpb25BbnN3ZXIiQwoOUXVlc3Rpb25BbnN3ZXISEAoIcXVlc3Rpb24YASABKAkSEAoIc2VsZWN0ZWQYAiADKAkSDQoFb3RoZXIYAyABKAkiGQoXUmVzb2x2ZUFwcHJvdmFsUmVzcG9uc2UiJgoQSW50ZXJydXB0UmVxdWVzdBISCgpzZXNzaW9uX2lkGAEgASgJIhMKEUludGVycnVwdFJlc3BvbnNlIkAKGVN0b3BCYWNrZ3JvdW5kVGFza1JlcXVlc3QSEgoKc2Vzc2lvbl9pZBgBIAEoCRIPCgd0YXNrX2lkGAIgASgJIhwKGlN0b3BCYWNrZ3JvdW5kVGFza1Jlc3BvbnNlIkoKFERlbGV0ZVNlc3Npb25SZXF1ZXN0EhIKCnNlc3Npb25faWQYASABKAkSHgoWZGlzY2FyZF9sZWRnZXJfY2hhbmdlcxgCIAEoCCIXChVEZWxldGVTZXNzaW9uUmVzcG9uc2UiQwoaU2V0U2Vzc2lvbnNBcmNoaXZlZFJlcXVlc3QSEwoLc2Vzc2lvbl9pZHMYASADKAkSEAoIYXJjaGl2ZWQYAiABKAgiHQobU2V0U2Vzc2lvbnNBcmNoaXZlZFJlc3BvbnNlIjsKFlNldFNlc3Npb25zUmVhZFJlcXVlc3QSEwoLc2Vzc2lvbl9pZHMYASADKAkSDAoEcmVhZBgCIAEoCCIZChdTZXRTZXNzaW9uc1JlYWRSZXNwb25zZSJKChVSZWNvdmVyU2Vzc2lvblJlcXVlc3QSEgoKc2Vzc2lvbl9pZBgBIAEoCRIdChVhY2NlcHRfdHJhbnNjcmlwdF9nYXAYAiABKAgiGAoWUmVjb3ZlclNlc3Npb25SZXNwb25zZSIrChVSZXRyeVdvcmtzcGFjZVJlcXVlc3QSEgoKc2Vzc2lvbl9pZBgBIAEoCSJHChZSZXRyeVdvcmtzcGFjZVJlc3BvbnNlEi0KCXdvcmtzcGFjZRgBIAEoCzIaLmNpcmN1cy52MS5Xb3Jrc3BhY2VTdGF0dXMqYgoNSW5wdXRQcmlvcml0eRIeChpJTlBVVF9QUklPUklUWV9VTlNQRUNJRklFRBAAEhkKFUlOUFVUX1BSSU9SSVRZX05PUk1BTBABEhYKEklOUFVUX1BSSU9SSVRZX05PVxACKnMKClR1cm5PcmlnaW4SGwoXVFVSTl9PUklHSU5fVU5TUEVDSUZJRUQQABIVChFUVVJOX09SSUdJTl9JTlBVVBABEhwKGFRVUk5fT1JJR0lOX05PVElGSUNBVElPThACEhMKD1RVUk5fT1JJR0lOX0NMSRADKpcBCgtUdXJuT3V0Y29tZRIcChhUVVJOX09VVENPTUVfVU5TUEVDSUZJRUQQABIaChZUVVJOX09VVENPTUVfQ09NUExFVEVEEAESHAoYVFVSTl9PVVRDT01FX0lOVEVSUlVQVEVEEAISFgoSVFVSTl9PVVRDT01FX0VSUk9SEAMSGAoUVFVSTl9PVVRDT01FX1NUT1BQRUQQBCpJCghDYWNoZVR0bBIZChVDQUNIRV9UVExfVU5TUEVDSUZJRUQQABIQCgxDQUNIRV9UVExfNU0QARIQCgxDQUNIRV9UVExfMUgQAiqnAQoOS2VlcGFsaXZlU3RhdGUSHwobS0VFUEFMSVZFX1NUQVRFX1VOU1BFQ0lGSUVEEAASGwoXS0VFUEFMSVZFX1NUQVRFX1dBSVRJTkcQARIdChlLRUVQQUxJVkVfU1RBVEVfU0NIRURVTEVEEAISGwoXS0VFUEFMSVZFX1NUQVRFX1JVTk5JTkcQAxIbChdLRUVQQUxJVkVfU1RBVEVfU1RPUFBFRBAEKtkBChNLZWVwYWxpdmVTdG9wUmVhc29uEiUKIUtFRVBBTElWRV9TVE9QX1JFQVNPTl9VTlNQRUNJRklFRBAAEh8KG0tFRVBBTElWRV9TVE9QX1JFQVNPTl9MSU1JVBABEigKJEtFRVBBTElWRV9TVE9QX1JFQVNPTl9QUkVGSVhfQ0hBTkdFRBACEiAKHEtFRVBBTElWRV9TVE9QX1JFQVNPTl9NSVNTRUQQAxIuCipLRUVQQUxJVkVfU1RPUF9SRUFTT05fUFJPVklERVJfVU5BVkFJTEFCTEUQBCqUBAoLUXVldWVSZWFzb24SHAoYUVVFVUVfUkVBU09OX1VOU1BFQ0lGSUVEEAASHgoaUVVFVUVfUkVBU09OX1BST1ZJREVSX0ZVTEwQARIsCihRVUVVRV9SRUFTT05fUFJPVklERVJfU0VDUkVUU19VTlJFQURBQkxFEAQSHwobUVVFVUVfUkVBU09OX1dPUktFUl9PRkZMSU5FEAUSJAogUVVFVUVfUkVBU09OX0FHRU5UX05PVF9JTlNUQUxMRUQQBhIcChhRVUVVRV9SRUFTT05fTk9fUFJPVklERVIQBxIiCh5RVUVVRV9SRUFTT05fTU9ERUxfVU5BVkFJTEFCTEUQCBIdChlRVUVVRV9SRUFTT05fU1RPUkFHRV9GVUxMEAkSHQoZUVVFVUVfUkVBU09OX1dPUktFUlNfRlVMTBAKEhoKFlFVRVVFX1JFQVNPTl9SRVNUT1JJTkcQCxIfChtRVUVVRV9SRUFTT05fREVWSUNFX09GRkxJTkUQDBIgChxRVUVVRV9SRUFTT05fUVVPVEFfRVhIQVVTVEVEEA4iBAgCEAIiBAgDEAMiBAgNEA0qH1FVRVVFX1JFQVNPTl9OT19BU1NJR05FRF9XT1JLRVIqHVFVRVVFX1JFQVNPTl9QUk9WSURFUl9ERUxFVEVEKiFRVUVVRV9SRUFTT05fUFJPVklERVJfVU5BVkFJTEFCTEUqeQoMQXBwcm92YWxLaW5kEh0KGUFQUFJPVkFMX0tJTkRfVU5TUEVDSUZJRUQQABIWChJBUFBST1ZBTF9LSU5EX1RPT0wQARIaChZBUFBST1ZBTF9LSU5EX1FVRVNUSU9OEAISFgoSQVBQUk9WQUxfS0lORF9QTEFOEAMy7wkKDlNlc3Npb25TZXJ2aWNlElIKDUNyZWF0ZVNlc3Npb24SHy5jaXJjdXMudjEuQ3JlYXRlU2Vzc2lvblJlcXVlc3QaIC5jaXJjdXMudjEuQ3JlYXRlU2Vzc2lvblJlc3BvbnNlEkwKC1NlbmRNZXNzYWdlEh0uY2lyY3VzLnYxLlNlbmRNZXNzYWdlUmVxdWVzdBoeLmNpcmN1cy52MS5TZW5kTWVzc2FnZVJlc3BvbnNlEkkKDFdhdGNoU2Vzc2lvbhIeLmNpcmN1cy52MS5XYXRjaFNlc3Npb25SZXF1ZXN0GhcuY2lyY3VzLnYxLlNlc3Npb25FdmVudDABEk8KDExpc3RTZXNzaW9ucxIeLmNpcmN1cy52MS5MaXN0U2Vzc2lvbnNSZXF1ZXN0Gh8uY2lyY3VzLnYxLkxpc3RTZXNzaW9uc1Jlc3BvbnNlEj4KCkdldFNlc3Npb24SHC5jaXJjdXMudjEuR2V0U2Vzc2lvblJlcXVlc3QaEi5jaXJjdXMudjEuU2Vzc2lvbhJECg1VcGRhdGVTZXNzaW9uEh8uY2lyY3VzLnYxLlVwZGF0ZVNlc3Npb25SZXF1ZXN0GhIuY2lyY3VzLnYxLlNlc3Npb24SUgoNTGlzdEFwcHJvdmFscxIfLmNpcmN1cy52MS5MaXN0QXBwcm92YWxzUmVxdWVzdBogLmNpcmN1cy52MS5MaXN0QXBwcm92YWxzUmVzcG9uc2USWAoPUmVzb2x2ZUFwcHJvdmFsEiEuY2lyY3VzLnYxLlJlc29sdmVBcHByb3ZhbFJlcXVlc3QaIi5jaXJjdXMudjEuUmVzb2x2ZUFwcHJvdmFsUmVzcG9uc2USRgoJSW50ZXJydXB0EhsuY2lyY3VzLnYxLkludGVycnVwdFJlcXVlc3QaHC5jaXJjdXMudjEuSW50ZXJydXB0UmVzcG9uc2USYQoSU3RvcEJhY2tncm91bmRUYXNrEiQuY2lyY3VzLnYxLlN0b3BCYWNrZ3JvdW5kVGFza1JlcXVlc3QaJS5jaXJjdXMudjEuU3RvcEJhY2tncm91bmRUYXNrUmVzcG9uc2USUgoNRGVsZXRlU2Vzc2lvbhIfLmNpcmN1cy52MS5EZWxldGVTZXNzaW9uUmVxdWVzdBogLmNpcmN1cy52MS5EZWxldGVTZXNzaW9uUmVzcG9uc2USZAoTU2V0U2Vzc2lvbnNBcmNoaXZlZBIlLmNpcmN1cy52MS5TZXRTZXNzaW9uc0FyY2hpdmVkUmVxdWVzdBomLmNpcmN1cy52MS5TZXRTZXNzaW9uc0FyY2hpdmVkUmVzcG9uc2USWAoPU2V0U2Vzc2lvbnNSZWFkEiEuY2lyY3VzLnYxLlNldFNlc3Npb25zUmVhZFJlcXVlc3QaIi5jaXJjdXMudjEuU2V0U2Vzc2lvbnNSZWFkUmVzcG9uc2USVQoOUmVjb3ZlclNlc3Npb24SIC5jaXJjdXMudjEuUmVjb3ZlclNlc3Npb25SZXF1ZXN0GiEuY2lyY3VzLnYxLlJlY292ZXJTZXNzaW9uUmVzcG9uc2USVQoOUmV0cnlXb3Jrc3BhY2USIC5jaXJjdXMudjEuUmV0cnlXb3Jrc3BhY2VSZXF1ZXN0GiEuY2lyY3VzLnYxLlJldHJ5V29ya3NwYWNlUmVzcG9uc2VCNVozZ2l0aHViLmNvbS9FcmljV3ZpL2NpcmN1cy9nZW4vZ28vY2lyY3VzL3YxO2NpcmN1c3YxYgZwcm90bzM", [file_circus_v1_agent, file_circus_v1_ledger, file_circus_v1_workspace]);
+  fileDesc("ChdjaXJjdXMvdjEvc2Vzc2lvbi5wcm90bxIJY2lyY3VzLnYxIp8CCg1TZXNzaW9uQ29uZmlnEg4KBmRldmljZRgBIAEoCRILCgNjd2QYAiABKAkSDQoFbW9kZWwYAyABKAkSFwoPcGVybWlzc2lvbl9tb2RlGAQgASgJEg0KBWxvY2FsGAUgASgIEiMKBWFnZW50GAYgASgOMhQuY2lyY3VzLnYxLkFnZW50S2luZBIOCgZlZmZvcnQYByABKAkSDQoFc3BlZWQYCCABKAkSJgoZZWZmZWN0aXZlX3Blcm1pc3Npb25fbW9kZRgJIAEoCUgAiAEBEhwKD2VmZmVjdGl2ZV9zcGVlZBgKIAEoCUgBiAEBQhwKGl9lZmZlY3RpdmVfcGVybWlzc2lvbl9tb2RlQhIKEF9lZmZlY3RpdmVfc3BlZWQixggKB1Nlc3Npb24SEgoKc2Vzc2lvbl9pZBgBIAEoCRInCgVzdGF0ZRgCIAEoDjIYLmNpcmN1cy52MS5TZXNzaW9uLlN0YXRlEjEKEWxhc3RfdHVybl9vdXRjb21lGAMgASgOMhYuY2lyY3VzLnYxLlR1cm5PdXRjb21lEhIKCnR1cm5fY291bnQYBCABKAQSGgoSY3JlYXRlZF9hdF91bml4X21zGAUgASgDEigKBmNvbmZpZxgHIAEoCzIYLmNpcmN1cy52MS5TZXNzaW9uQ29uZmlnEhYKDnZpZXdfdHJ1bmNhdGVkGAggASgIEhgKEHBpbm5lZF93b3JrZXJfaWQYCSABKAkSEgoKcHJvamVjdF9pZBgKIAEoCRINCgV0aXRsZRgLIAEoCRIgChhsYXN0X2FjdGl2aXR5X2F0X3VuaXhfbXMYDCABKAMSHgoWcGVuZGluZ19hcHByb3ZhbF9jb3VudBgNIAEoDRIkChxwZW5kaW5nX2FzeW5jX3F1ZXN0aW9uX2NvdW50GB8gASgNEi0KCXdvcmtzcGFjZRgOIAEoCzIaLmNpcmN1cy52MS5Xb3Jrc3BhY2VTdGF0dXMSLAoMcXVldWVfcmVhc29uGBAgASgOMhYuY2lyY3VzLnYxLlF1ZXVlUmVhc29uEh8KF3F1ZXVlX3Jlc2V0c19hdF91bml4X21zGB0gASgDEiYKHndvcmtlcl9kaXNjb25uZWN0ZWRfYXRfdW5peF9tcxgRIAEoAxIuCgZsZWRnZXIYEiABKAsyHi5jaXJjdXMudjEuU2Vzc2lvbkxlZGdlclN0YXR1cxIZChFsZWFzZV9wcm92aWRlcl9pZBgTIAEoCRIXCg9sZWFzZV93b3JrZXJfaWQYHCABKAkSGwoTYXJjaGl2ZWRfYXRfdW5peF9tcxgUIAEoAxIOCgZ1bnJlYWQYFSABKAgSEAoIcmVhZF9zZXEYFiABKAQSEQoJa2VlcGFsaXZlGBcgASgIEiYKBWNhY2hlGBggASgLMhcuY2lyY3VzLnYxLlNlc3Npb25DYWNoZRIMCgRuYW1lGBkgASgJEhkKEXBhcmVudF9zZXNzaW9uX2lkGBogASgJEiMKBWFnZW50GBsgASgLMhQuY2lyY3VzLnYxLkFnZW50SW5mbxIUCgxvcmNoZXN0cmF0b3IYHiABKAgSDQoFZHJhZnQYICABKAgijwEKBVN0YXRlEhUKEVNUQVRFX1VOU1BFQ0lGSUVEEAASDgoKU1RBVEVfSURMRRABEhAKDFNUQVRFX1FVRVVFRBACEhEKDVNUQVRFX1JVTk5JTkcQAxIQCgxTVEFURV9CUk9LRU4QBRITCg9TVEFURV9SRUFEX09OTFkQBiIECAQQBCoNU1RBVEVfU1RPUFBFREoECAYQB0oECA8QEFISc3RvcHBlZF9hdF91bml4X21zUgtwcm92aWRlcl9pZCLHAQoJQWdlbnRJbmZvEgwKBHBhdGgYAiABKAkSGwoTc2h1dGRvd25fYXRfdW5peF9tcxgHIAEoAxIjCgVzcGVlZBgJIAEoCzIULmNpcmN1cy52MS5GYXN0U3RhdGUSGQoRY29kZXhfdGhyZWFkX2xvc3QYCiABKAhKBAgBEAJKBAgDEAdKBAgIEAlSC3Byb3ZpZGVyX2lkUgZicmFuY2hSC2Jhc2VfY29tbWl0UhBzaGFyZWRfZGlyZWN0b3J5UglwcmVwYXJpbmciKgoJRmFzdFN0YXRlEg0KBXN0YXRlGAEgASgJEg4KBnJlYXNvbhgCIAEoCSKQAgoMU2Vzc2lvbkNhY2hlEhoKEmV4cGlyZXNfYXRfdW5peF9tcxgBIAEoAxIgCgN0dGwYAiABKA4yEy5jaXJjdXMudjEuQ2FjaGVUdGwSMgoPa2VlcGFsaXZlX3N0YXRlGAMgASgOMhkuY2lyY3VzLnYxLktlZXBhbGl2ZVN0YXRlEjMKC3N0b3BfcmVhc29uGAQgASgOMh4uY2lyY3VzLnYxLktlZXBhbGl2ZVN0b3BSZWFzb24SIQoZbmV4dF9rZWVwYWxpdmVfYXRfdW5peF9tcxgFIAEoAxIfChdrZWVwYWxpdmVfdW50aWxfdW5peF9tcxgGIAEoAxIVCg1wcmVmaXhfc3RhYmxlGAcgASgIItYHCgxTZXNzaW9uRXZlbnQSCwoDc2VxGAEgASgEEhIKCnRzX3VuaXhfbXMYAiABKAMSKgoEa2luZBgDIAEoDjIcLmNpcmN1cy52MS5TZXNzaW9uRXZlbnQuS2luZBIUCgxwYXlsb2FkX2pzb24YBCABKAkSEQoJZXBoZW1lcmFsGAUgASgIEhEKCXRydW5jYXRlZBgGIAEoCCK8BgoES2luZBIUChBLSU5EX1VOU1BFQ0lGSUVEEAASFQoRS0lORF9UVVJOX1NUQVJURUQQARISCg5LSU5EX0FTU0lTVEFOVBACEg0KCUtJTkRfVVNFUhADEhYKEktJTkRfVE9PTF9QUk9HUkVTUxAEEg8KC0tJTkRfUkVTVUxUEAUSGgoWS0lORF9QRVJNSVNTSU9OX0RFTklFRBAGEhkKFUtJTkRfQVBQUk9WQUxfUEVORElORxAHEhoKFktJTkRfQVBQUk9WQUxfUkVTT0xWRUQQCBIZChVLSU5EX1RVUk5fSU5URVJSVVBURUQQCRIWChJLSU5EX1NFU1NJT05fU1RBVEUQChIXChNLSU5EX0JHVEFTS19TVEFSVEVEEAsSFQoRS0lORF9CR1RBU0tfRU5ERUQQDBIfChtLSU5EX05PVElGSUNBVElPTl9ERUxJVkVSRUQQDRIOCgpLSU5EX0VSUk9SEA4SIAocS0lORF9UUkFOU0NSSVBUX0dBUF9BQ0NFUFRFRBAPEiAKHEtJTkRfVFJBTlNDUklQVF9HQVBfREVURUNURUQQEBIVChFLSU5EX1RVUk5fU1RPUFBFRBAREhcKE0tJTkRfSU5QVVRfQUNDRVBURUQQEhISCg5LSU5EX1dPUktTUEFDRRATEg4KCktJTkRfUVVFVUUQFBIPCgtLSU5EX1dPUktFUhAVEg8KC0tJTkRfTEVER0VSEBYSFgoSS0lORF9CR1RBU0tfT1VUUFVUEBcSEAoMS0lORF9DT05URVhUEBgSEwoPS0lORF9TREtfTk9USUNFEBkSEgoOS0lORF9LRUVQQUxJVkUQGhIOCgpLSU5EX0NBQ0hFEBsSEwoPS0lORF9DT0RFWF9JVEVNEBwSFAoQS0lORF9DT0RFWF9ERUxUQRAdEhQKEEtJTkRfQ09ERVhfRVJST1IQHhIVChFLSU5EX0NPREVYX1JFVklFVxAfEhgKFEtJTkRfU0VUVElOR19DSEFOR0VEECASEQoNS0lORF9TRVRUSU5HUxAhEhwKGEtJTkRfQVRUQUNITUVOVF9UUkFOU0ZFUhAiEhQKEEtJTkRfVE9PTF9PVVRQVVQQIyKwAgoUQ3JlYXRlU2Vzc2lvblJlcXVlc3QSKAoGY29uZmlnGAEgASgLMhguY2lyY3VzLnYxLlNlc3Npb25Db25maWcSHQoQcGlubmVkX3dvcmtlcl9pZBgCIAEoCUgAiAEBEhIKCnByb2plY3RfaWQYAyABKAkSGwoObG9jYXRpb25faW5kZXgYBCABKA1IAYgBARIZChFjbGllbnRfcmVxdWVzdF9pZBgFIAEoCRIUCgxvcmNoZXN0cmF0b3IYByABKAgSHQoQZHJhZnRfc2Vzc2lvbl9pZBgIIAEoCUgCiAEBQhMKEV9waW5uZWRfd29ya2VyX2lkQhEKD19sb2NhdGlvbl9pbmRleEITChFfZHJhZnRfc2Vzc2lvbl9pZEoECAYQB1ILcHJvdmlkZXJfaWQiPAoVQ3JlYXRlU2Vzc2lvblJlc3BvbnNlEiMKB3Nlc3Npb24YASABKAsyEi5jaXJjdXMudjEuU2Vzc2lvbiIsChZHZXREcmFmdFNlc3Npb25SZXF1ZXN0EhIKCnByb2plY3RfaWQYASABKAkiPgoXR2V0RHJhZnRTZXNzaW9uUmVzcG9uc2USIwoHc2Vzc2lvbhgBIAEoCzISLmNpcmN1cy52MS5TZXNzaW9uIm4KGUNyZWF0ZURyYWZ0U2Vzc2lvblJlcXVlc3QSEgoKcHJvamVjdF9pZBgBIAEoCRIbCg5sb2NhdGlvbl9pbmRleBgCIAEoDUgAiAEBEg0KBW1vZGVsGAMgASgJQhEKD19sb2NhdGlvbl9pbmRleCJTChpDcmVhdGVEcmFmdFNlc3Npb25SZXNwb25zZRIjCgdzZXNzaW9uGAEgASgLMhIuY2lyY3VzLnYxLlNlc3Npb24SEAoIZXhpc3RpbmcYAiABKAgiXQoXTW92ZURyYWZ0U2Vzc2lvblJlcXVlc3QSEgoKc2Vzc2lvbl9pZBgBIAEoCRIbCg5sb2NhdGlvbl9pbmRleBgCIAEoDUgAiAEBQhEKD19sb2NhdGlvbl9pbmRleCI/ChhNb3ZlRHJhZnRTZXNzaW9uUmVzcG9uc2USIwoHc2Vzc2lvbhgBIAEoCzISLmNpcmN1cy52MS5TZXNzaW9uIoQCChJTZW5kTWVzc2FnZVJlcXVlc3QSFgoOYXR0YWNobWVudF9pZHMYCSADKAkSEgoKc2Vzc2lvbl9pZBgBIAEoCRIVCg1jbGllbnRfbXNnX2lkGAIgASgJEgwKBHRleHQYAyABKAkSKgoIcHJpb3JpdHkYBCABKA4yGC5jaXJjdXMudjEuSW5wdXRQcmlvcml0eRISCgVtb2RlbBgFIAEoCUgAiAEBEhMKBmVmZm9ydBgGIAEoCUgBiAEBEhIKBXNwZWVkGAggASgJSAKIAQFCCAoGX21vZGVsQgkKB19lZmZvcnRCCAoGX3NwZWVkSgQIBxAIUg9wZXJtaXNzaW9uX21vZGUiOgoTU2VuZE1lc3NhZ2VSZXNwb25zZRIQCghpbnB1dF9pZBgBIAEoCRIRCglldmVudF9zZXEYAiABKAQiPAoTV2F0Y2hTZXNzaW9uUmVxdWVzdBISCgpzZXNzaW9uX2lkGAEgASgJEhEKCWFmdGVyX3NlcRgCIAEoBCJ9ChNMaXN0U2Vzc2lvbnNSZXF1ZXN0EhEKCXBhZ2Vfc2l6ZRgBIAEoDRISCgpwYWdlX3Rva2VuGAIgASgJEhIKCnByb2plY3RfaWQYAyABKAkSEAoIYXJjaGl2ZWQYBCABKAgSGQoRcGFyZW50X3Nlc3Npb25faWQYBSABKAkiVQoUTGlzdFNlc3Npb25zUmVzcG9uc2USJAoIc2Vzc2lvbnMYASADKAsyEi5jaXJjdXMudjEuU2Vzc2lvbhIXCg9uZXh0X3BhZ2VfdG9rZW4YAiABKAkiJwoRR2V0U2Vzc2lvblJlcXVlc3QSEgoKc2Vzc2lvbl9pZBgBIAEoCSLsAQoUVXBkYXRlU2Vzc2lvblJlcXVlc3QSEgoKc2Vzc2lvbl9pZBgBIAEoCRISCgV0aXRsZRgCIAEoCUgAiAEBEhYKCWtlZXBhbGl2ZRgGIAEoCEgBiAEBEhwKD3Blcm1pc3Npb25fbW9kZRgHIAEoCUgCiAEBEhIKBXNwZWVkGAggASgJSAOIAQFCCAoGX3RpdGxlQgwKCl9rZWVwYWxpdmVCEgoQX3Blcm1pc3Npb25fbW9kZUIICgZfc3BlZWRKBAgDEARKBAgEEAVKBAgFEAZSC3Byb3ZpZGVyX2lkUgVtb2RlbFIGZWZmb3J0IqYCCg9TZXNzaW9uQXBwcm92YWwSEwoLYXBwcm92YWxfaWQYASABKAkSEgoKc2Vzc2lvbl9pZBgCIAEoCRITCgt0b29sX3VzZV9pZBgDIAEoCRIQCghhZ2VudF9pZBgEIAEoCRIMCgR0b29sGAUgASgJEg4KBmRldmljZRgGIAEoCRIRCgltYXRjaF9rZXkYByABKAkSDwoHZGlzcGxheRgIIAEoCRIOCgZyZWFzb24YCSABKAkSGgoSY3JlYXRlZF9hdF91bml4X21zGAogASgDEhoKEmV4cGlyZXNfYXRfdW5peF9tcxgLIAEoAxIlCgRraW5kGAwgASgOMhcuY2lyY3VzLnYxLkFwcHJvdmFsS2luZBISCgppbnB1dF9qc29uGA0gASgJIioKFExpc3RBcHByb3ZhbHNSZXF1ZXN0EhIKCnNlc3Npb25faWQYASABKAkiRgoVTGlzdEFwcHJvdmFsc1Jlc3BvbnNlEi0KCWFwcHJvdmFscxgBIAMoCzIaLmNpcmN1cy52MS5TZXNzaW9uQXBwcm92YWwiagoWUmVzb2x2ZUFwcHJvdmFsUmVxdWVzdBITCgthcHByb3ZhbF9pZBgBIAEoCRIPCgdhcHByb3ZlGAIgASgIEioKB2Fuc3dlcnMYAyADKAsyGS5jaXJjdXMudjEuUXVlc3Rpb25BbnN3ZXIiQwoOUXVlc3Rpb25BbnN3ZXISEAoIcXVlc3Rpb24YASABKAkSEAoIc2VsZWN0ZWQYAiADKAkSDQoFb3RoZXIYAyABKAkiGQoXUmVzb2x2ZUFwcHJvdmFsUmVzcG9uc2UiJgoQSW50ZXJydXB0UmVxdWVzdBISCgpzZXNzaW9uX2lkGAEgASgJIhMKEUludGVycnVwdFJlc3BvbnNlIkAKGVN0b3BCYWNrZ3JvdW5kVGFza1JlcXVlc3QSEgoKc2Vzc2lvbl9pZBgBIAEoCRIPCgd0YXNrX2lkGAIgASgJIhwKGlN0b3BCYWNrZ3JvdW5kVGFza1Jlc3BvbnNlIl4KFERlbGV0ZVNlc3Npb25SZXF1ZXN0EhIKCnNlc3Npb25faWQYASABKAkSHgoWZGlzY2FyZF9sZWRnZXJfY2hhbmdlcxgCIAEoCBISCgpkcmFmdF9vbmx5GAMgASgIIhcKFURlbGV0ZVNlc3Npb25SZXNwb25zZSJDChpTZXRTZXNzaW9uc0FyY2hpdmVkUmVxdWVzdBITCgtzZXNzaW9uX2lkcxgBIAMoCRIQCghhcmNoaXZlZBgCIAEoCCIdChtTZXRTZXNzaW9uc0FyY2hpdmVkUmVzcG9uc2UiOwoWU2V0U2Vzc2lvbnNSZWFkUmVxdWVzdBITCgtzZXNzaW9uX2lkcxgBIAMoCRIMCgRyZWFkGAIgASgIIhkKF1NldFNlc3Npb25zUmVhZFJlc3BvbnNlIkoKFVJlY292ZXJTZXNzaW9uUmVxdWVzdBISCgpzZXNzaW9uX2lkGAEgASgJEh0KFWFjY2VwdF90cmFuc2NyaXB0X2dhcBgCIAEoCCIYChZSZWNvdmVyU2Vzc2lvblJlc3BvbnNlIisKFVJldHJ5V29ya3NwYWNlUmVxdWVzdBISCgpzZXNzaW9uX2lkGAEgASgJIkcKFlJldHJ5V29ya3NwYWNlUmVzcG9uc2USLQoJd29ya3NwYWNlGAEgASgLMhouY2lyY3VzLnYxLldvcmtzcGFjZVN0YXR1cypiCg1JbnB1dFByaW9yaXR5Eh4KGklOUFVUX1BSSU9SSVRZX1VOU1BFQ0lGSUVEEAASGQoVSU5QVVRfUFJJT1JJVFlfTk9STUFMEAESFgoSSU5QVVRfUFJJT1JJVFlfTk9XEAIqcwoKVHVybk9yaWdpbhIbChdUVVJOX09SSUdJTl9VTlNQRUNJRklFRBAAEhUKEVRVUk5fT1JJR0lOX0lOUFVUEAESHAoYVFVSTl9PUklHSU5fTk9USUZJQ0FUSU9OEAISEwoPVFVSTl9PUklHSU5fQ0xJEAMqlwEKC1R1cm5PdXRjb21lEhwKGFRVUk5fT1VUQ09NRV9VTlNQRUNJRklFRBAAEhoKFlRVUk5fT1VUQ09NRV9DT01QTEVURUQQARIcChhUVVJOX09VVENPTUVfSU5URVJSVVBURUQQAhIWChJUVVJOX09VVENPTUVfRVJST1IQAxIYChRUVVJOX09VVENPTUVfU1RPUFBFRBAEKkkKCENhY2hlVHRsEhkKFUNBQ0hFX1RUTF9VTlNQRUNJRklFRBAAEhAKDENBQ0hFX1RUTF81TRABEhAKDENBQ0hFX1RUTF8xSBACKqcBCg5LZWVwYWxpdmVTdGF0ZRIfChtLRUVQQUxJVkVfU1RBVEVfVU5TUEVDSUZJRUQQABIbChdLRUVQQUxJVkVfU1RBVEVfV0FJVElORxABEh0KGUtFRVBBTElWRV9TVEFURV9TQ0hFRFVMRUQQAhIbChdLRUVQQUxJVkVfU1RBVEVfUlVOTklORxADEhsKF0tFRVBBTElWRV9TVEFURV9TVE9QUEVEEAQq2QEKE0tlZXBhbGl2ZVN0b3BSZWFzb24SJQohS0VFUEFMSVZFX1NUT1BfUkVBU09OX1VOU1BFQ0lGSUVEEAASHwobS0VFUEFMSVZFX1NUT1BfUkVBU09OX0xJTUlUEAESKAokS0VFUEFMSVZFX1NUT1BfUkVBU09OX1BSRUZJWF9DSEFOR0VEEAISIAocS0VFUEFMSVZFX1NUT1BfUkVBU09OX01JU1NFRBADEi4KKktFRVBBTElWRV9TVE9QX1JFQVNPTl9QUk9WSURFUl9VTkFWQUlMQUJMRRAEKpQECgtRdWV1ZVJlYXNvbhIcChhRVUVVRV9SRUFTT05fVU5TUEVDSUZJRUQQABIeChpRVUVVRV9SRUFTT05fUFJPVklERVJfRlVMTBABEiwKKFFVRVVFX1JFQVNPTl9QUk9WSURFUl9TRUNSRVRTX1VOUkVBREFCTEUQBBIfChtRVUVVRV9SRUFTT05fV09SS0VSX09GRkxJTkUQBRIkCiBRVUVVRV9SRUFTT05fQUdFTlRfTk9UX0lOU1RBTExFRBAGEhwKGFFVRVVFX1JFQVNPTl9OT19QUk9WSURFUhAHEiIKHlFVRVVFX1JFQVNPTl9NT0RFTF9VTkFWQUlMQUJMRRAIEh0KGVFVRVVFX1JFQVNPTl9TVE9SQUdFX0ZVTEwQCRIdChlRVUVVRV9SRUFTT05fV09SS0VSU19GVUxMEAoSGgoWUVVFVUVfUkVBU09OX1JFU1RPUklORxALEh8KG1FVRVVFX1JFQVNPTl9ERVZJQ0VfT0ZGTElORRAMEiAKHFFVRVVFX1JFQVNPTl9RVU9UQV9FWEhBVVNURUQQDiIECAIQAiIECAMQAyIECA0QDSofUVVFVUVfUkVBU09OX05PX0FTU0lHTkVEX1dPUktFUiodUVVFVUVfUkVBU09OX1BST1ZJREVSX0RFTEVURUQqIVFVRVVFX1JFQVNPTl9QUk9WSURFUl9VTkFWQUlMQUJMRSp5CgxBcHByb3ZhbEtpbmQSHQoZQVBQUk9WQUxfS0lORF9VTlNQRUNJRklFRBAAEhYKEkFQUFJPVkFMX0tJTkRfVE9PTBABEhoKFkFQUFJPVkFMX0tJTkRfUVVFU1RJT04QAhIWChJBUFBST1ZBTF9LSU5EX1BMQU4QAzKJDAoOU2Vzc2lvblNlcnZpY2USUgoNQ3JlYXRlU2Vzc2lvbhIfLmNpcmN1cy52MS5DcmVhdGVTZXNzaW9uUmVxdWVzdBogLmNpcmN1cy52MS5DcmVhdGVTZXNzaW9uUmVzcG9uc2USTAoLU2VuZE1lc3NhZ2USHS5jaXJjdXMudjEuU2VuZE1lc3NhZ2VSZXF1ZXN0Gh4uY2lyY3VzLnYxLlNlbmRNZXNzYWdlUmVzcG9uc2USSQoMV2F0Y2hTZXNzaW9uEh4uY2lyY3VzLnYxLldhdGNoU2Vzc2lvblJlcXVlc3QaFy5jaXJjdXMudjEuU2Vzc2lvbkV2ZW50MAESTwoMTGlzdFNlc3Npb25zEh4uY2lyY3VzLnYxLkxpc3RTZXNzaW9uc1JlcXVlc3QaHy5jaXJjdXMudjEuTGlzdFNlc3Npb25zUmVzcG9uc2USPgoKR2V0U2Vzc2lvbhIcLmNpcmN1cy52MS5HZXRTZXNzaW9uUmVxdWVzdBoSLmNpcmN1cy52MS5TZXNzaW9uEkQKDVVwZGF0ZVNlc3Npb24SHy5jaXJjdXMudjEuVXBkYXRlU2Vzc2lvblJlcXVlc3QaEi5jaXJjdXMudjEuU2Vzc2lvbhJSCg1MaXN0QXBwcm92YWxzEh8uY2lyY3VzLnYxLkxpc3RBcHByb3ZhbHNSZXF1ZXN0GiAuY2lyY3VzLnYxLkxpc3RBcHByb3ZhbHNSZXNwb25zZRJYCg9SZXNvbHZlQXBwcm92YWwSIS5jaXJjdXMudjEuUmVzb2x2ZUFwcHJvdmFsUmVxdWVzdBoiLmNpcmN1cy52MS5SZXNvbHZlQXBwcm92YWxSZXNwb25zZRJGCglJbnRlcnJ1cHQSGy5jaXJjdXMudjEuSW50ZXJydXB0UmVxdWVzdBocLmNpcmN1cy52MS5JbnRlcnJ1cHRSZXNwb25zZRJhChJTdG9wQmFja2dyb3VuZFRhc2sSJC5jaXJjdXMudjEuU3RvcEJhY2tncm91bmRUYXNrUmVxdWVzdBolLmNpcmN1cy52MS5TdG9wQmFja2dyb3VuZFRhc2tSZXNwb25zZRJSCg1EZWxldGVTZXNzaW9uEh8uY2lyY3VzLnYxLkRlbGV0ZVNlc3Npb25SZXF1ZXN0GiAuY2lyY3VzLnYxLkRlbGV0ZVNlc3Npb25SZXNwb25zZRJkChNTZXRTZXNzaW9uc0FyY2hpdmVkEiUuY2lyY3VzLnYxLlNldFNlc3Npb25zQXJjaGl2ZWRSZXF1ZXN0GiYuY2lyY3VzLnYxLlNldFNlc3Npb25zQXJjaGl2ZWRSZXNwb25zZRJYCg9TZXRTZXNzaW9uc1JlYWQSIS5jaXJjdXMudjEuU2V0U2Vzc2lvbnNSZWFkUmVxdWVzdBoiLmNpcmN1cy52MS5TZXRTZXNzaW9uc1JlYWRSZXNwb25zZRJVCg5SZWNvdmVyU2Vzc2lvbhIgLmNpcmN1cy52MS5SZWNvdmVyU2Vzc2lvblJlcXVlc3QaIS5jaXJjdXMudjEuUmVjb3ZlclNlc3Npb25SZXNwb25zZRJVCg5SZXRyeVdvcmtzcGFjZRIgLmNpcmN1cy52MS5SZXRyeVdvcmtzcGFjZVJlcXVlc3QaIS5jaXJjdXMudjEuUmV0cnlXb3Jrc3BhY2VSZXNwb25zZRJYCg9HZXREcmFmdFNlc3Npb24SIS5jaXJjdXMudjEuR2V0RHJhZnRTZXNzaW9uUmVxdWVzdBoiLmNpcmN1cy52MS5HZXREcmFmdFNlc3Npb25SZXNwb25zZRJhChJDcmVhdGVEcmFmdFNlc3Npb24SJC5jaXJjdXMudjEuQ3JlYXRlRHJhZnRTZXNzaW9uUmVxdWVzdBolLmNpcmN1cy52MS5DcmVhdGVEcmFmdFNlc3Npb25SZXNwb25zZRJbChBNb3ZlRHJhZnRTZXNzaW9uEiIuY2lyY3VzLnYxLk1vdmVEcmFmdFNlc3Npb25SZXF1ZXN0GiMuY2lyY3VzLnYxLk1vdmVEcmFmdFNlc3Npb25SZXNwb25zZUI1WjNnaXRodWIuY29tL0VyaWNXdmkvY2lyY3VzL2dlbi9nby9jaXJjdXMvdjE7Y2lyY3VzdjFiBnByb3RvMw", [file_circus_v1_agent, file_circus_v1_ledger, file_circus_v1_workspace]);
 
 /**
  * SessionConfig is reused unchanged when creating a session and acquiring it.
@@ -29,7 +29,8 @@ export type SessionConfig = Message<"circus.v1.SessionConfig"> & {
   /**
    * User-unique device name (at most 128 bytes). In both local and remote
    * mode each main session uses exactly one device. Its agents inherit that
-   * device. Neither the main session nor its agents can change it.
+   * device. A draft can change devices when it moves. The device is
+   * fixed once the session is no longer a draft.
    *
    * @generated from field: string device = 1;
    */
@@ -90,8 +91,9 @@ export type SessionConfig = Message<"circus.v1.SessionConfig"> & {
   /**
    * Local mode: the worker runs the agent's built-in tools on the machine
    * of the session's device, starting in cwd. The control plane sets
-   * local at creation and never changes it; CreateSession refuses it set
-   * by the client. A local session is later scheduled only on the worker
+   * local when a draft is created or moved. CreateSession chooses the
+   * final mode, including when it turns a draft into a session, and
+   * refuses a client setting. A local session runs only on the worker
    * local to the device; a remote one on any worker of the user.
    * A worker is local to a device while the worker is connected, its
    * machine_id equals the device's (that of the device's live connection
@@ -136,8 +138,8 @@ export type SessionConfig = Message<"circus.v1.SessionConfig"> & {
    * it, Claude Code). CreateSession refuses a model no provider of
    * the user offers (INVALID_ARGUMENT with field "config.model"), and a
    * set agent that differs from the derived kind (field "config.agent");
-   * UNSPECIFIED is the usual request. It never changes, so a main
-   * session's later model changes stay within its kind. Offers require
+   * UNSPECIFIED is the usual request. CreateSession can replace a draft's
+   * agent kind. Later model changes stay within that kind. Offers require
    * this agent INSTALLED at the worker's target version and a provider of
    * the same kind.
    *
@@ -490,12 +492,50 @@ export type Session = Message<"circus.v1.Session"> & {
   agent?: AgentInfo | undefined;
 
   /**
-   * Fixed at creation. Only a main session can be an orchestrator.
+   * CreateSession fixes this flag, including when it turns a draft into
+   * a session. Only a main session can be an orchestrator.
    * Enables the agent tools and agent prompt.
    *
    * @generated from field: bool orchestrator = 30;
    */
   orchestrator: boolean;
+
+  /**
+   * A draft holds the tabs on a project's new session page before the
+   * first message. A user has at most one draft per project
+   * (CreateDraftSession). It is a main session row, so
+   * terminals, session files, attachments and WatchSession work on it.
+   * WatchSession delivers workspace events, which stay in the session's
+   * view when it becomes an ordinary session. A draft has these rules:
+   *   - no listing returns it: ListSessions (archived or not), the
+   *     Library's sessions, the agent tools' team list; no lookup by name
+   *     finds it (a peer message, reading a session, an issue's assignee);
+   *     GetSession returns it, for the Web to go to the new session page;
+   *   - it has no Ledger or memory snapshot (Session.ledger is unset), and
+   *     a default location's workspace is prepared when it is created or
+   *     moved there;
+   *   - it takes no message and runs no turn: SendMessage, UpdateSession,
+   *     SetSessionsArchived and SetSessionsRead on it are
+   *     FAILED_PRECONDITION; it is never unread, never archived and never
+   *     put in cold storage;
+   *   - MoveDraftSession changes its location, which nothing can for
+   *     another session;
+   *   - CreateSession with draft_session_id turns it into an ordinary
+   *     session in place, keeping its id, name, terminals and attachments;
+   *   - DeleteSession deletes it as any session; deleting its project
+   *     deletes it too. Creation, a change of location, opening a
+   *     terminal and adding an attachment set last_activity_at to now.
+   *     An upload counts when committed, as does saving a session file
+   *     as an attachment. The daily job deletes a draft only when its
+   *     last activity was more than 7 days ago, the device is connected
+   *     and has reported its terminals on the current connection, and
+   *     the draft has no live terminal.
+   * It counts toward the session cap. Its config.model is the one it was
+   * created with and says nothing until it becomes a session.
+   *
+   * @generated from field: bool draft = 32;
+   */
+  draft: boolean;
 };
 
 /**
@@ -937,10 +977,13 @@ export enum SessionEvent_Kind {
   INPUT_ACCEPTED = 18,
 
   /**
-   * Recorded by the control plane only, for sessions with a workspace:
-   * its status changed. Durable for state changes; ephemeral (seq 0) when
-   * only waiting or background changed. ts_unix_ms equals the status's
-   * new updated_at_unix_ms. payload_json:
+   * The control plane records a durable event for each workspace state
+   * change and each move of a draft. A move to an explicit path sends
+   * {"state":"none"} at the time of the move and clears the old status.
+   * A move to a default location reports its current workspace, even
+   * if its version predates the previous location's. Changes to only
+   * waiting or background are ephemeral (seq 0). For a workspace,
+   * ts_unix_ms equals its updated_at_unix_ms. payload_json:
    * {"state","waiting","device","path","repo_url","background","action",
    * "error","error_detail"} with the lower-case names of WorkspaceStatus
    * values ("pending", "device_offline", "cloned", "not_empty", ...),
@@ -1202,12 +1245,32 @@ export type CreateSessionRequest = Message<"circus.v1.CreateSessionRequest"> & {
   clientRequestId: string;
 
   /**
-   * Fixed at creation. Only a main session can be an orchestrator.
+   * CreateSession fixes this flag, including when it turns a draft into
+   * a session. Only a main session can be an orchestrator.
    * Enables the agent tools and agent prompt.
    *
    * @generated from field: bool orchestrator = 7;
    */
   orchestrator: boolean;
+
+  /**
+   * Set: instead of inserting a session, turn this draft of the caller in
+   * project_id into it (NOT_FOUND when it is no such draft). The draft's
+   * row is rewritten with this request's config (the model and the agent
+   * kind it decides, effort, speed, permission_mode), pinned_worker_id and
+   * orchestrator, Session.draft is cleared, created_at and
+   * last_activity_at become now, and the Ledger and memory snapshots are
+   * set up as for a new session. The id, the name, the location, the
+   * workspace, the terminals and the attachments stay. location_index must
+   * name the draft's location (FAILED_PRECONDITION, field
+   * "location_index", otherwise: move the draft first). Everything else
+   * CreateSession checks is checked as without it, except the session cap
+   * (the draft already counts). A repeat with the same client_request_id
+   * returns the session as for any CreateSession.
+   *
+   * @generated from field: optional string draft_session_id = 8;
+   */
+  draftSessionId?: string | undefined;
 };
 
 /**
@@ -1233,6 +1296,165 @@ export type CreateSessionResponse = Message<"circus.v1.CreateSessionResponse"> &
  */
 export const CreateSessionResponseSchema: GenMessage<CreateSessionResponse> = /*@__PURE__*/
   messageDesc(file_circus_v1_session, 7);
+
+/**
+ * GetDraftSession returns the caller's draft in a project, with its config
+ * as GetSession does.
+ *
+ * @generated from message circus.v1.GetDraftSessionRequest
+ */
+export type GetDraftSessionRequest = Message<"circus.v1.GetDraftSessionRequest"> & {
+  /**
+   * Required: a project of the caller.
+   *
+   * @generated from field: string project_id = 1;
+   */
+  projectId: string;
+};
+
+/**
+ * Describes the message circus.v1.GetDraftSessionRequest.
+ * Use `create(GetDraftSessionRequestSchema)` to create a new message.
+ */
+export const GetDraftSessionRequestSchema: GenMessage<GetDraftSessionRequest> = /*@__PURE__*/
+  messageDesc(file_circus_v1_session, 8);
+
+/**
+ * @generated from message circus.v1.GetDraftSessionResponse
+ */
+export type GetDraftSessionResponse = Message<"circus.v1.GetDraftSessionResponse"> & {
+  /**
+   * Unset when the project has no draft.
+   *
+   * @generated from field: circus.v1.Session session = 1;
+   */
+  session?: Session | undefined;
+};
+
+/**
+ * Describes the message circus.v1.GetDraftSessionResponse.
+ * Use `create(GetDraftSessionResponseSchema)` to create a new message.
+ */
+export const GetDraftSessionResponseSchema: GenMessage<GetDraftSessionResponse> = /*@__PURE__*/
+  messageDesc(file_circus_v1_session, 9);
+
+/**
+ * CreateDraftSession creates the caller's draft in a project, or returns
+ * the one that is there, as it is (its location and model are not changed
+ * to the request's: compare, and use MoveDraftSession). Concurrent calls
+ * return the same draft. The location's device must not be revoked; it may
+ * be offline. Nothing else is started: no snapshot, no scheduling.
+ *
+ * @generated from message circus.v1.CreateDraftSessionRequest
+ */
+export type CreateDraftSessionRequest = Message<"circus.v1.CreateDraftSessionRequest"> & {
+  /**
+   * Required: a project of the caller.
+   *
+   * @generated from field: string project_id = 1;
+   */
+  projectId: string;
+
+  /**
+   * Index into the project's locations; unset uses the project's
+   * last_used_location, as CreateSession does. Creating a draft does not
+   * change last_used_location.
+   *
+   * @generated from field: optional uint32 location_index = 2;
+   */
+  locationIndex?: number | undefined;
+
+  /**
+   * Required, as SessionConfig.model at CreateSession: it decides the
+   * draft's agent kind until CreateSession with draft_session_id replaces
+   * both.
+   *
+   * @generated from field: string model = 3;
+   */
+  model: string;
+};
+
+/**
+ * Describes the message circus.v1.CreateDraftSessionRequest.
+ * Use `create(CreateDraftSessionRequestSchema)` to create a new message.
+ */
+export const CreateDraftSessionRequestSchema: GenMessage<CreateDraftSessionRequest> = /*@__PURE__*/
+  messageDesc(file_circus_v1_session, 10);
+
+/**
+ * @generated from message circus.v1.CreateDraftSessionResponse
+ */
+export type CreateDraftSessionResponse = Message<"circus.v1.CreateDraftSessionResponse"> & {
+  /**
+   * @generated from field: circus.v1.Session session = 1;
+   */
+  session?: Session | undefined;
+
+  /**
+   * The draft was there already.
+   *
+   * @generated from field: bool existing = 2;
+   */
+  existing: boolean;
+};
+
+/**
+ * Describes the message circus.v1.CreateDraftSessionResponse.
+ * Use `create(CreateDraftSessionResponseSchema)` to create a new message.
+ */
+export const CreateDraftSessionResponseSchema: GenMessage<CreateDraftSessionResponse> = /*@__PURE__*/
+  messageDesc(file_circus_v1_session, 11);
+
+/**
+ * MoveDraftSession changes a draft's location (FAILED_PRECONDITION for a
+ * session that is not a draft). The control plane first drops the
+ * draft's terminals (TerminalClosed.REASON_SESSION_MOVED) and tells
+ * the daemon to stop them. Without waiting for the processes to exit,
+ * it sets the device, start directory and local mode from the new
+ * location and prepares the workspace if it is a default location.
+ * Naming the current location changes nothing and ends no terminal.
+ * The location's device must not be revoked.
+ *
+ * @generated from message circus.v1.MoveDraftSessionRequest
+ */
+export type MoveDraftSessionRequest = Message<"circus.v1.MoveDraftSessionRequest"> & {
+  /**
+   * @generated from field: string session_id = 1;
+   */
+  sessionId: string;
+
+  /**
+   * Required: index into the project's locations. Zero selects the first
+   * location. Omitting the field is INVALID_ARGUMENT on "location_index".
+   *
+   * @generated from field: optional uint32 location_index = 2;
+   */
+  locationIndex?: number | undefined;
+};
+
+/**
+ * Describes the message circus.v1.MoveDraftSessionRequest.
+ * Use `create(MoveDraftSessionRequestSchema)` to create a new message.
+ */
+export const MoveDraftSessionRequestSchema: GenMessage<MoveDraftSessionRequest> = /*@__PURE__*/
+  messageDesc(file_circus_v1_session, 12);
+
+/**
+ * @generated from message circus.v1.MoveDraftSessionResponse
+ */
+export type MoveDraftSessionResponse = Message<"circus.v1.MoveDraftSessionResponse"> & {
+  /**
+   * @generated from field: circus.v1.Session session = 1;
+   */
+  session?: Session | undefined;
+};
+
+/**
+ * Describes the message circus.v1.MoveDraftSessionResponse.
+ * Use `create(MoveDraftSessionResponseSchema)` to create a new message.
+ */
+export const MoveDraftSessionResponseSchema: GenMessage<MoveDraftSessionResponse> = /*@__PURE__*/
+  messageDesc(file_circus_v1_session, 13);
 
 /**
  * At most 32 ordinary inputs per session may remain unpersisted, each at
@@ -1318,7 +1540,7 @@ export type SendMessageRequest = Message<"circus.v1.SendMessageRequest"> & {
  * Use `create(SendMessageRequestSchema)` to create a new message.
  */
 export const SendMessageRequestSchema: GenMessage<SendMessageRequest> = /*@__PURE__*/
-  messageDesc(file_circus_v1_session, 8);
+  messageDesc(file_circus_v1_session, 14);
 
 /**
  * @generated from message circus.v1.SendMessageResponse
@@ -1342,7 +1564,7 @@ export type SendMessageResponse = Message<"circus.v1.SendMessageResponse"> & {
  * Use `create(SendMessageResponseSchema)` to create a new message.
  */
 export const SendMessageResponseSchema: GenMessage<SendMessageResponse> = /*@__PURE__*/
-  messageDesc(file_circus_v1_session, 9);
+  messageDesc(file_circus_v1_session, 15);
 
 /**
  * @generated from message circus.v1.WatchSessionRequest
@@ -1366,7 +1588,7 @@ export type WatchSessionRequest = Message<"circus.v1.WatchSessionRequest"> & {
  * Use `create(WatchSessionRequestSchema)` to create a new message.
  */
 export const WatchSessionRequestSchema: GenMessage<WatchSessionRequest> = /*@__PURE__*/
-  messageDesc(file_circus_v1_session, 10);
+  messageDesc(file_circus_v1_session, 16);
 
 /**
  * ListSessions orders by last_activity_at descending, then session_id descending.
@@ -1418,7 +1640,7 @@ export type ListSessionsRequest = Message<"circus.v1.ListSessionsRequest"> & {
  * Use `create(ListSessionsRequestSchema)` to create a new message.
  */
 export const ListSessionsRequestSchema: GenMessage<ListSessionsRequest> = /*@__PURE__*/
-  messageDesc(file_circus_v1_session, 11);
+  messageDesc(file_circus_v1_session, 17);
 
 /**
  * @generated from message circus.v1.ListSessionsResponse
@@ -1443,7 +1665,7 @@ export type ListSessionsResponse = Message<"circus.v1.ListSessionsResponse"> & {
  * Use `create(ListSessionsResponseSchema)` to create a new message.
  */
 export const ListSessionsResponseSchema: GenMessage<ListSessionsResponse> = /*@__PURE__*/
-  messageDesc(file_circus_v1_session, 12);
+  messageDesc(file_circus_v1_session, 18);
 
 /**
  * @generated from message circus.v1.GetSessionRequest
@@ -1460,7 +1682,7 @@ export type GetSessionRequest = Message<"circus.v1.GetSessionRequest"> & {
  * Use `create(GetSessionRequestSchema)` to create a new message.
  */
 export const GetSessionRequestSchema: GenMessage<GetSessionRequest> = /*@__PURE__*/
-  messageDesc(file_circus_v1_session, 13);
+  messageDesc(file_circus_v1_session, 19);
 
 /**
  * UpdateSessionRequest changes the fields that are set; at least one must
@@ -1513,7 +1735,7 @@ export type UpdateSessionRequest = Message<"circus.v1.UpdateSessionRequest"> & {
  * Use `create(UpdateSessionRequestSchema)` to create a new message.
  */
 export const UpdateSessionRequestSchema: GenMessage<UpdateSessionRequest> = /*@__PURE__*/
-  messageDesc(file_circus_v1_session, 14);
+  messageDesc(file_circus_v1_session, 20);
 
 /**
  * TOOL approval requests merge while pending by (session, tool, device,
@@ -1621,7 +1843,7 @@ export type SessionApproval = Message<"circus.v1.SessionApproval"> & {
  * Use `create(SessionApprovalSchema)` to create a new message.
  */
 export const SessionApprovalSchema: GenMessage<SessionApproval> = /*@__PURE__*/
-  messageDesc(file_circus_v1_session, 15);
+  messageDesc(file_circus_v1_session, 21);
 
 /**
  * @generated from message circus.v1.ListApprovalsRequest
@@ -1638,7 +1860,7 @@ export type ListApprovalsRequest = Message<"circus.v1.ListApprovalsRequest"> & {
  * Use `create(ListApprovalsRequestSchema)` to create a new message.
  */
 export const ListApprovalsRequestSchema: GenMessage<ListApprovalsRequest> = /*@__PURE__*/
-  messageDesc(file_circus_v1_session, 16);
+  messageDesc(file_circus_v1_session, 22);
 
 /**
  * @generated from message circus.v1.ListApprovalsResponse
@@ -1657,7 +1879,7 @@ export type ListApprovalsResponse = Message<"circus.v1.ListApprovalsResponse"> &
  * Use `create(ListApprovalsResponseSchema)` to create a new message.
  */
 export const ListApprovalsResponseSchema: GenMessage<ListApprovalsResponse> = /*@__PURE__*/
-  messageDesc(file_circus_v1_session, 17);
+  messageDesc(file_circus_v1_session, 23);
 
 /**
  * Resolving an already resolved approval is idempotent and creates no additional
@@ -1710,7 +1932,7 @@ export type ResolveApprovalRequest = Message<"circus.v1.ResolveApprovalRequest">
  * Use `create(ResolveApprovalRequestSchema)` to create a new message.
  */
 export const ResolveApprovalRequestSchema: GenMessage<ResolveApprovalRequest> = /*@__PURE__*/
-  messageDesc(file_circus_v1_session, 18);
+  messageDesc(file_circus_v1_session, 24);
 
 /**
  * @generated from message circus.v1.QuestionAnswer
@@ -1743,7 +1965,7 @@ export type QuestionAnswer = Message<"circus.v1.QuestionAnswer"> & {
  * Use `create(QuestionAnswerSchema)` to create a new message.
  */
 export const QuestionAnswerSchema: GenMessage<QuestionAnswer> = /*@__PURE__*/
-  messageDesc(file_circus_v1_session, 19);
+  messageDesc(file_circus_v1_session, 25);
 
 /**
  * @generated from message circus.v1.ResolveApprovalResponse
@@ -1756,7 +1978,7 @@ export type ResolveApprovalResponse = Message<"circus.v1.ResolveApprovalResponse
  * Use `create(ResolveApprovalResponseSchema)` to create a new message.
  */
 export const ResolveApprovalResponseSchema: GenMessage<ResolveApprovalResponse> = /*@__PURE__*/
-  messageDesc(file_circus_v1_session, 20);
+  messageDesc(file_circus_v1_session, 26);
 
 /**
  * Interrupt requests an abort without stopping the session: it raises
@@ -1778,7 +2000,7 @@ export type InterruptRequest = Message<"circus.v1.InterruptRequest"> & {
  * Use `create(InterruptRequestSchema)` to create a new message.
  */
 export const InterruptRequestSchema: GenMessage<InterruptRequest> = /*@__PURE__*/
-  messageDesc(file_circus_v1_session, 21);
+  messageDesc(file_circus_v1_session, 27);
 
 /**
  * @generated from message circus.v1.InterruptResponse
@@ -1791,7 +2013,7 @@ export type InterruptResponse = Message<"circus.v1.InterruptResponse"> & {
  * Use `create(InterruptResponseSchema)` to create a new message.
  */
 export const InterruptResponseSchema: GenMessage<InterruptResponse> = /*@__PURE__*/
-  messageDesc(file_circus_v1_session, 22);
+  messageDesc(file_circus_v1_session, 28);
 
 /**
  * StopBackgroundTask asks the session's worker to stop one running
@@ -1819,7 +2041,7 @@ export type StopBackgroundTaskRequest = Message<"circus.v1.StopBackgroundTaskReq
  * Use `create(StopBackgroundTaskRequestSchema)` to create a new message.
  */
 export const StopBackgroundTaskRequestSchema: GenMessage<StopBackgroundTaskRequest> = /*@__PURE__*/
-  messageDesc(file_circus_v1_session, 23);
+  messageDesc(file_circus_v1_session, 29);
 
 /**
  * @generated from message circus.v1.StopBackgroundTaskResponse
@@ -1832,7 +2054,7 @@ export type StopBackgroundTaskResponse = Message<"circus.v1.StopBackgroundTaskRe
  * Use `create(StopBackgroundTaskResponseSchema)` to create a new message.
  */
 export const StopBackgroundTaskResponseSchema: GenMessage<StopBackgroundTaskResponse> = /*@__PURE__*/
-  messageDesc(file_circus_v1_session, 24);
+  messageDesc(file_circus_v1_session, 30);
 
 /**
  * DeleteSession deletes a session and everything recorded for it, in any
@@ -1872,6 +2094,15 @@ export type DeleteSessionRequest = Message<"circus.v1.DeleteSessionRequest"> & {
    * @generated from field: bool discard_ledger_changes = 2;
    */
   discardLedgerChanges: boolean;
+
+  /**
+   * Set: delete only if the session is still a draft. The check and
+   * deletion mark share a transaction. FAILED_PRECONDITION if another
+   * tab has turned it into a session or it was never a draft.
+   *
+   * @generated from field: bool draft_only = 3;
+   */
+  draftOnly: boolean;
 };
 
 /**
@@ -1879,7 +2110,7 @@ export type DeleteSessionRequest = Message<"circus.v1.DeleteSessionRequest"> & {
  * Use `create(DeleteSessionRequestSchema)` to create a new message.
  */
 export const DeleteSessionRequestSchema: GenMessage<DeleteSessionRequest> = /*@__PURE__*/
-  messageDesc(file_circus_v1_session, 25);
+  messageDesc(file_circus_v1_session, 31);
 
 /**
  * @generated from message circus.v1.DeleteSessionResponse
@@ -1892,7 +2123,7 @@ export type DeleteSessionResponse = Message<"circus.v1.DeleteSessionResponse"> &
  * Use `create(DeleteSessionResponseSchema)` to create a new message.
  */
 export const DeleteSessionResponseSchema: GenMessage<DeleteSessionResponse> = /*@__PURE__*/
-  messageDesc(file_circus_v1_session, 26);
+  messageDesc(file_circus_v1_session, 32);
 
 /**
  * SetSessionsArchived archives (archived=true) or unarchives the sessions
@@ -1924,7 +2155,7 @@ export type SetSessionsArchivedRequest = Message<"circus.v1.SetSessionsArchivedR
  * Use `create(SetSessionsArchivedRequestSchema)` to create a new message.
  */
 export const SetSessionsArchivedRequestSchema: GenMessage<SetSessionsArchivedRequest> = /*@__PURE__*/
-  messageDesc(file_circus_v1_session, 27);
+  messageDesc(file_circus_v1_session, 33);
 
 /**
  * @generated from message circus.v1.SetSessionsArchivedResponse
@@ -1937,7 +2168,7 @@ export type SetSessionsArchivedResponse = Message<"circus.v1.SetSessionsArchived
  * Use `create(SetSessionsArchivedResponseSchema)` to create a new message.
  */
 export const SetSessionsArchivedResponseSchema: GenMessage<SetSessionsArchivedResponse> = /*@__PURE__*/
-  messageDesc(file_circus_v1_session, 28);
+  messageDesc(file_circus_v1_session, 34);
 
 /**
  * SetSessionsRead marks the sessions read (read=true) or unread in one
@@ -1973,7 +2204,7 @@ export type SetSessionsReadRequest = Message<"circus.v1.SetSessionsReadRequest">
  * Use `create(SetSessionsReadRequestSchema)` to create a new message.
  */
 export const SetSessionsReadRequestSchema: GenMessage<SetSessionsReadRequest> = /*@__PURE__*/
-  messageDesc(file_circus_v1_session, 29);
+  messageDesc(file_circus_v1_session, 35);
 
 /**
  * @generated from message circus.v1.SetSessionsReadResponse
@@ -1986,7 +2217,7 @@ export type SetSessionsReadResponse = Message<"circus.v1.SetSessionsReadResponse
  * Use `create(SetSessionsReadResponseSchema)` to create a new message.
  */
 export const SetSessionsReadResponseSchema: GenMessage<SetSessionsReadResponse> = /*@__PURE__*/
-  messageDesc(file_circus_v1_session, 30);
+  messageDesc(file_circus_v1_session, 36);
 
 /**
  * RecoverSession accepts a gap in a broken session's transcript. Allowed only
@@ -2028,7 +2259,7 @@ export type RecoverSessionRequest = Message<"circus.v1.RecoverSessionRequest"> &
  * Use `create(RecoverSessionRequestSchema)` to create a new message.
  */
 export const RecoverSessionRequestSchema: GenMessage<RecoverSessionRequest> = /*@__PURE__*/
-  messageDesc(file_circus_v1_session, 31);
+  messageDesc(file_circus_v1_session, 37);
 
 /**
  * @generated from message circus.v1.RecoverSessionResponse
@@ -2041,7 +2272,7 @@ export type RecoverSessionResponse = Message<"circus.v1.RecoverSessionResponse">
  * Use `create(RecoverSessionResponseSchema)` to create a new message.
  */
 export const RecoverSessionResponseSchema: GenMessage<RecoverSessionResponse> = /*@__PURE__*/
-  messageDesc(file_circus_v1_session, 32);
+  messageDesc(file_circus_v1_session, 38);
 
 /**
  * RetryWorkspace starts the session's workspace over after a failure:
@@ -2063,7 +2294,7 @@ export type RetryWorkspaceRequest = Message<"circus.v1.RetryWorkspaceRequest"> &
  * Use `create(RetryWorkspaceRequestSchema)` to create a new message.
  */
 export const RetryWorkspaceRequestSchema: GenMessage<RetryWorkspaceRequest> = /*@__PURE__*/
-  messageDesc(file_circus_v1_session, 33);
+  messageDesc(file_circus_v1_session, 39);
 
 /**
  * @generated from message circus.v1.RetryWorkspaceResponse
@@ -2080,7 +2311,7 @@ export type RetryWorkspaceResponse = Message<"circus.v1.RetryWorkspaceResponse">
  * Use `create(RetryWorkspaceResponseSchema)` to create a new message.
  */
 export const RetryWorkspaceResponseSchema: GenMessage<RetryWorkspaceResponse> = /*@__PURE__*/
-  messageDesc(file_circus_v1_session, 34);
+  messageDesc(file_circus_v1_session, 40);
 
 /**
  * InputPriority controls input delivery even while a turn is running.
@@ -2617,6 +2848,32 @@ export const SessionService: GenService<{
     methodKind: "unary";
     input: typeof RetryWorkspaceRequestSchema;
     output: typeof RetryWorkspaceResponseSchema;
+  },
+  /**
+   * The three calls below are for a project's draft session (Session.draft).
+   *
+   * @generated from rpc circus.v1.SessionService.GetDraftSession
+   */
+  getDraftSession: {
+    methodKind: "unary";
+    input: typeof GetDraftSessionRequestSchema;
+    output: typeof GetDraftSessionResponseSchema;
+  },
+  /**
+   * @generated from rpc circus.v1.SessionService.CreateDraftSession
+   */
+  createDraftSession: {
+    methodKind: "unary";
+    input: typeof CreateDraftSessionRequestSchema;
+    output: typeof CreateDraftSessionResponseSchema;
+  },
+  /**
+   * @generated from rpc circus.v1.SessionService.MoveDraftSession
+   */
+  moveDraftSession: {
+    methodKind: "unary";
+    input: typeof MoveDraftSessionRequestSchema;
+    output: typeof MoveDraftSessionResponseSchema;
   },
 }> = /*@__PURE__*/
   serviceDesc(file_circus_v1_session, 0);

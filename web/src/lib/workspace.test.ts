@@ -9,6 +9,7 @@ import {
   showsDetail,
   workspaceBlocks,
   workspaceEventText,
+  workspaceFromPayload,
   workspaceReason,
 } from "./workspace"
 
@@ -44,6 +45,14 @@ describe("currentWorkspace", () => {
     expect(currentWorkspace(undefined, null)).toBeUndefined()
     const ready = currentWorkspace(fetched, live({ state: "ready", path: "/abs" }, 2_000))
     expect(ready).toMatchObject({ state: "ready", path: "/abs", updatedAtUnixMs: 2_000, attemptStartedAtUnixMs: 900 })
+  })
+
+  it("clears the previous workspace on a move to an explicit path", () => {
+    const statusFromMove = workspaceFromPayload({ state: "none" }, 500)
+    if (!statusFromMove) throw new Error("missing workspace reset")
+    const reset = { status: statusFromMove, tsUnixMs: 500, attemptStartedAtUnixMs: 0 }
+    expect(currentWorkspace(undefined, reset)).toBeUndefined()
+    expect(currentWorkspace(status({ state: "preparing", updatedAtUnixMs: 501 }), reset)).toBeUndefined()
   })
 
   it("keeps a fetch newer than the last event", () => {

@@ -318,3 +318,45 @@ func TestSessionFileSaveMatchesBrowserUpload(t *testing.T) {
 		t.Fatalf("usage %v, %d storage changes", usage, changes.Load())
 	}
 }
+
+func TestDraftAttachmentActivity(t *testing.T) {
+	ctx := t.Context()
+	f := fileTransferFixture(t, 1024, func(ctx context.Context, _ *pb.AttachmentTransfer, step gateway.LibraryStep, closeRead func()) (*pb.AttachmentTransferResult, error) {
+		defer closeRead()
+		if reply := step(ctx, declareTake(0), wire.DefaultMaxFragmentBytes, nil); reply.GetOk() == nil {
+			t.Errorf("empty file refused: %v", reply)
+		}
+		return &pb.AttachmentTransferResult{Outcome: &pb.AttachmentTransferResult_Taken_{Taken: &pb.AttachmentTransferResult_Taken{}}}, nil
+	})
+	_, err := f.store.CreateSession(ctx, store.Session{ID: "draft", Draft: true, ProjectID: "project", UserID: libraryTestUser, DeviceID: string(store.KindDevice), ClaudeSessionID: "draft-cli", Model: "model", StartDirectory: "/work", CreatedAt: f.now.Load()}, 10)
+	libraryMust(t, err)
+	activity := func(want int64) {
+		t.Helper()
+		s, err := f.store.GetDraftSession(ctx, libraryTestUser, "project", f.now.Load())
+		libraryMust(t, err)
+		if s.LastActivityAt != want {
+			t.Fatalf("draft activity %d, want %d", s.LastActivityAt, want)
+		}
+	}
+	uploaded := f.now.Add(100)
+	f.request(t, http.MethodPut, "/v1/sessions/draft/attachments/files?name=data", strings.NewReader("abc"), http.StatusCreated)
+	activity(uploaded)
+	saved := f.now.Add(100)
+	_, err = api.NewSessionFileServiceClient(f.client, f.server.URL).SaveSessionFileAsAttachment(ctx, connect.NewRequest(&pb.SaveSessionFileAsAttachmentRequest{SessionId: "draft", Path: "empty"}))
+	libraryMust(t, err)
+	activity(saved)
+	library := api.NewLibraryServiceClient(f.client, f.server.URL)
+	f.now.Add(100)
+	folder, err := library.CreateFolderUpload(ctx, connect.NewRequest(&pb.CreateFolderUploadRequest{AttachmentSessionId: new("draft"), Name: "docs", Files: []*pb.CreateFolderUploadRequest_File{{Path: "doc", SizeBytes: 3}}}))
+	libraryMust(t, err)
+	id := folder.Msg.UploadId
+	f.request(t, http.MethodPut, "/v1/library/uploads/"+id+"/files?path=doc", strings.NewReader("abc"), http.StatusNoContent)
+	activity(saved)
+	committed := f.now.Add(100)
+	for range 2 {
+		_, err = library.CommitFolderUpload(ctx, connect.NewRequest(&pb.CommitFolderUploadRequest{UploadId: id}))
+		libraryMust(t, err)
+		activity(committed)
+		f.now.Add(100)
+	}
+}

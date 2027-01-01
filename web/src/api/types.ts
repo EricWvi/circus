@@ -135,7 +135,7 @@ export interface ProjectLocation extends Location {
 }
 
 /** Preparation state of a project's default directory on one device. */
-export type WorkspaceState = "unspecified" | "pending" | "preparing" | "ready" | "failed"
+export type WorkspaceState = "unspecified" | "pending" | "preparing" | "ready" | "failed" | "none"
 
 /** Why a pending workspace hasn't started. */
 export type WorkspaceWaiting = "unspecified" | "device_offline" | "daemon_outdated" | "retry"

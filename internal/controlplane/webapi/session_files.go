@@ -71,7 +71,7 @@ var (
 )
 
 func (s *Service) sessionFileTarget(ctx context.Context, userID, id string) (device, root string, failure *fileFailure) {
-	sess, err := s.st.GetSession(ctx, id, s.now().UnixMilli())
+	sess, err := s.st.GetSessionIncludingDraft(ctx, id, s.now().UnixMilli())
 	if err != nil && !errors.Is(err, store.ErrNotFound) {
 		return "", "", &filesInternal
 	}

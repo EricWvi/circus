@@ -101,7 +101,7 @@ func (s *Service) WatchSession(ctx context.Context, req *connect.Request[circusv
 	if req.Msg.GetAfterSeq() > math.MaxInt64 {
 		return invalidField("after_seq", "after_seq is out of range")
 	}
-	if _, err := ownSession(ctx, s.st, u, id, s.now().UnixMilli()); err != nil {
+	if _, err := ownSessionIncludingDraft(ctx, s.st, u, id, s.now().UnixMilli()); err != nil {
 		return s.sessionError(ctx, "watch session", err)
 	}
 	w, err := s.bus.Watch(id, u.ID)
@@ -117,7 +117,7 @@ func (s *Service) WatchSession(ctx context.Context, req *connect.Request[circusv
 	if s.watchOutput != nil {
 		defer s.watchOutput(id)()
 	}
-	ws := &watchStream{s: s, ctx: ctx, id: id, stream: stream, watcher: w, cursor: int64(req.Msg.GetAfterSeq())}
+	ws := &watchStream{s: s, ctx: ctx, id: id, sendEvent: stream.Send, watcher: w, cursor: int64(req.Msg.GetAfterSeq())}
 	if sw, ok := ctx.Value(streamWriterKey{}).(*streamWriter); ok {
 		// Fail a write when the watcher ends; once the stream is over,
 		// let its final status be written under the usual timeout.
@@ -224,13 +224,13 @@ func StillSignedIn(ctx context.Context, st store.Store, header http.Header, user
 
 // watchStream is one WatchSession's sending state.
 type watchStream struct {
-	s       *Service
-	ctx     context.Context
-	id      string
-	stream  *connect.ServerStream[circusv1.SessionEvent]
-	watcher *sessions.Watcher
-	cursor  int64 // the highest durable seq sent, or after_seq
-	sent    bool  // something was sent since the keepalive timer last restarted
+	s         *Service
+	ctx       context.Context
+	id        string
+	sendEvent func(*circusv1.SessionEvent) error
+	watcher   *sessions.Watcher
+	cursor    int64 // the highest durable seq sent, or after_seq
+	sent      bool  // something was sent since the keepalive timer last restarted
 }
 
 // ended maps the error that ends a stream: the watcher's end (deletion,
@@ -254,7 +254,7 @@ func (ws *watchStream) ended(err error) error {
 }
 
 func (ws *watchStream) send(ev *circusv1.SessionEvent) error {
-	if err := ws.stream.Send(ev); err != nil {
+	if err := ws.sendEvent(ev); err != nil {
 		return err
 	}
 	ws.sent = true
@@ -302,6 +302,26 @@ func (ws *watchStream) catchUp(target int64) error {
 	return nil
 }
 
+// A live workspace hint can wait in the bus or in a batch already taken
+// by this stream while the draft moves. Recheck it at delivery. Durable
+// changes are read in sequence order, including the move itself.
+func (ws *watchStream) currentWorkspaceNotice(event *circusv1.SessionEvent) (bool, error) {
+	var current bool
+	err := ws.s.st.ReadTx(ws.ctx, func(ctx context.Context, tx store.Ops) error {
+		sess, err := tx.GetSessionIncludingDraft(ctx, ws.id, ws.s.now().UnixMilli())
+		if err != nil || !sess.Workspace {
+			return err
+		}
+		w, err := tx.GetWorkspace(ctx, sess.ProjectID, sess.DeviceID)
+		if err != nil {
+			return err
+		}
+		current = w.UpdatedAt == event.TsUnixMs && string(w.EventPayload()) == event.PayloadJson
+		return nil
+	})
+	return current, err
+}
+
 // deliver sends a batch of bus items in order.
 func (ws *watchStream) deliver(items []sessions.Item) error {
 	// Ephemeral events before a mark the stream has already passed (the
@@ -315,6 +335,15 @@ func (ws *watchStream) deliver(items []sessions.Item) error {
 	}
 	for _, it := range items[start:] {
 		if it.Event != nil {
+			if it.Event.Kind == circusv1.SessionEvent_KIND_WORKSPACE {
+				current, err := ws.currentWorkspaceNotice(it.Event)
+				if err != nil {
+					return ws.s.sessionError(ws.ctx, "watch workspace", err)
+				}
+				if !current {
+					continue
+				}
+			}
 			if err := ws.send(it.Event); err != nil {
 				return err
 			}

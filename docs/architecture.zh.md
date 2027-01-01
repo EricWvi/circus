@@ -136,13 +136,19 @@ daemon 为每个[终端](features/terminal.zh.md)创建一个伪终端并启动�
 
 ### 会话与租约
 
+草稿是发送第一条消息前承载标签页的主会话。存储层用 `sessions.draft` 标记这条记录，保证每名用户在每个项目里最多有一个有效草稿。常规查询会排除草稿。草稿可以准备默认工作区，使用终端、会话文件和附件。它没有 worker 租约和快照。工作区事件沿用 `WatchSession` 事件流。通知携带草稿标记，控制面据此跳过对 worker 和快照管理器的通知。
+
+移动草稿时，控制面暂停接受新终端和终端重连，直到位置变更提交或回滚。它先移除已登记的终端，并通知 daemon 停止它们，随后更新位置，无需等待进程退出。
+
+`CreateSession` 可以把草稿原地转为普通会话。在同一事务里，服务器应用请求的设置，并记录需要准备的快照。设备、本机模式、agent 种类和编排者标记从此固定。终端和附件沿用原会话 ID。客户端随后单独请求发送第一条消息。
+
 worker 链路上的会话服务在单个存储事务中服务每一次会话操作，在每次写入时原子地检查栅栏（session、epoch、worker、boot、connection），把每个租约绑定到获取它或最后恢复它的连接，延长活动租约并使被放弃的租约过期（租约存活 60 秒，在其连接存活期间每 20 秒延长一次）。新的 worker 进程有新的 boot；它的第一个连接会释放该 worker 所有更早 boot 的租约。代码：`internal/controlplane/sessions`（[doc.go](../internal/controlplane/sessions/doc.go)），面向用户的那一半在 `internal/controlplane/webapi`（[doc.go](../internal/controlplane/webapi/doc.go)）、`internal/store`（[doc.go](../internal/store/doc.go)）和 `worker/src/runner`。协议：[wire/sessions.zh.md, "会话处理契约"](wire/sessions.zh.md#会话处理约定) 和 [wire/leases.zh.md, "栅栏与租约"](wire/leases.zh.md#围栏与租约)。
 
 主会话可以通过 worker 链路创建具名 agent 会话。每个 agent 有自己的视图、transcript 和租约。项目在删除和关闭期间保留会话名。agent 不进入主会话列表，从它们的主会话获取消息，并在轮次结束时向主会话发送一条说明。调度器为每个租约选择提供方。
 
 ### 调度
 
-控制面为主会话或 agent 一次性选择本机或远程。它会考虑已连接、其已安装 agent 和当前提供方支持该模型和 effort、凭据可读、且其绑定的 worker 上具有所需 ChatGPT 登录的 worker。worker 和提供方的容量不影响选择。一个候选是健康的，条件是它的提供方有配额，且最高适用利用率至多 80%，忽略在 30 分钟内重置的窗口。已过去的重置按零计算。如果设备本地的 worker 是健康候选，会话就是本机的。否则，它把所有有配额的候选一起按常规的配额和负载顺序排序，并使用所选 worker 的位置。远程候选要求设备在线。当所有候选都因配额被排除时，如果本机 worker 是候选，新会话以本机模式等待；否则以远程模式等待。显式 Claude Code pin 使会话为本机，当且仅当被 pin 的 worker 对设备而言是本地的。
+控制面在创建普通主会话或 agent 时确定本机或远程模式。草稿暂用的模式可以在移动或转为普通会话时改变。它会考虑已连接、其已安装 agent 和当前提供方支持该模型和 effort、凭据可读、且其绑定的 worker 上具有所需 ChatGPT 登录的 worker。worker 和提供方的容量不影响选择。一个候选是健康的，条件是它的提供方有配额，且最高适用利用率至多 80%，忽略在 30 分钟内重置的窗口。已过去的重置按零计算。如果设备本地的 worker 是健康候选，会话就是本机的。否则，它把所有有配额的候选一起按常规的配额和负载顺序排序，并使用所选 worker 的位置。远程候选要求设备在线。当所有候选都因配额被排除时，如果本机 worker 是候选，新会话以本机模式等待；否则以远程模式等待。显式 Claude Code pin 使会话为本机，当且仅当被 pin 的 worker 对设备而言是本地的。
 
 一个 worker 对某个设备是本机的，条件是：worker 已连接；两者共享机器 id（设备在线时用其活动链路的机器 id，否则用它身份中存储的机器 id；本机会话不需要 daemon）；机器没有被复制；并且，在设备在线时，它们的主机 boot id 相同或其中之一未知。worker 离线或不是本机的本机会话会以 `worker_offline` 排队。
 
@@ -174,7 +180,7 @@ agent 没有自己的工作区。主会话创建 agent 时，控制面先让主�
 
 ### 存储与冷存储
 
-设备调用记录保存元数据。会话 transcript 和持久视图事件可以包含工具输出。SQLite 以 `synchronous=FULL` 的 WAL 模式运行；持久计时器位于同一数据库并在租约下运行。每日任务自动归档空闲会话，把旧 transcript 打包进压缩的 Library 对象，随后从 Claude Code transcript、Codex rollout 和存储的对话视图中清除其工具输出。代码：`internal/store`（[doc.go](../internal/store/doc.go)）、`internal/store/sqlite`、`internal/controlplane/timers`、`internal/controlplane/coldstorage`、`internal/objstore`。运维：[operations.zh.md](operations.zh.md#会话冷存储)。
+设备调用记录保存元数据。会话 transcript 和持久视图事件可以包含工具输出。SQLite 以 `synchronous=FULL` 的 WAL 模式运行；持久计时器位于同一数据库并在租约下运行。创建或移动草稿、打开终端和添加附件都会更新草稿的最后活动时间。每日任务在设备在线且已上报终端时，才会删除最后活动时间距今超过七天且没有存活终端的草稿。草稿不参与自动归档和冷存储。任务随后自动归档符合条件的空闲会话，把旧 transcript 打包进压缩的 Library 对象，随后从 Claude Code transcript、Codex rollout 和存储的对话视图中清除其工具输出。代码：`internal/store`（[doc.go](../internal/store/doc.go)）、`internal/store/sqlite`、`internal/controlplane/timers`、`internal/controlplane/coldstorage`、`internal/objstore`。运维：[operations.zh.md](operations.zh.md#会话冷存储)。
 
 ### 更新
 
@@ -194,7 +200,7 @@ agent 没有自己的工作区。主会话创建 agent 时，控制面先让主�
 | `internal/controlplane/` | circus server：注册、认证、HTTP、TLS、健康检查、计时器、调用路径组合 |
 | `internal/controlplane/calls/` | 仅元数据的路由，带 boot 栅栏的至多一次派发 |
 | `internal/controlplane/terminal/` | 终端注册表、Web API 和按页面转发的数据流 |
-| `internal/controlplane/coldstorage/` | 每日会话维护：自动归档、transcript 打包和清除 |
+| `internal/controlplane/coldstorage/` | 草稿清理、自动归档、transcript 打包和清除 |
 | `internal/controlplane/gateway/` | 已认证的 daemon 链路、其共享 wire 预算和注册表 |
 | `internal/controlplane/ledgerslots/` | 限制 ledger 的内存密集操作，按总量和按用户 |
 | `internal/controlplane/ledgersnaps/` | 会话 Ledger 和记忆快照的准备、收集与 rebase |

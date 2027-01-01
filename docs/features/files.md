@@ -56,6 +56,10 @@ save it as an attachment, and open a terminal in a directory.
 
 ## What can be read
 
+A draft is a main session that holds tabs before the first message.
+You can read files on a draft under the same conditions as on an ordinary
+session. After a move, new requests use the new device and directory.
+
 The tree starts at the session's working directory, the directory a new
 [terminal](terminal.md) starts in. Changing directory in a shell doesn't
 change it. You can follow a symbolic link in the tree to a directory or

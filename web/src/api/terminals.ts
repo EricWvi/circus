@@ -29,6 +29,7 @@ export type TerminalClosedReason =
   | "exited"
   | "session_archived"
   | "session_deleted"
+  | "session_moved"
   /** The daemon that ran it exited (a restart, an update). */
   | "daemon_exited"
   /** It never existed, or isn't the user's. */

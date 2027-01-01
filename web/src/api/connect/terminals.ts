@@ -45,6 +45,7 @@ const REASONS: Record<TerminalClosed_Reason, TerminalClosedReason> = {
   [TerminalClosed_Reason.EXITED]: "exited",
   [TerminalClosed_Reason.SESSION_ARCHIVED]: "session_archived",
   [TerminalClosed_Reason.SESSION_DELETED]: "session_deleted",
+  [TerminalClosed_Reason.SESSION_MOVED]: "session_moved",
   [TerminalClosed_Reason.DAEMON_EXITED]: "daemon_exited",
   [TerminalClosed_Reason.UNKNOWN]: "unknown",
 }

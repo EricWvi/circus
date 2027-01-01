@@ -1,6 +1,11 @@
 package store
 
-import "context"
+import (
+	"context"
+	"errors"
+)
+
+var ErrDraft = errors.New("store: operation unavailable on a draft session")
 
 // DeletingLeaseGraceMs is the maximum time a holder has to wind down.
 const DeletingLeaseGraceMs int64 = 2 * 60 * 1000
@@ -230,6 +235,8 @@ type SessionOps interface {
 	KeepaliveOps
 	// Sessions.
 
+	// A draft has no client request key. Creating one returns the existing
+	// draft of the user in this project, if any, before checking the cap.
 	// CreateSession inserts s in state idle with turn count, usage and byte
 	// counters zero, creates its lease row (epoch 0, no holder) and its
 	// main thread directory from StartDirectory when set, in
@@ -254,6 +261,19 @@ type SessionOps interface {
 	// message still in flight for the old one pass the new one's fence at
 	// epoch 1. The control plane mints UUIDv7 ids and never reuses them.
 	CreateSession(ctx context.Context, s Session, maxSessions int) (SessionCreated, error)
+	// PromoteDraftSession applies creation settings to the matching draft
+	// in place, without reserving another name or slot. It preserves the
+	// device and directory and requires them to match.
+	PromoteDraftSession(ctx context.Context, s Session) (SessionCreated, error)
+	// TouchDraftSession records a successful terminal open. A concurrent
+	// promotion or deletion makes this a no-op.
+	TouchDraftSession(ctx context.Context, sessionID string, now int64) error
+	// MoveDraftSession changes a draft's device, location index, workspace
+	// flag, directory and local mode together with its main thread directory.
+	MoveDraftSession(ctx context.Context, s Session, now int64) (Session, error)
+	// Reads exclude drafts unless explicitly requested.
+	GetDraftSession(ctx context.Context, userID, projectID string, now int64) (Session, error)
+	GetSessionIncludingDraft(ctx context.Context, sessionID string, now int64) (Session, error)
 	// GetSessionByClientRequestID finds the session for the given project and
 	// nonempty client request key, or returns ErrNotFound. Callers authorize
 	// through the project. now has the same semantics as in GetSession.

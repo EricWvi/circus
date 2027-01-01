@@ -364,6 +364,11 @@ See [Memory use](#memory-use) for the worst cases at these bounds.
 
 ## Session snapshots
 
+A draft is a main session that holds tabs before the first message.
+It has no Ledger snapshot. When the draft becomes an ordinary session,
+the control plane uses the current project switch and the draft's final
+location to decide whether and where to prepare the snapshot.
+
 A session snapshot is a session's own copy of the ledger: a plain directory
 on its device that the model reads and edits with its usual tools. After
 each turn circus collects the edits into a changeset, and when the main line

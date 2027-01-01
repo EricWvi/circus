@@ -528,3 +528,33 @@ func TestWorkspaceBackoffDueWhileArming(t *testing.T) {
 		t.Fatal("the backoff timer was not armed")
 	}
 }
+
+type workspaceWakes []string
+
+func (w *workspaceWakes) Wake(id string, _ ...pb.WorkerEvent_Nudge_Reason) {
+	*w = append(*w, id)
+}
+
+func TestReadyWorkspaceOnlyWakesOrdinarySessions(t *testing.T) {
+	var wakes workspaceWakes
+	var kicks []string
+	bus := sessions.NewBus(sessions.BusOptions{})
+	defer bus.Close()
+	watcher, err := bus.Watch("draft", "user")
+	check(t, err)
+	defer watcher.Close()
+	m := New(Config{Bus: bus, Waker: &wakes, WorkspaceReady: func(id string) { kicks = append(kicks, id) }})
+	m.Publish(store.WorkspaceChange{Applied: true, Workspace: store.Workspace{WorkspacePatch: store.WorkspacePatch{State: store.WorkspaceReady}},
+		Notices: []store.WorkspaceNotice{{SessionID: "draft", Draft: true, Seq: 3}, {SessionID: "ordinary", Seq: 4}}})
+	if len(wakes) != 1 || wakes[0] != "ordinary" {
+		t.Errorf("worker wakes = %v, want only ordinary", wakes)
+	}
+	if len(kicks) != 1 || kicks[0] != "ordinary" {
+		t.Errorf("snapshot kicks = %v, want only ordinary", kicks)
+	}
+	items, err := watcher.Take()
+	check(t, err)
+	if len(items) != 1 || items[0].Seq != 3 {
+		t.Fatalf("draft watcher missing ready notice: %+v", items)
+	}
+}

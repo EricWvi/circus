@@ -27,7 +27,7 @@ func (o *ops) ListAutoArchiveUsers(ctx context.Context, after string, limit int)
 
 // The activity cutoff is in milliseconds, with 24 hours per day. Use the
 // same pending approval definition as the session snapshot.
-const autoArchiveScope = ` WHERE user_id = ?1 AND archived_at = 0 AND deleting = 0
+const autoArchiveScope = ` WHERE user_id = ?1 AND draft = 0 AND archived_at = 0 AND deleting = 0
 	AND parent_session_id IS NULL AND state NOT IN ('running', 'queued') AND unread = 0
 	AND last_activity_at < (SELECT ?2 - auto_archive_days * 86400000 FROM users WHERE id = ?1 AND auto_archive_days > 0)
 	AND unarchived_at < (SELECT ?2 - auto_archive_days * 86400000 FROM users WHERE id = ?1 AND auto_archive_days > 0)

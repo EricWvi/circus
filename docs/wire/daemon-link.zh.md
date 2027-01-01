@@ -458,8 +458,10 @@ KIND_WORKSPACE 为每个可写 workspace 会话记录状态变化。当状态保
 不变时，等待原因或 `WorkspaceStatus.background` 的变化是临时的，seq
 为 0。每次 workspace 变化都会推进以 Unix 毫秒计的 `updated_at`。
 `WorkspaceStatus.updated_at_unix_ms` 报告该值。如果时钟尚未越过它，该值
-增加 1 毫秒。每个持久或临时的 KIND_WORKSPACE 事件的 `ts_unix_ms` 都
-等于其所报告变化的值。workspace 事件不会移动会话活动。载荷是至多
+增加 1 毫秒。工作区事件的 `ts_unix_ms` 等于所报告的版本时间。移动草稿时，
+事件记录目标工作区的当前版本，时间可能早于原工作区的最后一次更新。
+移到显式路径时，事件以移动时间记录 `{"state":"none"}`。控制面在发送
+已排队的临时通知前会核对当前工作区。工作区事件本身不会更新会话活动时间。载荷是至多
 4 KiB 的 JSON，并使用小写的 workspace 枚举名。workspace 状态和事件会
 脱敏仓库凭据。RetryWorkspace 重置失败的 workspace 以及两个重试计数器。
 它对 PENDING、PREPARING 和 READY 返回当前状态，也接受只读 workspace

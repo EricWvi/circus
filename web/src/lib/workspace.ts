@@ -13,7 +13,7 @@ import type {
 import { i18n } from "@/i18n/i18n"
 import type { SessionState } from "@/lib/types"
 
-const STATES = new Set<WorkspaceState>(["pending", "preparing", "ready", "failed"])
+const STATES = new Set<WorkspaceState>(["pending", "preparing", "ready", "failed", "none"])
 const WAITINGS = new Set<WorkspaceWaiting>(["device_offline", "daemon_outdated", "retry"])
 const ACTIONS = new Set<WorkspaceAction>(["created", "used_empty", "cloned", "used_repository"])
 const ERRORS = new Set<WorkspaceError>([
@@ -68,9 +68,8 @@ export function workspaceFromPayload(p: Record<string, unknown>, tsUnixMs: numbe
 export interface LiveWorkspace {
   status: WorkspaceStatus
   /**
-   * The event's time (the server's clock). The control plane gives every
-   * KIND_WORKSPACE event the workspace's new `updated_at_unix_ms`, which
-   * moves on every change, waiting reason included.
+   * The workspace version on the server's clock, or the time the draft
+   * moved to an explicit path for "none".
    */
   tsUnixMs: number
   /** Preparing: when the attempt started, as far as the stream showed it; 0 when it didn't. */
@@ -78,9 +77,9 @@ export interface LiveWorkspace {
 }
 
 /**
- * The workspace as the view shows it: whichever of GetSession and the
- * stream the server wrote last, by `updated_at_unix_ms` (which an event's
- * time equals). On a tie they describe the same change and GetSession,
+ * A move to an explicit path clears the workspace. For the same workspace,
+ * compare the GetSession version with the event's time. On a tie they
+ * describe the same change and GetSession,
  * which carries the attempt's start, is taken. An event doesn't carry the
  * start: the stream's own record of it, or else the fetched one of a
  * preparing workspace, or else the event's time.
@@ -90,12 +89,15 @@ export function currentWorkspace(
   live: LiveWorkspace | null,
 ): WorkspaceStatus | undefined {
   if (!live) return fetched
-  if (fetched && live.tsUnixMs <= fetched.updatedAtUnixMs) return fetched
-  let attemptStartedAtUnixMs = fetched?.attemptStartedAtUnixMs ?? 0
+  if (live.status.state === "none") return undefined
+  // Versions and attempt start times are local to one device's workspace.
+  const same = fetched?.device === live.status.device ? fetched : undefined
+  if (same && live.tsUnixMs <= same.updatedAtUnixMs) return same
+  let attemptStartedAtUnixMs = same?.attemptStartedAtUnixMs ?? 0
   if (live.status.state === "preparing") {
     attemptStartedAtUnixMs =
       live.attemptStartedAtUnixMs ||
-      (fetched?.state === "preparing" ? fetched.attemptStartedAtUnixMs : 0) ||
+      (same?.state === "preparing" ? same.attemptStartedAtUnixMs : 0) ||
       live.tsUnixMs
   }
   return { ...live.status, attemptStartedAtUnixMs, updatedAtUnixMs: live.tsUnixMs }
@@ -103,7 +105,7 @@ export function currentWorkspace(
 
 /** The session waits for its folder: no turn runs until it is ready. */
 export const workspaceBlocks = (ws: WorkspaceStatus | undefined): ws is WorkspaceStatus =>
-  ws !== undefined && ws.state !== "ready" && ws.state !== "unspecified"
+  ws !== undefined && ws.state !== "none" && ws.state !== "ready" && ws.state !== "unspecified"
 
 /** Why preparing (or removing) a folder failed, as a phrase for a sentence. */
 export function workspaceReason(error: WorkspaceError, { device, detail }: { device: string; detail: string }): string {

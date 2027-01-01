@@ -127,7 +127,9 @@ func (m *Manager) Publish(change store.WorkspaceChange) {
 	Publish(m.cfg.Bus, m.cfg.Waker, change)
 	if m.cfg.WorkspaceReady != nil && change.Workspace.State == store.WorkspaceReady {
 		for _, notice := range change.Notices {
-			m.cfg.WorkspaceReady(notice.SessionID)
+			if !notice.Draft {
+				m.cfg.WorkspaceReady(notice.SessionID)
+			}
 		}
 	}
 }
@@ -148,7 +150,7 @@ func Publish(bus *sessions.Bus, waker sessions.Waker, change store.WorkspaceChan
 			}
 			bus.Ephemeral(n.SessionID, event)
 		}
-		if w.State == store.WorkspaceReady && waker != nil {
+		if !n.Draft && w.State == store.WorkspaceReady && waker != nil {
 			waker.Wake(n.SessionID, circusv1.WorkerEvent_Nudge_REASON_INPUT)
 		}
 	}

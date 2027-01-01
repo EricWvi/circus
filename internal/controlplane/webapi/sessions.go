@@ -59,7 +59,7 @@ func sessionIDArg(id string) error {
 	return nil
 }
 
-// ownSession returns the session when it belongs to a project of u, else
+// ownSession returns an ordinary session in a project of u, else
 // NOT_FOUND: the sessions of other users' projects do not exist for u. Run
 // it with the same ops (store or tx) as the write it authorizes.
 func ownSession(ctx context.Context, ops store.Ops, u store.User, id string, now int64) (store.Session, error) {
@@ -67,10 +67,31 @@ func ownSession(ctx context.Context, ops store.Ops, u store.User, id string, now
 	if err != nil {
 		return store.Session{}, err
 	}
+	return checkSessionOwner(ctx, ops, u, sess)
+}
+
+func ownSessionIncludingDraft(ctx context.Context, ops store.Ops, u store.User, id string, now int64) (store.Session, error) {
+	sess, err := ops.GetSessionIncludingDraft(ctx, id, now)
+	if err != nil {
+		return store.Session{}, err
+	}
+	return checkSessionOwner(ctx, ops, u, sess)
+}
+
+func checkSessionOwner(ctx context.Context, ops store.Ops, u store.User, sess store.Session) (store.Session, error) {
 	if _, err := ops.GetProject(ctx, u.ID, sess.ProjectID); err != nil {
 		return store.Session{}, err
 	}
 	return sess, nil
+}
+
+// SendMessage and UpdateSession distinguish a draft from a missing session.
+func sessionForWrite(ctx context.Context, ops store.Ops, u store.User, id string, now int64) (store.Session, error) {
+	sess, err := ownSessionIncludingDraft(ctx, ops, u, id, now)
+	if err == nil && sess.Draft {
+		return store.Session{}, store.ErrDraft
+	}
+	return sess, err
 }
 
 // sessionError maps the error of a session operation: a connect error
@@ -87,6 +108,8 @@ func (s *Service) sessionError(ctx context.Context, op string, err error) error 
 	switch {
 	case errors.Is(err, store.ErrNotFound):
 		return connect.NewError(connect.CodeNotFound, errSessionNotFound)
+	case errors.Is(err, store.ErrDraft):
+		return connect.NewError(connect.CodeFailedPrecondition, errors.New("the session is a draft"))
 	case errors.Is(err, store.ErrReadOnly):
 		return connect.NewError(connect.CodeFailedPrecondition, errSessionReadOnly)
 	}
@@ -154,7 +177,7 @@ func (d *deviceNames) name(ctx context.Context, id string) (string, error) {
 // lease holder is disconnected and its lease's provider.
 func (s *Service) listSession(sess store.Session) *circusv1.Session {
 	out := &circusv1.Session{
-		SessionId: sess.ID, State: protoState(sess.State), LastTurnOutcome: protoOutcome(sess.LastTurnOutcome),
+		SessionId: sess.ID, Draft: sess.Draft, State: protoState(sess.State), LastTurnOutcome: protoOutcome(sess.LastTurnOutcome),
 		TurnCount: uint64(max(sess.TurnCount, 0)), CreatedAtUnixMs: sess.CreatedAt,
 		ViewTruncated: sess.ViewTruncated, PinnedWorkerId: sess.PinnedWorkerID, ProjectId: sess.ProjectID,
 		Title: sess.Title, LastActivityAtUnixMs: sess.LastActivityAt,
@@ -327,7 +350,7 @@ func (s *Service) CreateSession(ctx context.Context, req *connect.Request[circus
 			if effort == "" {
 				effort = old.InitialEffort
 			}
-			if !old.MatchesCreate(m.LocationIndex, m.GetPinnedWorkerId(), cfg.GetModel(), effort, cfg.GetPermissionMode(), cfg.GetSpeed()) ||
+			if (m.DraftSessionId != nil && m.GetDraftSessionId() != old.ID) || !old.MatchesCreate(m.LocationIndex, m.GetPinnedWorkerId(), cfg.GetModel(), effort, cfg.GetPermissionMode(), cfg.GetSpeed()) ||
 				old.Orchestrator != m.GetOrchestrator() ||
 				(cfg.GetAgent() != circusv1.AgentKind_AGENT_KIND_UNSPECIFIED && cfg.GetAgent() != sessions.AgentKindProto(old.Agent)) {
 				return fieldError(connect.CodeAlreadyExists, "client_request_id", requestConflict)
@@ -337,27 +360,23 @@ func (s *Service) CreateSession(ctx context.Context, req *connect.Request[circus
 		case !errors.Is(err, store.ErrNotFound):
 			return err
 		}
-		if len(p.Locations) == 0 {
-			return fieldError(connect.CodeFailedPrecondition, "location_index", "the project has no locations")
-		}
-		index := min(p.LastUsedLocation, len(p.Locations)-1)
-		if m.LocationIndex != nil {
-			if m.GetLocationIndex() >= uint32(len(p.Locations)) {
-				return invalidField("location_index", "location index is out of range")
+		var draft store.Session
+		if m.DraftSessionId != nil {
+			draft, err = tx.GetDraftSession(ctx, u.ID, p.ID, now)
+			if err != nil {
+				return err
 			}
-			index = int(m.GetLocationIndex())
+			if draft.ID != m.GetDraftSessionId() {
+				return store.ErrNotFound
+			}
 		}
-		l := p.Locations[index]
-		device, err := tx.GetIdentity(ctx, store.KindDevice, l.DeviceID)
-		if err != nil && !errors.Is(err, store.ErrNotFound) {
+		index, device, err := sessionLocation(ctx, tx, p, m.LocationIndex)
+		if err != nil {
 			return err
 		}
-		// The location keeps the device id it was bound to; a revoked
-		// (deleted) device stays deleted even when another machine takes
-		// its name. The project's reads derive DeviceRevoked and DeviceName
-		// from this same row.
-		if err != nil || device.DeletedAt != 0 || device.UserID != u.ID {
-			return fieldError(connect.CodeFailedPrecondition, "location_index", "the location's device is not one of your devices")
+		l := p.Locations[index]
+		if draft.Draft && !sameLocation(draft, l) {
+			return fieldError(connect.CodeFailedPrecondition, "location_index", "move the draft to this location first")
 		}
 		ps, err := tx.ListProviders(ctx, u.ID, now)
 		if err != nil {
@@ -400,37 +419,31 @@ func (s *Service) CreateSession(ctx context.Context, req *connect.Request[circus
 		if effort == "" {
 			effort = startEffort(models, agent, cfg.GetModel(), cfg.GetSpeed(), placement.ProviderID, placement.WorkerID)
 		}
-		id, err := newID()
-		if err != nil {
-			return err
-		}
-		cwd := l.Path
-		var workspace store.Workspace
-		var createdWorkspace bool
-		if l.Path == "" {
-			workspaceID, err := newID()
+		id, cliID := draft.ID, draft.ClaudeSessionID
+		if !draft.Draft {
+			cliID = uuid.NewString()
+			id, err = newID()
 			if err != nil {
 				return err
-			}
-			workspace, createdWorkspace, err = tx.EnsureWorkspace(ctx, store.Workspace{
-				ID: workspaceID, UserID: p.UserID, ProjectID: p.ID, DeviceID: l.DeviceID, CreatedAt: now,
-			})
-			if err != nil {
-				return err
-			}
-			cwd = defaultDir(p.ID)
-			if workspace.State == store.WorkspaceReady {
-				cwd = workspace.Path
 			}
 		}
 		sess := store.Session{
-			ID: id, UserID: u.ID, ProjectID: p.ID, ClaudeSessionID: uuid.NewString(), State: store.SessionIdle,
-			ClientRequestID: m.GetClientRequestId(), LocationIndex: uint32(index), Workspace: l.Path == "",
-			DeviceID: l.DeviceID, StartDirectory: cwd, Model: cfg.GetModel(), Effort: effort, PermissionMode: cfg.GetPermissionMode(),
+			ID: id, UserID: u.ID, ProjectID: p.ID, ClaudeSessionID: cliID, State: store.SessionIdle,
+			ClientRequestID: m.GetClientRequestId(), LocationIndex: uint32(index),
+			Model: cfg.GetModel(), Effort: effort, PermissionMode: cfg.GetPermissionMode(),
 			PinnedWorkerID: pin, Local: placement.Local, Agent: agent, Speed: cfg.GetSpeed(), Orchestrator: m.GetOrchestrator(),
 			CreatedAt: now, UpdatedAt: now, LastActivityAt: now,
 		}
-		res, err := tx.CreateSession(ctx, sess, store.DefaultMaxSessionsPerUser)
+		workspace, err := prepareDirectory(ctx, tx, &sess, l, now)
+		if err != nil {
+			return err
+		}
+		var res store.SessionCreated
+		if draft.Draft {
+			res, err = tx.PromoteDraftSession(ctx, sess)
+		} else {
+			res, err = tx.CreateSession(ctx, sess, store.DefaultMaxSessionsPerUser)
+		}
 		if err != nil {
 			return err
 		}
@@ -455,20 +468,9 @@ func (s *Service) CreateSession(ctx context.Context, req *connect.Request[circus
 		}
 		if res.Created {
 			created = res.Session
-			if res.Session.Workspace {
-				workspaceChange, err = retryWorkspace(ctx, tx, workspace, now)
-				if err != nil {
-					return err
-				}
-				if createdWorkspace {
-					ev, err := tx.AppendEvents(ctx, id, nil, []store.EventInput{{
-						Kind: store.EventKindWorkspace, At: workspace.UpdatedAt, Payload: workspace.EventPayload(), Boundary: true,
-					}}, store.DefaultMaxViewBytes)
-					if err != nil {
-						return err
-					}
-					workspaceChange.Notices = []store.WorkspaceNotice{{SessionID: id, Seq: ev.Seqs[0]}}
-				}
+			workspaceChange, err = workspace.finish(ctx, tx, res.Session, now, false)
+			if err != nil {
+				return err
 			}
 			if _, err := tx.UpdateProject(ctx, u.ID, p.ID, store.ProjectPatch{LastUsedLocation: &index, UpdatedAt: now}); err != nil {
 				return err
@@ -610,7 +612,7 @@ func (s *Service) SendMessage(ctx context.Context, req *connect.Request[circusv1
 	err = s.st.Tx(ctx, func(ctx context.Context, tx store.Ops) error {
 		// Judge the lease after acquiring the write lock.
 		now := s.scheduler.Now().UnixMilli()
-		sess, err := ownSession(ctx, tx, u, m.GetSessionId(), now)
+		sess, err := sessionForWrite(ctx, tx, u, m.GetSessionId(), now)
 		if err != nil {
 			return err
 		}
@@ -919,7 +921,7 @@ func (s *Service) GetSession(ctx context.Context, req *connect.Request[circusv1.
 	var out *circusv1.Session
 	err = s.st.Tx(ctx, func(ctx context.Context, tx store.Ops) error {
 		// Leases (lease_provider_id) are judged on the scheduler's clock.
-		sess, err := ownSession(ctx, tx, u, req.Msg.GetSessionId(), s.scheduler.Now().UnixMilli())
+		sess, err := ownSessionIncludingDraft(ctx, tx, u, req.Msg.GetSessionId(), s.scheduler.Now().UnixMilli())
 		if err != nil {
 			return err
 		}
@@ -952,9 +954,9 @@ func (s *Service) SetSessionsArchived(ctx context.Context, req *connect.Request[
 	if err != nil {
 		return nil, s.sessionError(ctx, "set sessions archived", err)
 	}
-	if s.endTerminals != nil && req.Msg.GetArchived() {
+	if s.terminals != nil && req.Msg.GetArchived() {
 		for _, id := range ids {
-			s.endTerminals(id, true)
+			s.terminals.End(id, circusv1.TerminalClosed_REASON_SESSION_ARCHIVED)
 		}
 	}
 	if s.wakeKeepalive != nil {
@@ -1022,7 +1024,7 @@ func (s *Service) UpdateSession(ctx context.Context, req *connect.Request[circus
 	now := s.scheduler.Now().UnixMilli()
 	err = s.st.Tx(ctx, func(ctx context.Context, tx store.Ops) error {
 		var err error
-		before, err = ownSession(ctx, tx, u, m.GetSessionId(), now)
+		before, err = sessionForWrite(ctx, tx, u, m.GetSessionId(), now)
 		if err != nil {
 			return err
 		}
@@ -1412,24 +1414,55 @@ func (s *Service) DeleteSession(ctx context.Context, req *connect.Request[circus
 	if err := sessionIDArg(id); err != nil {
 		return nil, err
 	}
-	sess, err := ownSession(ctx, s.st, u, id, s.now().UnixMilli())
+	_, err = ownSessionIncludingDraft(ctx, s.st, u, id, s.now().UnixMilli())
 	if err != nil {
 		return nil, s.sessionError(ctx, "delete session", err)
 	}
-	discard := req.Msg.GetDiscardLedgerChanges()
+	if err := s.deleteSession(ctx, req.Msg, nil); err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(&circusv1.DeleteSessionResponse{}), nil
+}
+
+// DeleteExpiredDraft rechecks eligibility in the same transaction that
+// marks the session deleting. A promotion may have won since the scan.
+func (s *Service) DeleteExpiredDraft(ctx context.Context, id string, before int64) error {
+	return s.deleteSession(ctx, &circusv1.DeleteSessionRequest{SessionId: id, DraftOnly: true}, &before)
+}
+
+func (s *Service) deleteSession(ctx context.Context, req *circusv1.DeleteSessionRequest, expireBefore *int64) error {
+	id, discard := req.SessionId, req.DiscardLedgerChanges
+	var err error
+
 	var held bool
 	var children []string
 	mark := func(ctx context.Context) error {
+		if expireBefore != nil {
+			if s.terminals == nil {
+				return store.ErrNotFound
+			}
+			release := s.terminals.LockAdmission()
+			defer release()
+		}
 		return s.st.Tx(ctx, func(ctx context.Context, tx store.Ops) error {
 			now := s.now().UnixMilli()
+			before, err := tx.GetSessionIncludingDraft(ctx, id, now)
+			if err != nil {
+				return err
+			}
+			if req.DraftOnly && !before.Draft {
+				if expireBefore != nil {
+					return store.ErrNotFound
+				}
+				return connect.NewError(connect.CodeFailedPrecondition, errors.New("the session is not a draft"))
+			}
+			if expireBefore != nil && (before.LastActivityAt >= *expireBefore || !s.terminals.CanExpireDraft(id, before.DeviceID)) {
+				return store.ErrNotFound
+			}
 			if !discard {
 				if err := ledgersnaps.CheckRecordedDeletion(ctx, tx, id, now); err != nil {
 					return err
 				}
-			}
-			before, err := tx.GetSession(ctx, id, now)
-			if err != nil {
-				return err
 			}
 			held = before.KeepaliveHold()
 			if err := visitSessionAgents(ctx, tx, id, now, func(agent store.Session) error {
@@ -1441,32 +1474,37 @@ func (s *Service) DeleteSession(ctx context.Context, req *connect.Request[circus
 			return tx.MarkSessionDeleting(ctx, id, now)
 		})
 	}
-	if s.snapshots != nil {
-		err = s.snapshots.MarkSessionDeleting(ctx, sess.ID, discard, mark)
+	// Drafts have no snapshots. Check the mark inside the transaction
+	// before looking at any snapshots a concurrent promotion may have added.
+	if s.snapshots != nil && !req.DraftOnly {
+		err = s.snapshots.MarkSessionDeleting(ctx, id, discard, mark)
 	} else {
 		err = mark(ctx)
+	}
+	if expireBefore != nil && errors.Is(err, store.ErrNotFound) {
+		return nil
 	}
 	var refusal *ledgersnaps.Refusal
 	var repair *ledger.RepairError
 	switch {
 	case errors.As(err, &refusal):
-		return nil, refusalError(refusal)
+		return refusalError(refusal)
 	case errors.As(err, &repair):
-		return nil, repairRefusal(repair)
+		return repairRefusal(repair)
 	case err != nil:
-		return nil, s.sessionError(ctx, "delete session", err)
+		return s.sessionError(ctx, "delete session", err)
 	}
 	s.sessionDeleting(id, held)
 	for _, child := range children {
 		s.sessionDeleting(child, false)
 	}
 	s.logger.LogAttrs(ctx, slog.LevelInfo, "session marked deleting", slog.String("session_id", id))
-	return connect.NewResponse(&circusv1.DeleteSessionResponse{}), nil
+	return nil
 }
 
 func (s *Service) sessionDeleting(id string, held bool) {
-	if s.endTerminals != nil {
-		s.endTerminals(id, false)
+	if s.terminals != nil {
+		s.terminals.End(id, circusv1.TerminalClosed_REASON_SESSION_DELETED)
 	}
 	s.bus.Deleted(id)
 	reasons := []circusv1.WorkerEvent_Nudge_Reason{circusv1.WorkerEvent_Nudge_REASON_RELEASE}
