@@ -128,6 +128,8 @@ import {
   type MockWorker,
 } from "./state"
 import { createMockSessionFiles, type MockFileSave, type MockFileSearch } from "./session-files"
+import { createMockSessionGit, type MockGitReads } from "./session-git"
+import type { MockGitMode } from "./session-git-demo"
 import { createMockTerminals, type MockTerminalSeed, type MockTerminalStart } from "./terminals"
 
 export interface MockBackend {
@@ -223,6 +225,10 @@ export interface MockBackendOptions {
   fileSearch?: MockFileSearch
   /** How the devices save a file as an attachment (`?mock=saveslow`, `savetoolarge`, `savechanged`, `savebusy`; default "ok"). */
   fileSave?: MockFileSave
+  /** What the sessions' repositories hold (`?mock=gitclean`, `gitnone`, `gitmerge`, …; default the demo's changes). */
+  gitMode?: MockGitMode
+  /** How the devices read their repositories (`?mock=gitslow`, `gitfail`, `nogit`; default "ok"). */
+  gitReads?: MockGitReads
 }
 
 /** Failed sign-ins per email within the window before further tries are refused. */
@@ -335,6 +341,8 @@ export function createMockBackend({
   attachmentsDemo = false,
   fileSearch = "ok",
   fileSave = "ok",
+  gitMode = "changes",
+  gitReads = "ok",
   laterNotification,
   terminalStart = "ok",
   terminalSeeds = [],
@@ -1817,6 +1825,7 @@ export function createMockBackend({
       save: fileSave,
       addAttachment: (sessionId, name, content) => library.addDeviceFile(sessionId, name, content),
     }).service,
+    sessionGit: createMockSessionGit({ state, ownSession, latency, mode: gitMode, reads: gitReads }),
     issues: {
       listIssues: call((req: Parameters<CircusClient["issues"]["listIssues"]>[0]) => {
         const { projectId, list } = projectIssues(req.projectId)

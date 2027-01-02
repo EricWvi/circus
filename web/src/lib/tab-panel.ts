@@ -116,6 +116,31 @@ export const MAX_FILE_PATH_BYTES = 4096
 export const EMPTY_TREE: FilesTreeState = { expanded: [], scrollTop: 0 }
 
 /**
+ * What a Changes tab keeps: its groups listed flat or as a tree by
+ * directory (`layout`), what is collapsed (a group, `group:<group>`; a
+ * directory of the tree, `dir:<group>:<path>`), the row that has the
+ * list's focus (its key, see `components/changes/changes-model.ts`) and
+ * how far it is scrolled. Bounded (`MAX_COLLAPSED`, `MAX_TREE_PATH`).
+ */
+export interface ChangesViewState {
+  layout: "list" | "tree"
+  collapsed: string[]
+  active?: string
+  scrollTop: number
+}
+
+export const EMPTY_CHANGES: ChangesViewState = { layout: "list", collapsed: [], scrollTop: 0 }
+
+/** How many collapsed groups and directories a Changes tab keeps; past it the ones collapsed longest ago go. */
+export const MAX_COLLAPSED = 200
+
+/** Which two sides a diff's tab compares: the head against the index (`staged`), or the index against the working tree. */
+export type DiffSide = "staged" | "unstaged"
+
+/** How a diff's tab shows the two sides: side by side, or inline. */
+export type DiffLayout = "split" | "inline"
+
+/**
  * A tab this browser keeps. `wrap` (a tab that previews files): its text
  * previews wrap long lines; unset, they scroll sideways, as a new tab's do.
  */
@@ -144,6 +169,14 @@ export type StoredTab =
    * for it again moves there again; not kept across a reload.
    */
   | { id: string; kind: "file"; path: string; sizeBytes?: number; wrap?: boolean; timedOut?: boolean; goTo?: FileLineRequest }
+  /** What changed in the Git repository that holds the session's working directory. One at most. */
+  | { id: string; kind: "changes"; view: ChangesViewState }
+  /**
+   * One changed file's diff on one side, by its path relative to the
+   * repository's root: one tab per file and side. `layout`: the one the
+   * user chose with the tab's switch; unset, it follows the tab's width.
+   */
+  | { id: string; kind: "diff"; path: string; side: DiffSide; layout?: DiffLayout; wrap?: boolean }
   /**
    * One of the project's pages (its Ledger, its issues, its memory), shown
    * in the tab: where it is (`place`), as the page keeps it in its address.
@@ -196,7 +229,7 @@ export type ProjectScroller = (typeof PROJECT_SCROLLERS)[number]
 export const MAX_VIEW_FILTER = 1024
 
 /** The kinds of tab a panel has one of at most. */
-const ONE_PER_PANEL: readonly string[] = ["ledger", "issues", "memory", "attachments", "files"]
+const ONE_PER_PANEL: readonly string[] = ["ledger", "issues", "memory", "attachments", "files", "changes"]
 
 /**
  * The tabs with at most one of each kind that has one at most (the first
@@ -388,6 +421,63 @@ export function openSessionFile(state: TabPanelState, path: string, sizeBytes?: 
   })
 }
 
+/** Shows what changed in the session's repository: selects its tab as it is, or opens one at the end. */
+export function openChanges(state: TabPanelState): TabPanelState {
+  const existing = state.tabs.find((tab) => tab.kind === "changes")
+  if (existing) return { ...state, shown: true, selected: existing.id }
+  return append(state, { id: newId("changes"), kind: "changes", view: EMPTY_CHANGES })
+}
+
+/**
+ * Turns a new tab into the session's changes; where they already have a
+ * tab, that one is selected and the new tab goes.
+ */
+export function chooseChanges(state: TabPanelState, id: string): TabPanelState {
+  const existing = state.tabs.find((tab) => tab.kind === "changes")
+  if (existing) return { ...withoutTab(state, id), shown: true, selected: existing.id }
+  return {
+    ...state,
+    shown: true,
+    tabs: state.tabs.map((tab) => (tab.id === id ? { id, kind: "changes", view: EMPTY_CHANGES } : tab)),
+    selected: id,
+  }
+}
+
+/** A Changes tab's view as it is kept: within its bounds. */
+export function boundChangesView(view: ChangesViewState): ChangesViewState {
+  const collapsed = [...new Set(view.collapsed.filter((key) => typeof key === "string" && key.length <= MAX_TREE_PATH + 32))].slice(-MAX_COLLAPSED)
+  const active = typeof view.active === "string" && view.active.length <= MAX_TREE_PATH + 32 ? view.active : undefined
+  const scrollTop = Number.isFinite(view.scrollTop) && view.scrollTop > 0 ? Math.round(view.scrollTop) : 0
+  return { layout: view.layout === "tree" ? "tree" : "list", collapsed, ...(active === undefined ? {} : { active }), scrollTop }
+}
+
+/** Keeps what a Changes tab shows now. */
+export function setChangesView(state: TabPanelState, id: string, view: ChangesViewState): TabPanelState {
+  return {
+    ...state,
+    tabs: state.tabs.map((tab) => (tab.id === id && tab.kind === "changes" ? { ...tab, view: boundChangesView(view) } : tab)),
+  }
+}
+
+/**
+ * Shows a changed file's diff on one side (`path` relative to the
+ * repository's root): selects its tab, or opens one at the end.
+ */
+export function openDiff(state: TabPanelState, path: string, side: DiffSide): TabPanelState {
+  if (!isRepositoryPath(path) || (side !== "staged" && side !== "unstaged")) return state
+  const existing = state.tabs.find((tab) => tab.kind === "diff" && tab.path === path && tab.side === side)
+  if (existing) return { ...state, shown: true, selected: existing.id }
+  return append(state, { id: newId("diff"), kind: "diff", path, side })
+}
+
+/** Keeps the layout the user chose for a diff's tab. */
+export function setDiffLayout(state: TabPanelState, id: string, layout: DiffLayout): TabPanelState {
+  return {
+    ...state,
+    tabs: state.tabs.map((tab) => (tab.id === id && tab.kind === "diff" ? { ...tab, layout } : tab)),
+  }
+}
+
 /**
  * Shows a file of the working directory (its relative path) in the
  * session's Files tab: selects the tab, or opens one at the end; every
@@ -485,7 +575,7 @@ export function setWrap(state: TabPanelState, id: string, wrap: boolean): TabPan
   return {
     ...state,
     tabs: state.tabs.map((tab) => {
-      if (tab.id !== id || (tab.kind !== "preview" && tab.kind !== "attachments" && tab.kind !== "file")) return tab
+      if (tab.id !== id || (tab.kind !== "preview" && tab.kind !== "attachments" && tab.kind !== "file" && tab.kind !== "diff")) return tab
       const { wrap: _was, ...rest } = tab
       return wrap ? { ...rest, wrap: true } : rest
     }),
@@ -912,6 +1002,21 @@ export function isFilePath(value: unknown): value is string {
   return value.startsWith("/") ? cleanComponents(value.slice(1)) : wellFormedPath(value)
 }
 
+/** A path relative to a repository's root as the server takes it: 1 to 4096 bytes, well formed, not the top. */
+export function isRepositoryPath(value: unknown): value is string {
+  return typeof value === "string" && value !== "" && !value.startsWith("/") && new TextEncoder().encode(value).length <= MAX_FILE_PATH_BYTES && cleanComponents(value)
+}
+
+function parseChangesView(value: unknown): ChangesViewState {
+  if (!isObject(value)) return EMPTY_CHANGES
+  return boundChangesView({
+    layout: value.layout === "tree" ? "tree" : "list",
+    collapsed: Array.isArray(value.collapsed) ? value.collapsed.filter((key): key is string => typeof key === "string") : [],
+    ...(typeof value.active === "string" ? { active: value.active } : {}),
+    scrollTop: typeof value.scrollTop === "number" ? value.scrollTop : 0,
+  })
+}
+
 function parseTree(value: unknown): FilesTreeState {
   if (!isObject(value)) return EMPTY_TREE
   return boundTree({
@@ -970,6 +1075,13 @@ function parseTab(value: unknown): StoredTab | null {
       return typeof size === "number" && Number.isSafeInteger(size) && size >= 0
         ? { id, kind: "file", path: value.path, sizeBytes: size, ...wrapped, ...timedOut }
         : { id, kind: "file", path: value.path, ...wrapped, ...timedOut }
+    }
+    case "changes":
+      return { id, kind: "changes", view: parseChangesView(value.view) }
+    case "diff": {
+      if (!isRepositoryPath(value.path) || (value.side !== "staged" && value.side !== "unstaged")) return null
+      const layout: { layout?: DiffLayout } = value.layout === "split" || value.layout === "inline" ? { layout: value.layout } : {}
+      return { id, kind: "diff", path: value.path, side: value.side, ...layout, ...wrapped }
     }
     case "ledger":
     case "issues":

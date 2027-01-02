@@ -26,6 +26,8 @@ export interface TabPanelControl {
   openAttachments: () => void
   /** Shows the session's Files tab (opened at the end when there is none). */
   openFiles: () => void
+  /** Shows the session's Changes tab (opened at the end when there is none). */
+  openChanges: () => void
   /** Shows one of the project's pages in its tab (opened at the end when there is none), moved to `place` when given. */
   openProject: (kind: ProjectTabKind, place?: ProjectPlace) => void
   /** The row's tabs, in order, as the new session page names them before moving its draft. */

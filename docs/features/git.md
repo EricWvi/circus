@@ -2,11 +2,12 @@
 
 English | [中文](git.zh.md)
 
-The Changes tab will show what changed in the Git repository containing a
-session's working directory. The device and the Web API support reading
-the changes and one file's diff. The tab itself and writes come later.
-Staging, unstaging, discarding, committing, creating a branch, fetching,
-pulling and pushing are not built.
+The Changes tab shows what changed in the Git repository containing a
+session's working directory: the branch, the files in conflict, staged
+and unstaged, and each file's diff in a tab of its own (see
+[the Changes tab's design](../../web/docs/design/changes.md)). It reads
+only. Staging, unstaging, discarding, committing, creating a branch,
+fetching, pulling and pushing are not built yet.
 
 ## Which repository
 

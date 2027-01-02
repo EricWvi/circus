@@ -25,6 +25,7 @@ const control = (open: TabPanelControl["open"], sessionId: string): TabPanelCont
   openFile: () => {},
   openTerminal: () => {},
   openFiles: () => {},
+  openChanges: () => {},
   openProject: () => {},
   projectId: "circus",
   tabs: [],

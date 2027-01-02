@@ -84,7 +84,8 @@ describe("the new tab's cards", () => {
   it("are six with the Ledger and issues on, the project's after the session's", async () => {
     await renderSession()
     await showTabs()
-    expect(cardNames()).toEqual(["Terminal", "Files", "Attachments", "Ledger", "Issues", "Memory"])
+    // The Changes card after Files, with how many files changed in the mock's repository for screen readers.
+    expect(cardNames()).toEqual(["Terminal", "Files", "Changes 24 changed files", "Attachments", "Ledger", "Issues", "Memory"])
   })
 
   it("leave the Ledger and issues out (not disabled) while they are off; memory stays", async () => {
@@ -92,7 +93,7 @@ describe("the new tab's cards", () => {
     state.projects.find((p) => p.projectId === "circus")!.ledgerAndIssues = false
     await renderSession({ state })
     await showTabs()
-    expect(cardNames()).toEqual(["Terminal", "Files", "Attachments", "Memory"])
+    expect(cardNames()).toEqual(["Terminal", "Files", "Changes 24 changed files", "Attachments", "Memory"])
   })
 
   it("count the open issues on the issues' card, from the first page, and are never disabled", async () => {

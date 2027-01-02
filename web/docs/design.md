@@ -52,6 +52,11 @@ page:
   device as a tree in the Files tab, its files read only in tabs of their
   own, the keys, what is kept, reading again, the files out of reach, and
   how to check them.
+- [Changes](design/changes.md): what changed in the Git repository of a
+  session's working directory, as VS Code's source control panel shows it,
+  read only: the card, the Changes tab's branch line, groups, rows, keys
+  and menu, reading again, and a changed file's diff side by side or
+  inline, with its alignment measured.
 - [Developer mode](design/developer-mode.md): what only developer mode
   shows, the component it goes through, how the mock marks it, and how to
   check it.

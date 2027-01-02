@@ -14,6 +14,7 @@ import { useCallback, useEffect, useRef } from "react"
 import { useClient } from "@/api/context"
 import { ApiError, isApiError } from "@/api/errors"
 import { SESSION_FILE_REASONS } from "@/api/session-files"
+import { SESSION_GIT_REASONS } from "@/api/session-git"
 import type { LibraryPreview, SessionFileListing } from "@/api/types"
 
 import { filesMayHaveChanged } from "./files-freshness"
@@ -31,12 +32,15 @@ export const UNAVAILABLE_RETRY_MS = 10_000
 
 /**
  * Worth a retry: a failure to reach the server (twice), and the server busy
- * with the user's other device reads (`FILES_BUSY`, three times). The
- * device's own refusals say so at once.
+ * with the user's other device reads (`FILES_BUSY`, `GIT_BUSY`: the
+ * repository's reads take the same slots; three times). The device's own
+ * refusals say so at once.
  */
 export const retries = (failures: number, error: unknown) =>
   (isApiError(error, "unavailable") && !error.reason && failures < 2) ||
-  (isApiError(error, "resource_exhausted") && error.reason === SESSION_FILE_REASONS.busy && failures < 3)
+  (isApiError(error, "resource_exhausted") &&
+    (error.reason === SESSION_FILE_REASONS.busy || error.reason === SESSION_GIT_REASONS.busy) &&
+    failures < 3)
 
 /** How long a retry waits: 1, 2, 4 seconds. */
 const retryDelay = (failures: number) => 1_000 * 2 ** failures
@@ -77,7 +81,7 @@ function wait(ms: number, signal: AbortSignal) {
 }
 
 /** The query function of a read: retries, then settles as a value or a failure beside the value read before. */
-function settle<T>(queryClient: QueryClient, key: QueryKey, read: (signal: AbortSignal) => Promise<T>) {
+export function settle<T>(queryClient: QueryClient, key: QueryKey, read: (signal: AbortSignal) => Promise<T>) {
   return async ({ signal }: { signal: AbortSignal }): Promise<Read<T>> => {
     for (let failures = 0; ; failures++) {
       try {
@@ -95,7 +99,7 @@ function settle<T>(queryClient: QueryClient, key: QueryKey, read: (signal: Abort
   }
 }
 
-function stateOf<T>(query: { data?: Read<T>; isPending: boolean; isFetching: boolean; refetch: () => unknown }): ReadState<T> {
+export function stateOf<T>(query: { data?: Read<T>; isPending: boolean; isFetching: boolean; refetch: () => unknown }): ReadState<T> {
   return {
     ...query.data,
     loading: query.isPending && query.isFetching,

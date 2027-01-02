@@ -495,6 +495,7 @@ function NewSession({ project }: { project: Project }) {
                 visible={panel?.pageShown ?? true}
                 chooseTerminal={(request) => panel?.openTerminal(request, "")}
                 chooseFiles={() => panel?.openFiles()}
+                chooseChanges={() => panel?.openChanges()}
                 chooseAttachments={() => panel?.openAttachments()}
                 chooseProject={(kind) => panel?.openProject(kind)}
               />

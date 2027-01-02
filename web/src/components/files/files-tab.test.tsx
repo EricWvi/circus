@@ -186,13 +186,14 @@ afterEach(async () => {
 })
 
 describe("the Files card", () => {
-  it("stands between Terminal and Attachments, turns the new tab into the Files tab, and selects it once it is there", async () => {
+  it("stands between Terminal and Changes, turns the new tab into the Files tab, and selects it once it is there", async () => {
     await renderPage()
     fireEvent.click(screen.getByRole("button", { name: "Show tabs" }))
     await advance(50)
     const cards = [...panel().querySelectorAll("[data-new-tab] .grid > button")].map((card) => card.textContent)
-    // Then the project's pages (this project keeps no Ledger and issues: memory alone).
-    expect(cards).toEqual(["Terminal", "Files", "Attachments", "Memory"])
+    // Then Changes (its count first, with its words for screen readers), Attachments and the
+    // project's pages (this project keeps no Ledger and issues: memory alone).
+    expect(cards).toEqual(["Terminal", "Files", "24Changes 24 changed files", "Attachments", "Memory"])
     fireEvent.click(within(panel()).getByRole("button", { name: "Files" }))
     await advance(50)
     expect(tabTitles()).toEqual(["Files"])

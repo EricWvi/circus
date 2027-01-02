@@ -8,8 +8,10 @@ A session's page has a panel of tabs on its right, beside the conversation.
 A tab shows a file from the Library or an attachment that the user opened
 from a message or the composer, the session's attachments, a terminal (see
 [Terminals](terminal.md)), the session's files on its device or a file of
-the device (see [Files](files.md)), one of the project's pages (its
-Ledger, its issues, its memory), or a new tab that offers what to open. The panel is in
+the device (see [Files](files.md)), what changed in the session's
+repository or a changed file's diff (see [Changes](changes.md)), one of the
+project's pages (its Ledger, its issues, its memory), or a new tab that
+offers what to open. The panel is in
 [src/components/library/tab-panel.tsx](../../src/components/library/tab-panel.tsx),
 its state in [src/lib/tab-panel.ts](../../src/lib/tab-panel.ts), and the
 kinds of tab in
@@ -97,9 +99,10 @@ A right click on a tab, a long press on a touch screen, or the
 context-menu key or Shift+F10 on the focused tab opens the tab's menu,
 with the app's menu component and look:
 
-- On a Files tab and a device file's tab only, first, "Refresh", with the
-  refresh icon: it reads again everything the tab shows, what timed out
-  included (see [Files](files.md#reading-again)). It acts on the tab the
+- On a Files tab, a device file's tab, the Changes tab and a diff's tab
+  only, first, "Refresh", with the refresh icon: it reads again everything
+  the tab shows, what timed out included (see [Files](files.md#reading-again)
+  and [Changes](changes.md#reading-again)). It acts on the tab the
   menu was opened on and doesn't select it: a tab not shown lets go of
   what it keeps as timed out, and reads everything when it is next shown.
   Other kinds' menus don't have it, and nothing else moves in them.
@@ -175,6 +178,13 @@ with one tab, "Close tabs to the right" on the last tab).
   file off the device (see [Files](files.md#taking-a-file)); Show in Files
   at the header's end shows its row in the Files tab (see
   [Files](files.md#show-in-files)).
+- **Changes**: what changed in the Git repository that holds the
+  session's working directory (see [Changes](changes.md)). There is at most
+  one such tab, titled "Changes". It uses the location's folder.
+- **Diff**: a changed file's diff on one side, opened from a row of the
+  Changes tab, titled by the file's name and the side ("main.ts (staged)",
+  "main.ts (working tree)"), with the file's icon. One per file and side:
+  pressing the same row again selects it. It uses the location's folder.
 - **Ledger, Issues, Memory**: one of the project's pages, with what its
   whole page shows (`/p/<project>/ledger`, `…/issues`, `…/memory`) under
   no header, titled by the page ("Ledger", "Issues", "Memory", whatever it
@@ -210,7 +220,7 @@ with one tab, "Close tabs to the right" on the last tab).
   through `components/project-pages/place.ts` (the router's location on
   the page, the tab's place in a tab).
 - **New tab**: opened by "+", titled "New tab". It shows a group titled
-  "Open" with cards: "Terminal", "Files" and "Attachments", then the
+  "Open" with cards: "Terminal", "Files", "Changes" and "Attachments", then the
   project's "Ledger", "Issues" and "Memory" (the icons the sidebar's
   project menu had for them). The Ledger's and the issues' cards are
   there only while the project's "Ledger and Issues" setting is on (not
@@ -230,13 +240,18 @@ with one tab, "Close tabs to the right" on the last tab).
   middle (two parts of the free height over it, three under: dead center
   looks low), and the line hangs under it
   without taking room, so it moves nothing.
-  The Terminal and Files cards are disabled while the session is archived,
+  The Changes card shows how many files changed at its top right, as the
+  issues' card draws its count, read while the cards are on screen (see
+  [Changes](changes.md#the-card)).
+  The Terminal, Files and Changes cards are disabled while the session is archived,
   its folder isn't ready or its device is offline, and the Terminal card
   also when the session has 8 terminals or the terminal service can't be
-  reached. These reasons come from one list in that order, so when both
-  cards are disabled it is for the same reason, and the line says it once
-  for both ("This session is archived, so it can't open a terminal or its
-  files.").
+  reached, and the Changes card when the folder is in no Git repository,
+  the device has no Git, or Git refuses the repository (another user's on
+  the device; the line gives the command that trusts it). These reasons come from one list in that order, so when the
+  cards are disabled for a shared reason, the line says it once
+  for all ("This session is archived, so it can't open a terminal or its
+  files."); the Changes card's own reason follows as a sentence of its own.
   The same group stands above the new session page's composer (its pinned
   tab's content); there, and in the new tabs of its row, the cards first
   make the project's draft, and two reasons come before the others, for
@@ -285,7 +300,8 @@ session's device) starts with one row
   while long lines wrap. A text preview shows long lines unwrapped by
   default, scrolling sideways (the line numbers scroll with their lines),
   in a file's tab, a Library file's or an attachment's preview, and
-  Markdown's Source. Its room is kept, unseen, from the start for any file
+  Markdown's Source; a diff's tab has it too (see
+  [Changes](changes.md#a-diffs-tab)). Its room is kept, unseen, from the start for any file
   but an image or an archive by its name, so nothing moves when it comes;
   it goes for a file that turns out not to be text (only the name's line
   gets that room back). It is disabled, in its place, while Markdown shows
@@ -421,8 +437,11 @@ the last scroll and as they were when the tab goes, scrolled back once the
 content is tall enough unless the user scrolls or presses a key first) and
 the Ledger tree's filter (at most 1024 characters). A panel has at most
 one tab of each kind that has one (attachments, Files, the project's
-pages): reading a kept panel keeps the first of each, and the new session
-page's tabs joining its draft's keep the draft's.
+pages, Changes): reading a kept panel keeps the first of each, and the new session
+page's tabs joining its draft's keep the draft's. A Changes tab keeps its
+layout (list or tree), what is collapsed, the row with focus and its
+scroll; a diff's tab its file (by its path in the repository), its side,
+the layout the user chose and whether it wraps long lines.
 
 The mock (a scenario of the states panel, or `?mock=reset`) clears the kept
 panels when it rebuilds its data, and the tests clear them after each test.
@@ -545,7 +564,8 @@ confirm-before-closing paths with a made-up kind.
   session's panel and on the new session page, and the new session page's
   draft with them, see [The new session page](new-session.md#checking-it)), files `tabs.files` (a Files tab's menu with Refresh: `menu`; a file's
   text with the find box open and its matches marked: `find`; Show in
-  Files: `showInFiles`), and `library.preview` a Library file with the
+  Files: `showInFiles`), the Changes tab `tabs.changes` and a diff's tab
+  `tabs.diff` (see [Changes](changes.md#checking-it)), and `library.preview` a Library file with the
   find box open (`find`).
 - Nothing jumps: at 1280 and 390 wide, measure with `boundingBox()` the
   title row's buttons before and after showing the panel (they may move

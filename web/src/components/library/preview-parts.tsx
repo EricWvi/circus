@@ -46,7 +46,10 @@ export const PREVIEW_HEADER_HEIGHT = "h-11"
  * `state` (why the file can't be read again now), `view` (the Markdown
  * switch), `wrap` (Find and Wrap lines, which share one control, see
  * `WrapControl`; Find only inside a `PreviewFind`) and `actions` stand at
- * the row's end.
+ * the row's end. `wrapAt`: Wrap lines after Find (the default), before it,
+ * or not there at all (Find alone). The row's controls stand at its end, so
+ * one that comes and goes moves none of the others only when it is their
+ * first: before Find.
  */
 export function PreviewHeader({
   onBack,
@@ -59,6 +62,7 @@ export function PreviewHeader({
   state,
   view,
   wrap = null,
+  wrapAt = "afterFind",
   actions,
 }: {
   onBack?: () => void
@@ -72,6 +76,7 @@ export function PreviewHeader({
   /** The Markdown switch; `reserved`: its room is kept, unseen, while the file loads (a Markdown name). */
   view?: { source: boolean; onChange: (source: boolean) => void } | "reserved" | null
   wrap?: WrapControl
+  wrapAt?: "afterFind" | "beforeFind" | "none"
   actions?: ReactNode
 }) {
   const { t } = useTranslation()
@@ -139,8 +144,9 @@ export function PreviewHeader({
       ) : (
         view && <ViewSwitch source={view.source} onChange={view.onChange} />
       )}
+      {wrap && wrapAt === "beforeFind" && <WrapButton control={wrap} />}
       {wrap && <FindButton control={wrap} />}
-      {wrap && <WrapButton control={wrap} />}
+      {wrap && wrapAt === "afterFind" && <WrapButton control={wrap} />}
       {actions && <div className="flex shrink-0 items-center gap-0.5">{actions}</div>}
     </header>
   )

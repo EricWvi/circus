@@ -2,7 +2,7 @@
 // the tab row. The kinds themselves (which of these each takes, its title,
 // whether it stays mounted) are in `tab-kinds.ts`.
 
-import { FolderTreeIcon, LayoutGridIcon, PaperclipIcon, SquareTerminalIcon } from "lucide-react"
+import { FolderTreeIcon, GitCompareArrowsIcon, LayoutGridIcon, PaperclipIcon, SquareTerminalIcon } from "lucide-react"
 import { useId, useRef, type ReactNode } from "react"
 import { useTranslation } from "react-i18next"
 
@@ -10,10 +10,15 @@ import { useLedgerAndIssues } from "@/api/hooks"
 import { useOpenIssueCount } from "@/api/issue-hooks"
 import { useAttachment, useLibraryItem } from "@/api/library-hooks"
 import { fileName } from "@/api/session-files"
+import type { SessionGitSide } from "@/api/session-git"
+import { ChangesCard } from "@/components/changes/changes-card"
+import { useChangesCard, type ChangesCardBlocker } from "@/components/changes/changes-card-state"
+import { UnsafeRepositorySentence } from "@/components/changes/unsafe-repository"
+import { joinSentences } from "@/components/changes/changes-text"
 import { useSessionFilesInfo } from "@/components/files/files-info"
 import { PROJECT_TAB_ICONS, PROJECT_TAB_TITLES } from "@/components/project-pages/project-tab-kinds"
 import { isAttachment } from "@/lib/library-refs"
-import type { FilesTreeState, PanelPlace, ProjectPlace, ProjectTabKind, ProjectView, StoredTab } from "@/lib/tab-panel"
+import type { ChangesViewState, DiffLayout, FilesTreeState, PanelPlace, ProjectPlace, ProjectTabKind, ProjectView, StoredTab } from "@/lib/tab-panel"
 import { MAX_TERMINALS_PER_SESSION } from "@/api/terminals"
 import { blockerText } from "@/lib/terminal-availability"
 import { cn } from "@/lib/utils"
@@ -43,6 +48,16 @@ export interface TabContentProps<T> {
   chooseTerminal: (request: string) => void
   /** Turns a new tab into the session's files (or selects their tab). */
   chooseFiles: () => void
+  /** Turns a new tab into what changed in the session's repository (or selects its tab). */
+  chooseChanges: () => void
+  /** Keeps what a Changes tab shows. */
+  setChangesView: (view: ChangesViewState) => void
+  /** Opens a changed file's diff on a side (its path relative to the repository's root) in a tab of its own, or selects it. */
+  openDiff: (path: string, side: SessionGitSide) => void
+  /** Keeps the layout the user chose for a diff's tab. */
+  setDiffLayout: (layout: DiffLayout) => void
+  /** Closes the tab (as its close button does). */
+  close: () => void
   /** Turns a new tab into one of the project's pages (or selects its tab). */
   chooseProject: (kind: ProjectTabKind) => void
   /** Moves a project page's tab to another place of its page (the page's own links, inside the tab). */
@@ -82,6 +97,7 @@ type Preview = Extract<StoredTab, { kind: "preview" }>
 type Attachments = Extract<StoredTab, { kind: "attachments" }>
 type NewTab = Extract<StoredTab, { kind: "new" }>
 type FileTab = Extract<StoredTab, { kind: "file" }>
+type DiffTab = Extract<StoredTab, { kind: "diff" }>
 
 const iconClass = "size-4 shrink-0"
 
@@ -105,6 +121,15 @@ export function FilesTabIcon() {
 
 /** A file of the working directory: its kind's icon, by its name. */
 export function FileTabIcon({ tab }: { tab: FileTab }) {
+  return <LibraryIcon name={fileName(tab.path)} kind="file" className={iconClass} />
+}
+
+export function ChangesTabIcon() {
+  return <GitCompareArrowsIcon className={iconClass} aria-hidden />
+}
+
+/** A diff's tab: its file's icon, by its name. */
+export function DiffTabIcon({ tab }: { tab: DiffTab }) {
   return <LibraryIcon name={fileName(tab.path)} kind="file" className={iconClass} />
 }
 
@@ -144,7 +169,7 @@ export function AttachmentsTabContent({ tab, sessionId, navigate }: TabContentPr
  * A new tab: what can be opened in it, as cards. Choosing one turns this
  * tab into it; a terminal's card first shows the terminal starting.
  */
-export function NewTabContent({ tab, projectId, visible, chooseAttachments, chooseTerminal, chooseFiles, chooseProject }: TabContentProps<NewTab>) {
+export function NewTabContent({ tab, projectId, visible, chooseAttachments, chooseTerminal, chooseFiles, chooseChanges, chooseProject }: TabContentProps<NewTab>) {
   if (tab.terminalRequest) return <TerminalStarting request={tab.terminalRequest} directory={tab.terminalDirectory} />
   return (
     // In the middle of the tab sideways, and a little above the middle
@@ -160,6 +185,7 @@ export function NewTabContent({ tab, projectId, visible, chooseAttachments, choo
         visible={visible}
         chooseTerminal={chooseTerminal}
         chooseFiles={chooseFiles}
+        chooseChanges={chooseChanges}
         chooseAttachments={chooseAttachments}
         chooseProject={chooseProject}
       />
@@ -168,7 +194,7 @@ export function NewTabContent({ tab, projectId, visible, chooseAttachments, choo
 }
 
 /**
- * The group of cards that open a tab: "Terminal", "Files" and
+ * The group of cards that open a tab: "Terminal", "Files", "Changes" and
  * "Attachments", then the project's "Ledger", "Issues" (both while the
  * project keeps them) and "Memory", under the heading "Open", and the line
  * under them that says why one is disabled (it hangs below the group,
@@ -179,8 +205,8 @@ export function NewTabContent({ tab, projectId, visible, chooseAttachments, choo
  * does nothing and another card waits for the same draft, so each press
  * opens one tab; `single` (a new tab, which turns into what it opens): the
  * first press alone counts. The project's cards need no draft and are
- * never disabled. `visible`: the cards are on screen (the issues' count is
- * read only then).
+ * never disabled. `visible`: the cards are on screen (the issues' count and
+ * the repository's changes are read only then).
  */
 export function OpenCards({
   className,
@@ -189,6 +215,7 @@ export function OpenCards({
   visible = true,
   chooseTerminal,
   chooseFiles,
+  chooseChanges,
   chooseAttachments,
   chooseProject,
 }: {
@@ -198,6 +225,7 @@ export function OpenCards({
   visible?: boolean
   chooseTerminal: (request: string) => void
   chooseFiles: () => void
+  chooseChanges: () => void
   chooseAttachments: () => void
   chooseProject: (kind: ProjectTabKind) => void
 }) {
@@ -223,6 +251,8 @@ export function OpenCards({
   const attachmentsEnabled = !gate?.blocker
   // Without the Ledger and issues, their cards aren't there at all.
   const ledgerAndIssues = useLedgerAndIssues(projectId) === true
+  // The repository's counts, read while the cards are on screen: the Changes card's and the line's.
+  const changes = useChangesCard(visible)
   return (
     <section aria-labelledby={headingId} className={cn("relative flex w-full max-w-md flex-col gap-2", className)} data-new-tab>
       <h2 id={headingId} className="text-xs font-medium text-muted-foreground">
@@ -231,6 +261,7 @@ export function OpenCards({
       <div className="grid grid-cols-[repeat(auto-fit,minmax(8rem,1fr))] gap-2">
         <TerminalCard className={card} onChoose={(request) => gated("terminal", () => chooseTerminal(request))} />
         <FilesCard className={card} onChoose={() => gated("files", chooseFiles)} />
+        <ChangesCard className={card} state={changes} onChoose={() => gated("changes", chooseChanges)} />
         <button
           type="button"
           disabled={!attachmentsEnabled}
@@ -248,7 +279,7 @@ export function OpenCards({
         )}
         <ProjectCard className={card} kind="memory" onChoose={() => chooseProject("memory")} />
       </div>
-      <BlockedLine />
+      <BlockedLine changes={changes.blocker} />
     </section>
   )
 }
@@ -333,12 +364,15 @@ function FilesCard({ className, onChoose }: { className: string; onChoose: () =>
 
 /**
  * The line under the cards: why a card is disabled. Its room is always
- * there (two lines), so it moves nothing. The two cards' reasons come
- * from one ordered list (archived, the folder, offline, then the
- * terminal's own: the limit and the service), so when both are disabled
- * it is for the same reason, and the line says it once for both.
+ * there (two lines), so it moves nothing. The Terminal, Files and Changes
+ * cards' reasons come from one ordered list (archived, the folder,
+ * offline, then the terminal's own: the limit and the service), so when
+ * they are disabled for one of the shared reasons the line says it once
+ * for all; the Changes card's own (no repository, no git, Git refusing the
+ * repository with the command that trusts it) follows the terminal's own,
+ * in a sentence of its own.
  */
-function BlockedLine() {
+function BlockedLine({ changes }: { changes: ChangesCardBlocker | null }) {
   const { t } = useTranslation()
   const terminal = useTerminalBlocker()
   const info = useSessionFilesInfo()
@@ -347,6 +381,10 @@ function BlockedLine() {
   const files = info?.blocker ?? (gate?.offline && info === null ? "offline" : null)
   // What keeps every card from the draft comes first; "loading" is brief and says nothing.
   const blocker = gate?.blocker ?? null
+  // The Changes card's own reason, said of the chosen location on the new session page
+  // (Git refusing the repository is said in the sentence below, the command in it).
+  const changesText =
+    changes === null || changes === "unsafe" ? null : t(gate ? `tabPanel.blocked.location${changes === "noGit" ? "NoGit" : "NotRepository"}` : `tabPanel.blocked.${changes}`)
   const text =
     blocker !== null
       ? blocker === "loading"
@@ -355,20 +393,25 @@ function BlockedLine() {
       : files
         ? // The new session page has no session yet: its words are about the chosen location.
           t(gate && files === "offline" ? "tabPanel.blocked.locationOffline" : gate && files === "folder" ? "tabPanel.blocked.locationFolder" : `tabPanel.blocked.${files}`)
-        : terminal
-          ? gate && terminal === "limit"
-            ? t("tabPanel.blocked.newLimit", { count: MAX_TERMINALS_PER_SESSION })
-            : blockerText(terminal)
-          : null
+        : joinSentences([terminal ? (gate && terminal === "limit" ? t("tabPanel.blocked.newLimit", { count: MAX_TERMINALS_PER_SESSION }) : blockerText(terminal)) : null, changesText]) || null
+  const unsafe = blocker === null && !files && changes === "unsafe"
   return (
     <p
       id={BLOCKED_LINE_ID}
       className="absolute inset-x-0 top-full mt-2 min-h-10 text-sm text-muted-foreground"
       data-terminal-blocked={terminal ?? undefined}
       data-files-blocked={files ?? undefined}
+      data-changes-blocked={changes ?? undefined}
       data-draft-blocked={blocker ?? undefined}
     >
       {text}
+      {unsafe && (
+        <>
+          {/* After the terminal's sentence: a space, but none after a full-width stop. */}
+          {text && !/[。！？]$/.test(text) && " "}
+          <UnsafeRepositorySentence path={info?.cwd ?? ""} />
+        </>
+      )}
     </p>
   )
 }

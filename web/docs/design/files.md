@@ -78,7 +78,7 @@ Web UI:
 ## The Files tab
 
 - **Opening it**: the new tab's "Files" card, between "Terminal" and
-  "Attachments". A session has one Files tab at most; the card selects it
+  "Changes" (see [Changes](changes.md)). A session has one Files tab at most; the card selects it
   when it is there. The card is disabled while the session is archived,
   its folder isn't ready, or its device is offline; the line under the
   cards says why (see [Kinds of tab](tab-panel.md#kinds-of-tab)).

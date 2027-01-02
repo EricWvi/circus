@@ -1282,6 +1282,7 @@ export interface CircusClient {
   notifications: NotificationService
   terminals: TerminalService
   sessionFiles: SessionFilesService
+  sessionGit: SessionGitService
 }
 
 /** The user's storage quota and what uses it, in bytes. */
@@ -1532,6 +1533,128 @@ export interface SessionFileLineMatch {
   text: string
   ranges: { start: number; end: number }[]
   cut: boolean
+}
+
+/**
+ * The Git repository that holds a main session's working directory (a
+ * draft's too), read only (SessionGitService of
+ * proto/circus/v1/session_git.proto; its writes come later). Paths are
+ * relative to the repository's root. Refusals name their reason in
+ * `ApiError.reason` (`SESSION_GIT_REASONS` in `session-git.ts`).
+ */
+export interface SessionGitService {
+  /** The head and what changed (`summaryOnly`: the counts, no file listed). */
+  status(req: { sessionId: string; summaryOnly?: boolean; signal?: AbortSignal }): Promise<SessionGitStatus>
+  /** One changed file's two sides and the hunks between them (`GIT_PATH_NOT_CHANGED`: no change on that side now). */
+  diff(req: { sessionId: string; path: string; side: "staged" | "unstaged"; signal?: AbortSignal }): Promise<SessionGitDiff>
+}
+
+/**
+ * What a repository has under way: a merge, rebase, cherry-pick, revert,
+ * bisect or a mailbox of patches being applied (`apply`), or nothing.
+ */
+export type SessionGitOperation = "none" | "merge" | "rebase" | "cherryPick" | "revert" | "bisect" | "apply"
+
+/**
+ * A repository's head and what changed in it. `repository` false: the
+ * working directory is in none, and the rest is empty. `root` is the
+ * repository's root on the device (absolute, for display),
+ * `workingDirectory` the session's working directory relative to it (`""`
+ * at the root). The groups are each sorted by path in byte order, at most
+ * 5000 files together (conflicts first, then staged, then unstaged), none
+ * with `summaryOnly`; the counts are whole, and `truncated` says the lists
+ * hold fewer.
+ */
+export interface SessionGitStatus {
+  repository: boolean
+  root: string
+  workingDirectory: string
+  head: SessionGitHead
+  operation: SessionGitOperation
+  conflicts: SessionGitChange[]
+  staged: SessionGitChange[]
+  unstaged: SessionGitChange[]
+  conflictCount: number
+  stagedCount: number
+  unstagedCount: number
+  truncated: boolean
+}
+
+/**
+ * The head: its branch's short name (`""` when detached), its commit's
+ * full name (`""` before the first commit), its upstream's short name
+ * (`""` without one), and how many commits each has that the other lacks
+ * as of the last fetch (absent without an upstream, or when its branch is
+ * gone).
+ */
+export interface SessionGitHead {
+  branch: string
+  commit: string
+  upstream: string
+  ahead?: number
+  behind?: number
+}
+
+/** What happened to a file: `untracked` is unstaged only, `conflict` in conflict only. */
+export type SessionGitChangeKind = "modified" | "added" | "deleted" | "renamed" | "copied" | "typeChanged" | "untracked" | "conflict" | "other"
+
+/** Which kind of conflict a file is in. */
+export type SessionGitConflict =
+  | "bothModified"
+  | "bothAdded"
+  | "bothDeleted"
+  | "addedByUs"
+  | "addedByThem"
+  | "deletedByUs"
+  | "deletedByThem"
+  | "other"
+
+/**
+ * A changed file: its path, what happened to it, where a renamed or copied
+ * one came from (`originalPath`), the kind of conflict, and whether it is
+ * a submodule (which has no diff to show).
+ */
+export interface SessionGitChange {
+  path: string
+  kind: SessionGitChangeKind
+  originalPath?: string
+  conflict?: SessionGitConflict
+  submodule: boolean
+}
+
+/**
+ * One side of a file: its whole text (`text`, up to 1 MiB), not there on
+ * this side (`absent`), not text (`binary`), over 1 MiB (`tooLarge`), or a
+ * submodule's commit or a link's target (`reference`, in `text`). `sizeBytes`
+ * is zero when absent.
+ */
+export interface SessionGitContent {
+  state: "text" | "absent" | "binary" | "tooLarge" | "reference" | "other"
+  text: string
+  sizeBytes: number
+}
+
+/** A hunk's lines on each side, as in "@@ -a,b +c,d @@" (a side with no lines starts at the line before). */
+export interface SessionGitHunk {
+  oldStart: number
+  oldLines: number
+  newStart: number
+  newLines: number
+}
+
+/**
+ * A file's change on one side: the change as the status lists it, its two
+ * sides (for a renamed or copied file, `old` is the file it came from),
+ * the hunks between them in order (three lines of context; none unless
+ * both sides are text or absent), and what the device read both sides as
+ * (`version`, opaque).
+ */
+export interface SessionGitDiff {
+  change: SessionGitChange
+  old: SessionGitContent
+  new: SessionGitContent
+  hunks: SessionGitHunk[]
+  version: string
 }
 
 /** An upload's body, with its progress and cancellation. */

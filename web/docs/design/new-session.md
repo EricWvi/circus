@@ -28,7 +28,7 @@ same calls, by its session id. It is in no list and takes no message; a
 project has at most one.
 
 - **Made by the first tab that needs it**: choosing a card of the
-  session's (Terminal, Files, Attachments) makes it
+  session's (Terminal, Files, Changes, Attachments) makes it
   (`CreateDraftSession`, with the composer's location and model; one that
   is there already is used), then opens the tab on it. Only looking at the
   page makes nothing. While it is being made, the card pressed again does
@@ -100,7 +100,7 @@ flag.
 
 - **The cards**: the new tab's group (`OpenCards` of
   [tab-contents.tsx](../../src/components/library/tab-contents.tsx)):
-  "Open" and the cards Terminal, Files and Attachments, then Ledger, Issues
+  "Open" and the cards Terminal, Files, Changes and Attachments, then Ledger, Issues
   (both while the project keeps them) and Memory, in the space above
   the composer, in the middle sideways and a little above the middle of
   that space (two parts over, three under), as in a new tab. Choosing one
@@ -110,11 +110,15 @@ flag.
   without taking room, as in a new tab, one sentence. The reasons, in
   order: the project has no usable location, or no model is offered (the
   draft is made with both: every card); the chosen location's device is
-  offline (Terminal and Files; said of that location, as there is no
+  offline (Terminal, Files and Changes; said of that location, as there is no
   session yet: "The chosen location's device is offline."); then the
   draft's own (its folder not ready, said of the chosen location too: "The
   chosen location's folder isn't ready yet."; 8 terminals, said of the new
-  session; the terminal service unreachable). While the models are
+  session; the terminal service unreachable; for Changes, the chosen
+  location's folder in no Git repository, its device without Git, or Git
+  refusing its repository, with the command that trusts it, once the draft
+  can be read). The Changes card has no count before the draft: there
+  is no session to read yet. While the models are
   still read the cards are disabled and the line says nothing.
 - **Nothing jumps**: the composer is anchored to the page's bottom and the
   cards to the space above it. The reason line comes and goes without
@@ -205,7 +209,7 @@ its default: no draft, no tabs, empty text.
 With a draft, choosing another location on the composer moves it:
 
 - **Tabs that use the folder** (terminals, starting ones too, the Files
-  tab, files' tabs): a confirmation dialog first, with the shared dialog
+  tab, files' tabs, the Changes tab, diffs' tabs): a confirmation dialog first, with the shared dialog
   components ([Dialogs](dialogs.md)), says switching to the new location
   closes them and names them; a terminal running a program (or one that
   couldn't be checked) is pointed out, from the same check closing

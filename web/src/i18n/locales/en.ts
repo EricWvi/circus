@@ -2175,6 +2175,15 @@ export const en = {
       // The new session page's: its tabs have as many terminals as a session may.
       newLimit_one: "The new session already has {{count}} terminal, the most it can have.",
       newLimit_other: "The new session already has {{count}} terminals, the most it can have.",
+      // The Changes card's own: the session's folder is in no Git repository, or its device has no Git.
+      notRepository: "The session's folder isn't in a Git repository.",
+      noGit: "The session's device doesn't have Git.",
+      // The same on the new session page, said of the chosen location.
+      locationNotRepository: "The chosen location's folder isn't in a Git repository.",
+      locationNoGit: "The chosen location's device doesn't have Git.",
+      // Git refuses the repository (the session's, or the chosen location's): the command that trusts it, in the sentence.
+      unsafe:
+        "Git refuses to read this repository because it belongs to another user on the device. If you trust it, run <command>{{command}}</command> on the device as the user the daemon runs as.",
     },
   },
   // The Files tab: the session's working directory on its device, and its files, read only.
@@ -2319,6 +2328,162 @@ export const en = {
       showInFiles: "Show in Files",
       // The same, disabled for a file opened by an absolute path.
       outsideFiles: "This file is outside the working directory, so it isn't in Files",
+    },
+  },
+  // The Changes tab: what changed in the Git repository that holds the session's working directory, read only, and a file's diff.
+  changes: {
+    // The card on the new tab page and the tab's title (VS Code's "Changes").
+    title: "Changes",
+    // On the card, for screen readers: how many files changed.
+    cardCount_one: "{{count}} changed file",
+    cardCount_other: "{{count}} changed files",
+    // The list, for screen readers.
+    list: "Changed files",
+    refresh: "Refresh",
+    // The branch line.
+    branch: {
+      // A detached head: its commit's first 7 characters.
+      detached: "{{commit}} (detached)",
+      detachedTip: "The head is detached at {{commit}}.",
+      // A new repository's branch before its first commit, detached.
+      noCommit: "No commit yet",
+      onBranch: "On the branch {{branch}}.",
+      tracking: "On the branch {{branch}}, tracking {{upstream}}.",
+      // The commits ahead (↑) and behind (↓) the upstream, as of the last fetch.
+      ahead_one: "{{count}} commit ahead of {{upstream}}.",
+      ahead_other: "{{count}} commits ahead of {{upstream}}.",
+      behind_one: "{{count}} commit behind {{upstream}}.",
+      behind_other: "{{count}} commits behind {{upstream}}.",
+    },
+    // The state line: what is under way in the repository.
+    operation: {
+      merge: "A merge is under way.",
+      rebase: "A rebase is under way.",
+      cherryPick: "A cherry-pick is under way.",
+      revert: "A revert is under way.",
+      bisect: "A bisect is under way.",
+      apply: "Patches are being applied.",
+    },
+    conflicts_one: "{{count}} file is in conflict.",
+    conflicts_other: "{{count}} files are in conflict.",
+    resolve: "Finish it in a terminal, or ask the agent.",
+    // The groups, as VS Code names them.
+    groups: {
+      conflicts: "Merge Changes",
+      staged: "Staged Changes",
+      unstaged: "Changes",
+    },
+    // The switch at the groups' top right.
+    layout: {
+      label: "Show as",
+      list: "List",
+      tree: "Tree",
+    },
+    // Nothing changed: the branch line and this.
+    none: "No changes",
+    // Under the groups when the device listed fewer files than changed.
+    truncated: "Showing {{shown}} of {{count}} changed files. The rest can be seen in a terminal.",
+    // A row's tooltip: a renamed or copied file, and where it came from.
+    renamedFrom: "{{path}}, renamed from {{from}}",
+    copiedFrom: "{{path}}, copied from {{from}}",
+    // A file's letter, in words (its tooltip).
+    kind: {
+      modified: "Modified",
+      added: "Added",
+      deleted: "Deleted",
+      renamed: "Renamed",
+      copied: "Copied",
+      typeChanged: "Type changed",
+      untracked: "Untracked",
+      other: "Changed",
+    },
+    conflict: {
+      bothModified: "In conflict: both modified",
+      bothAdded: "In conflict: both added",
+      bothDeleted: "In conflict: both deleted",
+      addedByUs: "In conflict: added by us",
+      addedByThem: "In conflict: added by them",
+      deletedByUs: "In conflict: deleted by us",
+      deletedByThem: "In conflict: deleted by them",
+      other: "In conflict",
+    },
+    // A row's menu.
+    menu: {
+      label: "{{name}} menu",
+      insertPath: "Insert path into message",
+      openChanges: "Open changes",
+      openFile: "Open file",
+    },
+    // The top row's line: Git's own causes (the Files tab's words say the others).
+    state: {
+      notRepository: "Not in a Git repository.",
+      noGit: "The device doesn't have Git.",
+      unsafe: "Git refuses to read this repository.",
+    },
+    // Git refuses the repository; the command that trusts it follows.
+    unsafe: "Git refuses to read this repository because it belongs to another user on the device. If you trust it, run this on the device as the user the daemon runs as:",
+    // After the command, which has the session's folder: Git wants the repository's top folder.
+    unsafeTopFolder: "If the session's folder is inside a larger repository, use that repository's top folder instead: Git's own message names it when a Git command is run in a terminal there.",
+    notRepository: "This session's folder isn't in a Git repository, so there are no changes to show.",
+    unreadable: "The changes can't be read now.",
+    loadFailed: "Couldn't read the changes.",
+    reasons: {
+      busy: "Too many reads at once. Try again in a moment.",
+      invalidPath: "Its path isn't one the server accepts.",
+      mainSessionOnly: "Only a main session's changes can be shown.",
+    },
+    // A changed file's diff, in a tab of its own.
+    diff: {
+      // The tab's title: the file's name and the side in words.
+      titleStaged: "{{name}} (staged)",
+      titleUnstaged: "{{name}} (working tree)",
+      // The two editors, for screen readers.
+      oldSide: "{{name}} before",
+      newSide: "{{name}} after",
+      // The header: where a renamed or copied file came from.
+      from: "from {{path}}",
+      layout: "Layout",
+      split: "Side by side",
+      inline: "Inline",
+      previous: "Previous change",
+      next: "Next change",
+      openFile: "Open file",
+      // The line over a diff that says what kind of change it is.
+      note: {
+        added: "A new file: there is nothing on the old side.",
+        deleted: "The file is deleted: there is nothing on the new side.",
+        untracked: "Git doesn't track this file yet: all of it is new.",
+        renamed: "Renamed from {{path}}.",
+        copied: "Copied from {{path}}.",
+        conflict: "In conflict: the working tree's file, with its conflict markers, against the head's commit.",
+      },
+      binary: "This is a binary file, so its changes aren't shown.",
+      tooLarge: "This file is larger than 1 MB, so its changes aren't shown.",
+      noPreview: "This change can't be shown.",
+      same: "No differences are left: both sides are the same.",
+      // A submodule's or a link's two references.
+      submodule: "This is a submodule: it points to another commit.",
+      link: "This is a symbolic link: it points somewhere else now.",
+      typeChanged: "This file changed its type.",
+      before: "Before",
+      after: "After",
+      absent: "Not there",
+      aFile: "A file of {{size}}",
+      // The change is gone (`GIT_PATH_NOT_CHANGED`).
+      gone: "This file has no change here any more.",
+      close: "Close tab",
+      // The note over a diff when the line endings changed (CodeMirror shows every line ending alike): {{from}} and {{to}} are CRLF, LF, or "mixed".
+      eol: {
+        only: "Only the line endings changed: {{from}} → {{to}}.",
+        onlyUnnamed: "Only the line endings changed.",
+        also: "The line endings changed too: {{from}} → {{to}}.",
+        mixed: "mixed",
+      },
+      // A collapsed stretch of unchanged lines, pressed to open it, and the rest of a very long removed block ($: how many).
+      unchangedLines: "$ unchanged lines",
+      moreLines: "$ more lines",
+      unreadable: "The changes can't be read now.",
+      loadFailed: "Couldn't read the changes of this file.",
     },
   },
   // Terminals in a session page's tabs: shells on the session's device.

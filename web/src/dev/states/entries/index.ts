@@ -3,6 +3,7 @@
 import type { Entry } from "../registry"
 
 import { authEntries } from "./auth"
+import { changesEntries } from "./changes"
 import { chatEntries } from "./chat"
 import { devicesEntries } from "./devices"
 import { issuesEntries } from "./issues"
@@ -23,6 +24,7 @@ export const ENTRIES: readonly Entry[] = [
   ...sessionEntries,
   ...chatEntries,
   ...tabsEntries,
+  ...changesEntries,
   ...teamEntries,
   ...devicesEntries,
   ...providersEntries,

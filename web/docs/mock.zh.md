@@ -16,3 +16,4 @@
 - [issue、远程模式、Ledger、记忆、资料空间、会话附件](mock/project-features.zh.md)
 - [终端：假 shell、preset 和开关](mock/terminals.zh.md)
 - [文件：会话的工作目录，以及让它离线](mock/files.zh.md)
+- [Git：会话的仓库、它的变更和预设](mock/git.zh.md)

@@ -229,6 +229,14 @@ describe("opening tabs", () => {
     expect(tabs()).toEqual(["conversation", "files", "attachments"])
   })
 
+  it("makes the draft for the Changes card, as for Files, and opens the Changes tab", async () => {
+    const { calls } = await renderNew()
+    await choose("Changes")
+    expect(calls.createDraft).toBe(1)
+    expect(tabs()).toEqual(["conversation", "changes"])
+    expect(screen.getByRole("tab", { name: "Changes" }).getAttribute("aria-selected")).toBe("true")
+  })
+
   it("deletes the draft when the last tab is closed, and hides the row", async () => {
     const { calls } = await renderNew()
     await choose("Files")
@@ -550,6 +558,33 @@ describe("the draft and the composer's location", () => {
     expect(calls.move).toEqual([{ sessionId: DRAFT_DEMO_ID, locationIndex: 0 }])
     expect(rowTabs()).toEqual(["attachments"])
     expect(picker().textContent).toContain("eric-mbp:")
+  })
+
+  it("names the Changes tab and a diff's tab in its question, and closes them with the move", async () => {
+    const state = withDraft()
+    savePanel(DRAFT_DEMO_ID, {
+      ...EMPTY_PANEL,
+      shown: true,
+      fullView: true,
+      tabs: [
+        { id: "changes-1", kind: "changes", view: { layout: "list", collapsed: [], scrollTop: 0 } },
+        { id: "diff-1", kind: "diff", path: "README.md", side: "unstaged" },
+        { id: "attachments-1", kind: "attachments", place: "attachments" },
+      ],
+      order: ["changes-1", "diff-1", "attachments-1"],
+      selected: CONVERSATION_TAB,
+    })
+    const { calls } = await renderNew({ state })
+    await pickLocation(/^eric-mbp/)
+    const dialog = screen.getByRole("dialog", { name: "Switch the location?" })
+    expect([...dialog.querySelectorAll<HTMLElement>("[data-switch-tab]")].map((li) => [li.dataset.switchTab, li.textContent])).toEqual([
+      ["changes", "Changes"],
+      ["diff", "README.md (working tree)"],
+    ])
+    fireEvent.click(within(dialog).getByRole("button", { name: "Switch and close" }))
+    await advance(800)
+    expect(calls.move).toEqual([{ sessionId: DRAFT_DEMO_ID, locationIndex: 0 }])
+    expect(rowTabs()).toEqual(["attachments"])
   })
 
   it("deletes the draft instead of moving it when the switch would close every tab", async () => {

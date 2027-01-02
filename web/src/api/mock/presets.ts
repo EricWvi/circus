@@ -150,6 +150,22 @@ export const MOCK_PRESETS = {
   savetoolarge: { options: () => ({ fileSave: "tooLarge" as const }) },
   savechanged: { options: () => ({ fileSave: "changed" as const }) },
   savebusy: { options: () => ({ fileSave: "busy" as const }) },
+  // The sessions' repositories (session-git-demo.ts): nothing changed, none, a merge or a rebase under
+  // way, a detached head, no upstream, ahead and behind, past what a status lists, in a subdirectory.
+  gitclean: { options: () => ({ gitMode: "clean" as const }) },
+  gitnone: { options: () => ({ gitMode: "none" as const }) },
+  gitmerge: { options: () => ({ gitMode: "merge" as const }) },
+  gitrebase: { options: () => ({ gitMode: "rebase" as const }) },
+  gitdetached: { options: () => ({ gitMode: "detached" as const }) },
+  gitnoupstream: { options: () => ({ gitMode: "noUpstream" as const }) },
+  gitdiverged: { options: () => ({ gitMode: "diverged" as const }) },
+  gitmany: { options: () => ({ gitMode: "many" as const }) },
+  gitsubdir: { options: () => ({ gitMode: "subdirectory" as const }) },
+  // Their reads (session-git.ts): slow, failing, no git on the devices, refused by Git (the repositories another user's).
+  gitslow: { options: () => ({ gitReads: "slow" as const }) },
+  gitfail: { options: () => ({ gitReads: "fail" as const }) },
+  nogit: { options: () => ({ gitReads: "noGit" as const }) },
+  gitunsafe: { options: () => ({ gitReads: "unsafe" as const }) },
 } satisfies Record<string, MockPreset>
 
 export type MockPresetName = keyof typeof MOCK_PRESETS

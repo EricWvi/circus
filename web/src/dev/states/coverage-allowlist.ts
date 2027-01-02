@@ -23,6 +23,37 @@ export interface AllowGroup {
 
 export const COVERAGE_ALLOWLIST: AllowGroup[] = [
   {
+    group: "gap",
+    reason:
+      "The Changes tab's repository states the mock's demo doesn't have: a branch before its first commit, the rarer conflicts, a cherry-pick, revert, bisect or patches under way, a submodule added or removed (a side absent beside a reference), a text with mixed line endings, a diff's tab whose device goes offline, and the new session page's draft in a folder outside a repository or on a device without Git.",
+    keys: [
+      "changes.branch.noCommit",
+      "changes.conflict.addedByThem",
+      "changes.conflict.addedByUs",
+      "changes.conflict.bothDeleted",
+      "changes.conflict.deletedByUs",
+      "changes.operation.apply",
+      "changes.operation.bisect",
+      "changes.operation.cherryPick",
+      "changes.operation.revert",
+      "changes.diff.absent",
+      "changes.diff.unreadable",
+      "changes.diff.eol.mixed",
+      "tabPanel.blocked.locationNoGit",
+      "tabPanel.blocked.locationNotRepository",
+    ],
+  },
+  {
+    group: "enum",
+    reason: "A change's kind, a conflict's kind or a side's state the client doesn't know (a newer server's).",
+    keys: ["changes.kind.other", "changes.conflict.other", "changes.diff.noPreview"],
+  },
+  {
+    group: "server",
+    reason: "SessionGitService's refusals the Web UI never provokes: the device reads all taken (after retries), a malformed path, an agent's session.",
+    keys: ["changes.reasons.busy", "changes.reasons.invalidPath", "changes.reasons.mainSessionOnly"],
+  },
+  {
     group: "switch",
     reason:
       "The new session page's draft failing to move (the location switched): the API failure switch on sessions.moveDraftSession shows it when a location is chosen by hand and confirmed.",

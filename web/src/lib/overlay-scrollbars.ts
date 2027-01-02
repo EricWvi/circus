@@ -174,11 +174,14 @@ function reaches(scroller: Element, x: number, y: number) {
 }
 
 // Scrolls that the reader cannot see as such, like a clipped box moved by scrollIntoView, get
-// no thumb: only the page and boxes that declare themselves scrollable on that axis do. Nor does
+// no thumb: only the page and boxes that declare themselves scrollable on that axis do, and
+// not a box that says another bar stands for its own (`data-scrollbar-x="none"`). Nor does
 // a box that isn't drawn (`visibility: hidden`, its own or inherited): the session page under the
 // full view's other tabs stays mounted and goes on following its end, unseen.
 function userScrollable(scroller: Element, axis: Axis) {
   if (scroller === document.scrollingElement) return true
+  // A box whose bar another stands for (a diff's editors sideways, `data-scrollbar-x="none"`).
+  if (axis === "horizontal" && (scroller as HTMLElement).dataset?.scrollbarX === "none") return false
   const style = getComputedStyle(scroller)
   if (style.visibility === "hidden" || style.visibility === "collapse") return false
   const overflow = axis === "vertical" ? style.overflowY : style.overflowX

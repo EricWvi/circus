@@ -7,7 +7,8 @@ Part of [Design rules](../design.md).
 CodeMirror 6 is the one component for code in the Web UI. It is the editor
 of the worktree setup script, and its parsers color every code block: tool
 cards, approvals, fences in Markdown, the Library's previews, the settings'
-font preview. A read-only file viewer and diffs are to follow. They all
+font preview, and a changed file's diff (see [Changes](changes.md)). A
+read-only file viewer is to follow. They all
 share the coloring and the languages described here, so that code has the
 same colors everywhere. Everything is in
 [src/components/code/](../../src/components/code/), but the code block,
@@ -392,7 +393,19 @@ Elsewhere it shows as code.
 - **A viewer or a diff** is a CodeMirror view of its own, in a module loaded
   like `code-editor-view.tsx`, with `codeTheme` and `loadLanguage`. A diff's
   own parts (changed lines, collapsed regions) get their colors in
-  `theme.ts`, from `--code-inserted` and `--code-deleted`.
+  `theme.ts`, from `--code-inserted` and `--code-deleted` (`diffTheme`).
+- **The diff** is `components/changes/diff-view.tsx`, loaded on demand: the
+  merge package (`@codemirror/merge`), `MergeView` side by side and
+  `unifiedMergeView` inline, read only, unchanged stretches collapsed, the
+  package's own words through CodeMirror's phrases in the interface's
+  language. Its changes are worked out inside the server's hunks
+  (`hunk-changes.ts`). It scrolls up and down in the preview's body (the
+  editors grow to their text), so the find box is the previews'; sideways,
+  both sides together by one bar over the bottom of what is in view, which
+  takes no room; inline, Wrap lines wraps instead (side by side never
+  wraps: matching lines stay on one row). A new text makes the editors
+  again, as a fresh open draws it, the reader's place and the stretches
+  they opened carried across. See [Changes](changes.md#a-diffs-tab).
 
 ## Checking
 

@@ -4,7 +4,7 @@
 
 属于[设计规则](../design.zh.md)。
 
-Web UI 里凡是代码都用 CodeMirror 6 这一个组件。worktree 初始化脚本的编辑器就是它，它的解析器还为所有代码块上色：工具卡片、审批、Markdown 中的围栏、资料空间的预览、设置里的字体预览。只读文件查看器和 diff 随后也会用它。它们共用这里描述的配色和语言，所以代码在各处颜色一致。相关文件都在 [src/components/code/](../../src/components/code/)，只有代码块例外，它是 `src/components/ai-elements/code-block.tsx` 中的 `CodeBlock`：
+Web UI 里凡是代码都用 CodeMirror 6 这一个组件。worktree 初始化脚本的编辑器就是它，它的解析器还为所有代码块上色：工具卡片、审批、Markdown 中的围栏、资料空间的预览、设置里的字体预览。变更文件的差异也用它（见[变更](changes.zh.md)）。只读文件查看器随后也会用它。它们共用这里描述的配色和语言，所以代码在各处颜色一致。相关文件都在 [src/components/code/](../../src/components/code/)，只有代码块例外，它是 `src/components/ai-elements/code-block.tsx` 中的 `CodeBlock`：
 
 | 文件 | 内容 |
 | --- | --- |
@@ -198,7 +198,8 @@ Streamdown 的 `code` 组件换成了我们自己的（`components/ai-elements/m
 
 ## 查看器、diff
 
-- **查看器或 diff** 各自是一个独立的 CodeMirror 视图，放在与 `code-editor-view.tsx` 同样方式加载的模块里，使用 `codeTheme` 和 `loadLanguage`。diff 特有的部分（改动的行、折叠的区域）在 `theme.ts` 中用 `--code-inserted` 和 `--code-deleted` 上色。
+- **查看器或 diff** 各自是一个独立的 CodeMirror 视图，放在与 `code-editor-view.tsx` 同样方式加载的模块里，使用 `codeTheme` 和 `loadLanguage`。diff 特有的部分（改动的行、折叠的区域）在 `theme.ts` 中用 `--code-inserted` 和 `--code-deleted` 上色（`diffTheme`）。
+- **差异**是 `components/changes/diff-view.tsx`，按需加载：merge 包（`@codemirror/merge`），并排用 `MergeView`，行内用 `unifiedMergeView`，只读，没有改动的连续部分折叠，包自己的文字通过 CodeMirror 的 phrases 使用界面语言。它的改动在服务器的 hunk 之内计算（`hunk-changes.ts`）。它在预览的正文里上下滚动（编辑器随文本长高），所以查找框是预览的；横向由一条浮在可见区域底部、不占空间的滚动条带着两侧一起滚动；行内时可以用自动换行改为换行（并排时从不换行：对应的行保持在同一行上）。新文本会重建编辑器，画出的和直接打开一样，读者的位置和展开的部分随之带过去。见[变更](changes.zh.md#差异标签页)。
 
 ## 检查
 

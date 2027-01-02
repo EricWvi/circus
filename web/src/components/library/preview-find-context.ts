@@ -15,6 +15,11 @@ export interface FindState {
   focusRequest: number
 }
 
+/** A search the box steps through: a preview's text (`TextFind`), or a diff's editors. */
+export interface FindStepper {
+  step(direction: FindDirection): void
+}
+
 /** What doesn't change as the box steps from match to match. */
 export interface PreviewFindValue {
   /** Wrap lines' control, which Find's follows: the box opens only with `shown`. */
@@ -27,7 +32,7 @@ export interface PreviewFindValue {
   setQuery: (query: string) => void
   step: (direction: FindDirection) => void
   /** The code view's search, which the box steps through. */
-  attach: (find: TextFind | null) => void
+  attach: (find: FindStepper | null) => void
   report: (result: FindResult | null) => void
   /** The most digits a count can have: the text's length's. */
   setDigits: (digits: number) => void

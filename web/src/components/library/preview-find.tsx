@@ -13,9 +13,9 @@ import { FindBox, type FindDirection } from "@/components/find-box"
 import { isFindKey } from "@/lib/find-key"
 import { isMacPlatform } from "@/lib/terminal-keys"
 
-import { FindResultContext, PreviewFindContext, type FindState, type PreviewFindValue } from "./preview-find-context"
+import { FindResultContext, PreviewFindContext, type FindState, type FindStepper, type PreviewFindValue } from "./preview-find-context"
 import type { WrapControl } from "./preview-wrap"
-import type { FindResult, TextFind } from "./text-find"
+import type { FindResult } from "./text-find"
 
 const CLOSED: FindState = { open: false, query: "", focusRequest: 0 }
 
@@ -35,7 +35,7 @@ export function PreviewFind({ owner, control, children }: { owner: string; contr
     setResult(null)
   }
   const [digits, setDigits] = useState(1)
-  const find = useRef<TextFind | null>(null)
+  const find = useRef<FindStepper | null>(null)
   const searchable = control === "shown"
 
   const openBox = useCallback(() => {
@@ -48,7 +48,7 @@ export function PreviewFind({ owner, control, children }: { owner: string; contr
   }, [setResult])
   const setQuery = useCallback((query: string) => setState((s) => ({ ...s, query })), [])
   const step = useCallback((direction: FindDirection) => find.current?.step(direction), [])
-  const attach = useCallback((next: TextFind | null) => {
+  const attach = useCallback((next: FindStepper | null) => {
     find.current = next
   }, [])
 

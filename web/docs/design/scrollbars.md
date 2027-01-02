@@ -28,6 +28,11 @@ has its thumbs. That goes for boxes of libraries too (CodeMirror's
 leave room for one (`scrollbar-gutter`, padding on one side), and don't add
 a scroll area component.
 
+`data-scrollbar-x="none"` on a box that scrolls sideways says another bar
+stands for its own: it gets no thumb along its bottom, though it scrolls
+sideways by itself as before. A diff's two editors have it: the bar over the
+bottom of what is in view moves both, and has the thumb.
+
 `no-scrollbar` (the sidebar, the command list) hides the platform's own
 scrollbar on every platform. A thumb takes no room, so where thumbs are
 drawn these boxes have them as well.

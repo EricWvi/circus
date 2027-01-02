@@ -25,3 +25,4 @@ specific behavior.
 - [Issues, Remote mode, Ledgers, Memory, Library, Session attachments](mock/project-features.md)
 - [Terminals: the fake shell, presets and switches](mock/terminals.md)
 - [Files: a session's working directory and taking it offline](mock/files.md)
+- [Git: a session's repository, its changes and presets](mock/git.md)

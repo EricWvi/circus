@@ -18,6 +18,7 @@ import { createConnectModelProviders } from "./connect/model-providers"
 import { createConnectNotifications } from "./connect/notifications"
 import { createConnectProjects } from "./connect/projects"
 import { createConnectSessionFiles } from "./connect/session-files"
+import { createConnectSessionGit } from "./connect/session-git"
 import { createConnectSessions } from "./connect/sessions"
 import { createConnectTerminals } from "./connect/terminals"
 import { createServerTransport } from "./connect/transport"
@@ -61,6 +62,7 @@ function startServerBackend(): Backend {
       notifications: createConnectNotifications(transport),
       terminals: createConnectTerminals(transport, window.location),
       sessionFiles: createConnectSessionFiles(transport),
+      sessionGit: createConnectSessionGit(transport),
     },
     onExternalChange: () => () => {},
   }

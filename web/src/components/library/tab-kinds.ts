@@ -22,6 +22,8 @@ import { abandonTerminalRequest, closeTerminalTab, closeTerminalTabs } from "@/s
 import { useSessionTerminals, useTerminalManager, useTerminals } from "@/state/use-terminals"
 
 import { fileName } from "@/api/session-files"
+import { ChangesTabContent } from "@/components/changes/changes-tab"
+import { DiffTabContent } from "@/components/changes/diff-tab"
 import { FileTabContent } from "@/components/files/file-tab"
 import { markFilesChanged } from "@/components/files/files-freshness"
 import { FilesTabContent } from "@/components/files/files-tab"
@@ -32,6 +34,8 @@ import { PROJECT_TAB_TITLES } from "@/components/project-pages/project-tab-kinds
 import {
   AttachmentsTabContent,
   AttachmentsTabIcon,
+  ChangesTabIcon,
+  DiffTabIcon,
   FilesTabIcon,
   FileTabIcon,
   NewTabContent,
@@ -153,6 +157,24 @@ const TAB_KINDS: Kinds = {
     refresh: ({ timedOut: _held, ...tab }) => tab,
     refreshUnshown: markFilesChanged,
   },
+  // What changed in the session's repository, and a changed file's diff on a side.
+  changes: {
+    Icon: ChangesTabIcon,
+    title: (_tab, t) => t("changes.title"),
+    Content: ChangesTabContent,
+    keepMounted: false,
+    refresh: (tab) => tab,
+    // Its next showing reads the status again.
+    refreshUnshown: markFilesChanged,
+  },
+  diff: {
+    Icon: DiffTabIcon,
+    title: (tab, t) => t(tab.side === "staged" ? "changes.diff.titleStaged" : "changes.diff.titleUnstaged", { name: fileName(tab.path) }),
+    Content: DiffTabContent,
+    keepMounted: false,
+    refresh: (tab) => tab,
+    refreshUnshown: markFilesChanged,
+  },
   // The project's pages: the same content as the page's, where the tab's place says.
   ledger: {
     Icon: ProjectTabIcon,
@@ -203,10 +225,17 @@ export const kindOf = (tab: PanelTab): TabKind<PanelTab> => TAB_KINDS[tab.kind] 
 /**
  * Whether what a tab shows is of the session's location (its device and
  * folder): a terminal (starting, or not listed yet too), the Files tab, a
- * file's. Moving the new session page's draft elsewhere closes them.
+ * file's, the Changes tab, a diff's. Moving the new session page's draft
+ * elsewhere closes them.
  */
 export const usesLocation = (tab: PanelTab) =>
-  tab.kind === "terminal" || tab.kind === "pending" || tab.kind === "files" || tab.kind === "file" || (tab.kind === "new" && tab.terminalRequest !== undefined)
+  tab.kind === "terminal" ||
+  tab.kind === "pending" ||
+  tab.kind === "files" ||
+  tab.kind === "file" ||
+  tab.kind === "changes" ||
+  tab.kind === "diff" ||
+  (tab.kind === "new" && tab.terminalRequest !== undefined)
 
 export interface SuppliedTabs {
   tabs: readonly SuppliedTab[]

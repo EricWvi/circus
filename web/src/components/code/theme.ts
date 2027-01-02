@@ -44,3 +44,50 @@ export const codeTheme: Extension = [
     "&.cm-focused .cm-nonmatchingBracket": { backgroundColor: "transparent" },
   }),
 ]
+
+/**
+ * The merge package's parts in the app's colors: changed lines and text
+ * from `--code-deleted` (the old side) and `--code-inserted` (the new),
+ * the gutters' marks in the full colors, a collapsed stretch in the muted
+ * colors and the interface font, and the find box's marks.
+ */
+export const diffTheme: Extension = EditorView.theme({
+  "&.cm-merge-a .cm-changedLine, & .cm-deletedChunk": { backgroundColor: `${mix("--code-deleted", 10)} !important` },
+  "&.cm-merge-b .cm-changedLine, & .cm-inlineChangedLine": { backgroundColor: `${mix("--code-inserted", 10)} !important` },
+  "&.cm-merge-a .cm-changedText, & .cm-deletedChunk .cm-deletedText": { background: `${mix("--code-deleted", 28)} !important` },
+  "&.cm-merge-b .cm-changedText": { background: `${mix("--code-inserted", 28)} !important` },
+  // The old lines inline are set as the editor's lines are.
+  "& .cm-deletedChunk": { paddingLeft: "0" },
+  "& .cm-deletedChunk .cm-deletedLine": lineBox,
+  "& .cm-changeGutter": { width: "3px", paddingLeft: "0" },
+  // Both sides' line numbers as wide as the longer file's (`--diff-digits`): each side's text starts
+  // as far into its half, so a column stands at the same place on both, and scrolled sideways
+  // together both reach the same end.
+  "&.cm-editor .cm-lineNumbers .cm-gutterElement": { minWidth: "calc(var(--diff-digits, 2) * 1ch + 1.125rem)" },
+  "&.cm-merge-a .cm-changedLineGutter, & .cm-deletedLineGutter": { background: "var(--code-deleted) !important" },
+  "&.cm-merge-b .cm-changedLineGutter, & .cm-changedLineGutter": { background: "var(--code-inserted) !important" },
+  // Its words stay in view as the text scrolls sideways: it spans what shows, right of the gutter
+  // (`--diff-gutter`, `--diff-shown`: set by the diff as it lays out). Exactly as tall as the package
+  // guesses it (27px, in pixels so no zoom or interface size changes it): it sets its spacers while it
+  // still guesses and doesn't always measure again, so a bar of another height left matching lines
+  // apart side by side (6px per bar above them at 110% and 125%).
+  "& .cm-collapsedLines": {
+    color: "var(--muted-foreground) !important",
+    background: "var(--muted) !important",
+    fontFamily: "var(--font-sans)",
+    fontSize: "0.75rem",
+    padding: "0 0.625rem",
+    height: "27px",
+    display: "flex",
+    alignItems: "center",
+    position: "sticky",
+    left: "var(--diff-gutter, 0px)",
+    width: "var(--diff-shown, auto)",
+    boxSizing: "border-box",
+  },
+  "& .cm-collapsedLines:hover": { color: "var(--foreground) !important" },
+  // The package's marks around the text are in no font the app has.
+  "& .cm-collapsedLines:before, & .cm-collapsedLines:after": { content: "none" },
+  "& .cm-findMatch": { backgroundColor: "var(--find-match)" },
+  "& .cm-findCurrent": { backgroundColor: "var(--find-current)" },
+})

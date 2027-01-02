@@ -276,6 +276,16 @@
     --code-inserted: #22863a;
     --code-deleted: #b31d28;
     /*
+     * A changed file's letter in the Changes tab, by the kind of change:
+     * the colors of VS Code's light and dark themes.
+     */
+    --git-modified: #895503;
+    --git-added: #587c0c;
+    --git-deleted: #ad0707;
+    --git-renamed: #007100;
+    --git-untracked: #007100;
+    --git-conflict: #ad0707;
+    /*
      * A text preview's find: the matches, and the current one (the
      * terminal's search marks, lib/terminal-xterm.ts, have the same).
      */
@@ -354,6 +364,12 @@
     --code-tag: #85e89d;
     --code-inserted: #85e89d;
     --code-deleted: #fdaeb7;
+    --git-modified: #e2c08d;
+    --git-added: #81b88b;
+    --git-deleted: #c74e39;
+    --git-renamed: #73c991;
+    --git-untracked: #73c991;
+    --git-conflict: #e4676b;
     --find-match: #515c6a;
     --find-current: #9e6a03;
     --code-line-mark: rgb(187 128 9 / 0.15);
