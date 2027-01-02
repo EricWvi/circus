@@ -13,6 +13,18 @@ keeps running while no page shows it, and ends when it is closed, its shell
 exits, its session is archived or deleted, or the device's daemon exits. An
 agent has none: its dialog has no tab panel.
 
+The project's new session page opens terminals too, in its draft session
+(see [The new session page](new-session.md)): they are the draft's, and
+all of this page holds for them. When the first message makes the draft
+the session, in place, they stay: their tabs are the same nodes, they
+aren't subscribed again and replay nothing. Moving the draft to another
+location (after the location's confirmation) ends them first
+(`TerminalClosed.REASON_SESSION_MOVED`), or, when every tab would close,
+the draft is deleted instead: their tabs go, as any ended terminal's, with
+no tab left saying so. On that page the Terminal card is
+also disabled while the project has no usable location or no model is
+offered.
+
 The interface is `proto/circus/v1/terminal.proto`: `TerminalService`
 creates and closes terminals, and one WebSocket per page (the terminal
 channel, `/v1/web/terminal`) carries the list of terminals and their bytes.
@@ -318,7 +330,10 @@ one message per xterm data event.
   offline, and the page reconnecting), a failed start, the busy confirmation,
   search open, a file's path in the output opened by ⌘/Ctrl+click
   (`pathClick`), and a phone (open it 390px wide); `tabs.files` has a
-  terminal opened in a folder (`openInTerminal`). The settings rows are in
+  terminal opened in a folder (`openInTerminal`); `tabs.newSession` a
+  terminal of the new session page's draft, the location's confirmation
+  naming one that runs a program (`switchBusy`) and the first message
+  sent with one open (`sentFromPage`, `sentFromFloating`). The settings rows are in
   `shell.settings`.
 - **By hand** with the mock's fake shell ([Terminals in the
   mock](../mock/terminals.md)): typing echoes; `seq 20000` scrolls, and the

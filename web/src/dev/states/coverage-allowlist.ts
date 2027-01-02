@@ -22,6 +22,24 @@ export interface AllowGroup {
 }
 
 export const COVERAGE_ALLOWLIST: AllowGroup[] = [
+  {
+    group: "switch",
+    reason:
+      "The new session page's draft failing to move (the location switched): the API failure switch on sessions.moveDraftSession shows it when a location is chosen by hand and confirmed.",
+    keys: ["projects.switchLocation.failed"],
+  },
+  {
+    group: "switch",
+    reason:
+      "The new session page's first message naming a draft that is gone: the API failure switch on sessions.createSession with not_found shows it when a message is sent by hand with a draft open (and so does another window deleting the draft first).",
+    keys: ["projects.draftGone"],
+  },
+  {
+    group: "race",
+    reason:
+      "The new session page's first message naming its draft after another window moved it: only two pages of one project racing show it.",
+    keys: ["projects.draftMoved"],
+  },
   // Laid out for a person to open.
   {
     group: "manual",

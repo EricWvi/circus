@@ -398,6 +398,8 @@ export function createMockBackend({
           ? s.parentSessionId === parent.sessionId
           : owned.has(s.projectId) &&
             !s.parentSessionId &&
+            // A draft is in no list.
+            !s.draft &&
             (!req.projectId || s.projectId === req.projectId) &&
             (s.archivedAtUnixMs !== undefined) === archived,
       )
@@ -725,9 +727,14 @@ export function createMockBackend({
     host: {
       now,
       currentUser,
+      // A draft's last activity moves on with an attachment, as the daily clean-up goes by it.
+      attached: (sessionId) => {
+        const s = state.sessions.find((x) => x.sessionId === sessionId)
+        if (s?.draft) s.lastActivityAtUnixMs = now()
+      },
       sessionsOf: (owner) =>
         state.sessions
-          .filter((s) => ownerOf(s) === owner)
+          .filter((s) => ownerOf(s) === owner && !s.draft)
           .map((s) => ({
             sessionId: s.sessionId,
             projectId: s.projectId,
@@ -1034,6 +1041,43 @@ export function createMockBackend({
 
   /** The next version: now, but always past the previous one. */
   const nextVersion = (previous: number) => Math.max(now(), previous + 1)
+
+  const terminals = createMockTerminals({
+    state,
+    now,
+    currentUser,
+    ownSession,
+    latency,
+    start: () => terminalStart,
+    seeds: terminalSeeds,
+  })
+
+  /** The signed-in user's draft in a project (`Session.draft`), if there is one. */
+  const draftOf = (projectId: string) => {
+    ownedProject(currentUser(), projectId)
+    return state.sessions.find((s) => s.projectId === projectId && s.draft === true)
+  }
+
+  /** Where a session's location is, as the project's locations name theirs: a default location's path is empty. */
+  const locationOfSession = (s: MockSession) => ({ device: s.device, path: s.workspace ? "" : s.cwd })
+
+  /**
+   * Puts a draft at a location of its project: its device, directory and
+   * a default location's folder, prepared there. `invalid_argument` for a
+   * location that isn't one or whose device was removed.
+   */
+  const placeDraft = async (s: MockSession, projectId: string, index: number) => {
+    const project = await client.projects.getProject({ projectId })
+    const location = Number.isInteger(index) ? project.locations[index] : undefined
+    if (!location || location.deviceRevoked) throw invalid("Choose one of the project's locations.", "location_index")
+    const stored = ownedProject(currentUser(), projectId).locations[index]
+    const device = state.devices.find((d) => d.deviceId === stored?.deviceId)
+    const workspace = location.path === "" && device ? workspaces.ensure(projectId, device) : undefined
+    s.device = location.device
+    s.cwd = location.path || (workspace?.state === "ready" ? workspace.path : location.effectivePath)
+    if (workspace) s.workspace = workspace
+    else delete s.workspace
+  }
 
   const client: CircusClient = {
     auth: {
@@ -1365,6 +1409,7 @@ export function createMockBackend({
         checkSessionIds(sessionIds)
         const sessions = sessionIds.map(ownSession)
         if (sessions.some((s) => s.parentSessionId)) throw invalid("An agent can't be archived.", "session_ids")
+        if (sessions.some((s) => s.draft)) throw new ApiError("failed_precondition", "A draft is never archived.")
         for (const s of sessions) {
           const was = s.archivedAtUnixMs !== undefined
           setArchived(s, archived, now())
@@ -1375,6 +1420,7 @@ export function createMockBackend({
       setSessionsRead: call(({ sessionIds, read }: { sessionIds: string[]; read: boolean }) => {
         checkSessionIds(sessionIds)
         const sessions = sessionIds.map(ownSession)
+        if (sessions.some((s) => s.draft)) throw new ApiError("failed_precondition", "A draft is never unread.")
         for (const s of sessions) setRead(s, read)
       }),
 
@@ -1425,6 +1471,12 @@ export function createMockBackend({
           await sleep(latency())
           return first
         }
+        // Turning the project's draft into the session: it must be the user's draft there.
+        const draft =
+          req.draftSessionId === undefined
+            ? undefined
+            : state.sessions.find((s) => s.sessionId === req.draftSessionId && s.projectId === req.projectId && s.draft === true)
+        if (req.draftSessionId !== undefined && !draft) throw new ApiError("not_found", "Draft not found.")
         providers.checkModel(model, "config.model")
         if (!providers.offersSpeed(owner, model, speed)) throw invalid("Speed unavailable for model.", "config.speed")
         const usable = (p: Project) => {
@@ -1445,6 +1497,33 @@ export function createMockBackend({
         // A retry that overtook this request while it waited.
         const overtaken = retried()
         if (overtaken) return overtaken
+        if (draft) {
+          // In place: its id, name, location, folder, terminals and attachments stay.
+          if (!sameLocation(locationOfSession(draft), { device: location.device, path: location.path })) {
+            throw new ApiError("failed_precondition", "The draft is at another location: move it first.", "location_index")
+          }
+          const at = now()
+          delete draft.draft
+          const storedOf = ownedProject(owner, project.projectId)
+          Object.assign(draft, {
+            orchestrator,
+            issues: storedOf.ledgerAndIssues,
+            createdAtUnixMs: at,
+            lastActivityAtUnixMs: at,
+            created: { clientRequestId: key, locationIndex: req.locationIndex, model, effort, permissionMode, speed, orchestrator },
+            model,
+            effort,
+            permissionMode,
+          })
+          if (kind === "codex") draft.agent = "codex"
+          else delete draft.agent
+          if (speed !== "standard") draft.speed = speed
+          else delete draft.speed
+          if (providers.runsLocally(owner, location.device, model, kind)) draft.local = true
+          else delete draft.local
+          if (storedOf.ledgerAndIssues) draft.ledger = readyLedger(draft.sessionId, at)
+          return detailsOf(draft, leaseOf)
+        }
         // A default location's folder is prepared first; the session waits for it.
         const storedProject = ownedProject(owner, project.projectId)
         const stored = storedProject.locations[req.locationIndex]
@@ -1485,6 +1564,71 @@ export function createMockBackend({
         return detailsOf(session, leaseOf)
       }),
 
+      getDraftSession: callAsync(async ({ projectId }: { projectId: string }) => {
+        await sleep(latency())
+        const draft = draftOf(projectId)
+        return draft ? detailsOf(draft, leaseOf) : null
+      }),
+
+      // One per project: the one there is returned as it is.
+      createDraftSession: callAsync(async (req: { projectId: string; locationIndex?: number; model: string }) => {
+        await sleep(latency())
+        const owner = currentUser()
+        const existing = draftOf(req.projectId)
+        if (existing) return { session: detailsOf(existing, leaseOf), existing: true }
+        if (typeof req.model !== "string" || req.model === "") throw invalid("A model is required.", "model")
+        providers.checkModel(req.model, "model")
+        const kind = providers.kindOfModel(owner, req.model)
+        const stored = ownedProject(owner, req.projectId)
+        const index = req.locationIndex ?? stored.lastUsedLocation
+        const at = now()
+        const session: MockSession = {
+          sessionId: nanoid(12),
+          projectId: req.projectId,
+          orchestrator: false,
+          issues: false,
+          name: sessionName(new Set(state.sessions.filter((x) => x.projectId === req.projectId).map((x) => x.name ?? ""))),
+          title: "",
+          device: "",
+          cwd: "",
+          createdAtUnixMs: at,
+          lastActivityAtUnixMs: at,
+          state: "idle",
+          lastTurnOutcome: "unspecified",
+          events: [],
+          approvals: [],
+          queue: [],
+          turns: 0,
+          model: req.model,
+          ...(kind === "codex" ? { agent: "codex" as const } : {}),
+          draft: true,
+        }
+        await placeDraft(session, req.projectId, index)
+        // Another call made it meanwhile: that one is the draft.
+        const raced = draftOf(req.projectId)
+        if (raced) return { session: detailsOf(raced, leaseOf), existing: true }
+        state.sessions.push(session)
+        return { session: detailsOf(session, leaseOf), existing: false }
+      }),
+
+      // Its terminals end first; its own location changes nothing.
+      moveDraftSession: callAsync(async ({ sessionId, locationIndex }: { sessionId: string; locationIndex: number }) => {
+        await sleep(latency())
+        const s = ownSession(sessionId)
+        if (!s.draft) throw new ApiError("failed_precondition", "Only a draft moves.")
+        const project = await client.projects.getProject({ projectId: s.projectId })
+        const location = Number.isInteger(locationIndex) ? project.locations[locationIndex] : undefined
+        if (!location || location.deviceRevoked) throw invalid("Choose one of the project's locations.", "location_index")
+        if (sameLocation(locationOfSession(s), { device: location.device, path: location.path })) return detailsOf(s, leaseOf)
+        terminals.endSession(sessionId, "session_moved")
+        await placeDraft(s, s.projectId, locationIndex)
+        s.lastActivityAtUnixMs = now()
+        // Its stream says where its folder is now: the default location's workspace, or none at a path.
+        if (s.workspace) runtime.record(s, "workspace", workspacePayload(s.workspace), true, s.workspace.updatedAtUnixMs)
+        else runtime.record(s, "workspace", { state: "none" }, true, now())
+        return detailsOf(s, leaseOf)
+      }),
+
       retryWorkspace: callAsync(async ({ sessionId }: { sessionId: string }) => {
         await sleep(latency())
         const s = ownSession(sessionId)
@@ -1493,9 +1637,11 @@ export function createMockBackend({
         return workspaceStatus(s.workspace)
       }),
 
-      deleteSession: callAsync(async ({ sessionId, discardLedgerChanges }: { sessionId: string; discardLedgerChanges?: boolean }) => {
+      deleteSession: callAsync(async ({ sessionId, discardLedgerChanges, draftOnly }: { sessionId: string; discardLedgerChanges?: boolean; draftOnly?: boolean }) => {
         await sleep(latency())
         const s = ownSession(sessionId)
+        // Only a draft, checked with the deletion: another page may have made it a session.
+        if (draftOnly && !s.draft) throw new ApiError("failed_precondition", "The session is not a draft.")
         deleteSessionLedger(s.ledger, discardLedgerChanges === true, now())
         // Gone at once, in any state: a running turn stops with it, and a
         // main session's agents go with it.
@@ -1648,15 +1794,7 @@ export function createMockBackend({
         },
       ),
     },
-    terminals: createMockTerminals({
-      state,
-      now,
-      currentUser,
-      ownSession,
-      latency,
-      start: () => terminalStart,
-      seeds: terminalSeeds,
-    }),
+    terminals,
     sessionFiles: createMockSessionFiles({
       state,
       ownSession,

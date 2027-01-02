@@ -38,6 +38,18 @@ the home page, a page that is still loading or failed to load) puts
 `PageSidebarToggle` at the top of the same column instead, so the toggle is
 where it would be beside a title.
 
+## The new session page
+
+A project's new session page has neither a header bar nor a title: its
+sidebar toggle stands at the top of the column (and, on a phone, "Show
+tabs" at the top right, as on a session's page), the cards that open tabs
+in the space above, and the composer with the new session's options at the
+bottom. It has tabs: the full view's row in a "new session" form, with the
+page as its pinned tab, shown once a tab is open; they belong to the
+project's draft session, which becomes the session when the first message
+is sent, the page becoming its full view without anything moving. It has
+a page of its own: [The new session page](new-session.md).
+
 ## Notices
 
 A notice tells of something that happened where the page the user is on now

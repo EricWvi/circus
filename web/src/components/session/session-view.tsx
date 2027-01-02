@@ -1,6 +1,7 @@
 import { ArchiveIcon, ChevronDownIcon, MonitorIcon, MonitorOffIcon } from "lucide-react"
 import { useQueryClient } from "@tanstack/react-query"
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
+import { createPortal } from "react-dom"
 import { useTranslation } from "react-i18next"
 import { Link, useNavigate } from "react-router"
 
@@ -28,10 +29,9 @@ import type { MessageAttachment, Project, SessionDetails, Speed, WorkspaceStatus
 import type { ApprovalRequest, QuestionAnswer, QuestionEvent } from "@/lib/types"
 import { IssueProjectContext } from "@/components/issues/issue-context"
 import { CodePreviewProvider } from "@/components/ai-elements/code-preview"
-import { TabPanelLayout, TabPanelToggle } from "@/components/library/tab-panel"
+import { TabPanelToggle } from "@/components/library/tab-panel"
+import { useTabPanel } from "@/components/library/tab-panel-context"
 import { CodePathsProvider } from "@/components/files/code-paths"
-import { SessionFiles } from "@/components/files/files-context"
-import { TerminalSession } from "@/components/terminal/terminal-session"
 import { PageHeader } from "@/components/page-header"
 import { useAvailableModels } from "@/hooks/use-models"
 import { useOverlayFocus } from "@/hooks/use-overlay-focus"
@@ -48,7 +48,6 @@ import { firstSeqOf } from "@/lib/session-events/transcript"
 import { circusOrToolCall } from "@/lib/session-events/codex"
 import { unreadLineRow } from "@/lib/unread-line"
 import { approvalNoLongerPending, sessionAttention } from "@/lib/session-state"
-import { CONVERSATION_TAB, loadPanel } from "@/lib/tab-panel"
 import { sessionTitle } from "@/lib/title"
 import { newSessionPath, newSessionState } from "@/lib/tree"
 import { interruptedTurnMessage, latestInterruptId } from "@/lib/turns"
@@ -64,8 +63,10 @@ import { useSessionWatch } from "@/state/use-session-watch"
 
 import type { SharedComposerHandle } from "./composer-context"
 import { SharedComposer } from "./composer-shared"
-import { ComposerTargetProvider } from "./composer-target"
+import { ComposerTargetReason } from "./composer-target"
 import { FloatingComposer } from "./floating-composer"
+import { OutsideSessionFrame } from "./session-frame"
+import { useSessionFrame } from "./session-frame-context"
 import { TextPathLinks } from "./text-path-links"
 import { liveTaskPreview } from "./bgtask-preview"
 import { BgTaskContext, type BgTaskView } from "./bgtask-context"
@@ -351,7 +352,8 @@ export function SessionView({
   // (the page's, or the floating composer's card). Read marking waits while
   // it isn't. At first as the panel kept for the session says, before the
   // panel tells.
-  const [conversationShown, setConversationShown] = useState(() => conversationShownAtFirst(sessionId))
+  const panel = useTabPanel()
+  const conversationShown = panel?.conversationShown ?? true
   const reading = useReadMarking({ session, fresh, lastSeq: transcript.lastSeq, shown: conversationShown })
   const [pin, setPin] = useState<{ line: UnreadLineFrom; seq: number } | null>(null)
   const pinned = pin && pin.line === reading.line ? pin.seq : null
@@ -395,6 +397,10 @@ export function SessionView({
     transcript.queue,
   )
   const announcement = useWorkspaceAnnouncement(workspace, waitsForFolder)
+  // The shell around the page (its panel's terminals and files) goes by what the stream says.
+  const refine = useSessionFrame()?.refine
+  useLayoutEffect(() => refine?.(sessionId, { workspace, busy }), [refine, sessionId, workspace, busy])
+  useLayoutEffect(() => () => refine?.(sessionId, null), [refine, sessionId])
   // What the full view's floating composer marks on its corner button.
   const attention = useMemo(
     () => sessionAttention(events, { busy, queued: waiting, unread: session.unread }),
@@ -403,9 +409,6 @@ export function SessionView({
 
   const device = devices.data?.find((d) => d.name === session.device)
   const deviceOffline = device?.online === false
-  // What keeps the session's device from opening a terminal or reading its files now.
-  const deviceBlocker =
-    session.archivedAtUnixMs > 0 ? "archived" : workspaceBlocks(workspace) ? "folder" : deviceOffline ? "offline" : null
   // The worker holding the lease lost its connection; it has 40 to 60
   // seconds to come back before the lease (and a running turn) ends.
   const workerDisconnectedAt = currentWorkerDisconnectedAt(
@@ -598,6 +601,40 @@ export function SessionView({
     )
   }
 
+  // Over the full view's other tabs, for a session that can take a message: into the panel, inside this page's providers.
+  const floating =
+    panel?.floatingSlot && panel.fullView && !panel.pageShown && composerBlocked === null && session.archivedAtUnixMs === 0
+      ? createPortal(
+          <FloatingComposer
+            agent={session.agent}
+            title={sessionTitle(session.title)}
+            attention={attention}
+            busy={busy}
+            sendDisabledReason={disconnected}
+            attachDisabledReason={disconnected}
+            onSend={send}
+            onStop={() => act(interrupt, { sessionId })}
+            // The last action's failure, as above the page's composer.
+            error={actionErrorLine}
+            conversation={
+              <SessionConversation
+                session={session}
+                transcript={transcript}
+                conversation={conversation}
+                projectId={project.projectId}
+                actions={rowActions}
+                queue={queue}
+                viewFull={viewFull}
+                className="pt-4 pb-6"
+              >
+                {workspaceNotice}
+              </SessionConversation>
+            }
+          />,
+          panel.floatingSlot,
+        )
+      : null
+
   return (
     <>
     {/* "#12" in the messages is an issue of the session's project; plain
@@ -607,52 +644,11 @@ export function SessionView({
     <BgTaskContext.Provider value={bgTaskView}>
       {/* Around the header too: its list of background tasks opens their output. */}
       <CodePreviewProvider live={(preview) => liveTaskPreview(preview, transcript.bgtasks, t)}>
-        {/* Attachments and Library references in the messages and the composer open in tabs beside the conversation. */}
-        {/* A main session's terminals are tabs of the panel. */}
-        <TerminalSession sessionId={sessionId} blocker={deviceBlocker}>
-        {/* And its working directory on the device, as the Files tab. */}
-        <SessionFiles sessionId={sessionId} title={session.title} device={session.device} cwd={session.cwd} blocker={deviceBlocker} busy={busy}>
-        {/* Its composer, where the Files tab puts a path; why it can't be typed in, in its own words. */}
-        <ComposerTargetProvider reason={composerBlocked}>
+        {/* The panel, the session's terminals and files are the shell's (`SessionFrame`), around the page. */}
+        {/* Where the Files tab puts a path: why the composer can't be typed in, in its own words. */}
+        <ComposerTargetReason reason={composerBlocked} />
         {/* One composer state for the page's composer and the full view's floating one: one text, one draft. */}
         <SharedComposer ref={sharedComposer} draftKey={sessionDraftKey(sessionId)} attachTo={sessionId} insertable={composerBlocked === null}>
-        <TabPanelLayout
-          sessionId={sessionId}
-          onConversationShown={setConversationShown}
-          // The full view's pinned tab: the session's title, and what it wants of the user.
-          conversation={{ title: sessionTitle(session.title) }}
-          // Over the full view's other tabs, for a session that can take a message.
-          floating={
-            composerBlocked === null && session.archivedAtUnixMs === 0 ? (
-              <FloatingComposer
-                agent={session.agent}
-                title={sessionTitle(session.title)}
-                attention={attention}
-                busy={busy}
-                sendDisabledReason={disconnected}
-                attachDisabledReason={disconnected}
-                onSend={send}
-                onStop={() => act(interrupt, { sessionId })}
-                // The last action's failure, as above the page's composer.
-                error={actionErrorLine}
-                conversation={
-                  <SessionConversation
-                    session={session}
-                    transcript={transcript}
-                    conversation={conversation}
-                    projectId={project.projectId}
-                    actions={rowActions}
-                    queue={queue}
-                    viewFull={viewFull}
-                    className="pt-4 pb-6"
-                  >
-                    {workspaceNotice}
-                  </SessionConversation>
-                }
-              />
-            ) : undefined
-          }
-        >
         <div className="relative flex h-full min-h-0 flex-col">
           <PageHeader
             floating
@@ -857,24 +853,23 @@ export function SessionView({
             )}
           </div>
         </div>
-        </TabPanelLayout>
+        {floating}
         </SharedComposer>
-        </ComposerTargetProvider>
-        </SessionFiles>
-        </TerminalSession>
       </CodePreviewProvider>
     </BgTaskContext.Provider>
     </AgentLinksContext.Provider>
     </IssueProjectContext.Provider>
-    {/* Outside the page's providers: the dialog has no tab panel, terminals or files. */}
-    <AgentDialog
-      project={project}
-      mainSession={session}
-      agents={agentList.data}
-      agentsCurrent={agentList.isFetchedAfterMount && !agentList.isFetching && agentList.status === "success"}
-      refetchAgents={() => void agentList.refetch()}
-      links={agentLinks}
-    />
+    {/* Outside the page's providers and the panel's shell: the dialog has no tab panel, terminals or files. */}
+    <OutsideSessionFrame>
+      <AgentDialog
+        project={project}
+        mainSession={session}
+        agents={agentList.data}
+        agentsCurrent={agentList.isFetchedAfterMount && !agentList.isFetching && agentList.status === "success"}
+        refetchAgents={() => void agentList.refetch()}
+        links={agentLinks}
+      />
+    </OutsideSessionFrame>
     </>
   )
 }
@@ -896,17 +891,6 @@ function useWorkspaceAnnouncement(workspace: WorkspaceStatus | undefined, waits:
   if (!mounted || !workspace) return ""
   if (waits || (waited && workspace.state === "ready")) return workspaceEventText(workspace)
   return ""
-}
-
-/**
- * Whether the session's conversation is on screen as its page opens, by
- * the panel this browser keeps: not when the full view (never on a phone)
- * shows another tab than the conversation.
- */
-function conversationShownAtFirst(sessionId: string): boolean {
-  const kept = loadPanel(sessionId)
-  const phone = typeof window !== "undefined" && window.innerWidth < 768
-  return !kept.fullView || phone || kept.selected === CONVERSATION_TAB
 }
 
 /** Beside an archived session's title. */

@@ -1,6 +1,7 @@
 import { createContext, useContext } from "react"
 
 import type { LibraryRef, LibraryTarget } from "@/lib/library-refs"
+import type { PanelForm } from "@/lib/tab-panel"
 
 /**
  * The session page's tab panel, as the references in its messages and
@@ -23,16 +24,37 @@ export interface TabPanelControl {
   openTerminal: (request: string, directory: string) => void
   /** Shows the session's attachments' tab. */
   openAttachments: () => void
+  /** Shows the session's Files tab (opened at the end when there is none). */
+  openFiles: () => void
+  /** The row's tabs, in order, as the new session page names them before moving its draft. */
+  tabs: readonly PanelTabInfo[]
+  /** Closes these tabs at once, without asking (what they showed is gone already: the draft moved). */
+  dropTabs: (ids: readonly string[]) => void
   /** The reference whose tab is selected while the panel shows; null otherwise. */
   current: LibraryTarget | null
-  /** The session whose attachments the page's references name. */
+  /** The session whose attachments the page's references name; empty on the new session page before its draft. */
   sessionId: string
+  /** Which page it is on: a session's, or the new session page (see `PanelForm`). */
+  form: PanelForm
   /** The panel is shown. */
   shown: boolean
   /** The page is in the full view (never on a phone). */
   fullView: boolean
   /** The page under the panel is on screen: out of the full view, or with its conversation's pinned tab selected. */
   pageShown: boolean
+  /** The session's conversation is on screen: the page's, or the floating composer's card. */
+  conversationShown: boolean
+  /**
+   * Where the page portals its floating composer while the full view shows
+   * another tab than the pinned one (null otherwise): over that tab's content.
+   */
+  floatingSlot: HTMLElement | null
+  /** The next floating composer to mount opens its card (a message sent from one as the page changed). */
+  requestCard: () => void
+  /** Whether a floating composer mounting now is to open its card. */
+  cardRequested: () => boolean
+  /** The floating composer opened its card as asked. */
+  clearCardRequest: () => void
   /** The full view's floating composer is put away into the page's corner; kept per session. */
   composerAway: boolean
   setComposerAway: (away: boolean) => void
@@ -42,6 +64,18 @@ export interface TabPanelControl {
   toggle: () => void
   /** Takes the title row's toggle, which gets focus back when the panel hides. */
   takeToggle: (button: HTMLButtonElement | null) => void
+}
+
+/** A tab of the row, as `TabPanelControl.tabs` tells it. */
+export interface PanelTabInfo {
+  id: string
+  kind: string
+  /** As its tab shows it. */
+  title: string
+  /** A terminal's tab: its terminal. */
+  terminalId?: string
+  /** What it shows is of the session's location (see `usesLocation` in `tab-kinds.ts`). */
+  usesLocation: boolean
 }
 
 export const TabPanelContext = createContext<TabPanelControl | null>(null)

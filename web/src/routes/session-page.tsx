@@ -3,6 +3,7 @@ import { Link, Navigate, useParams } from "react-router"
 
 import { isApiError } from "@/api/errors"
 import { useProjects, useSession } from "@/api/hooks"
+import { WithSessionFrame } from "@/components/session/session-frame"
 import { SessionView } from "@/components/session/session-view"
 import { Button } from "@/components/ui/button"
 import { isAgentSession } from "@/lib/agent-sessions"
@@ -10,7 +11,16 @@ import { newSessionPath, sessionLinkPath } from "@/lib/tree"
 
 import { BarePage, LoadError } from "./page-states"
 
+/** A session's page, in the panel's shell it shares with the new session page (`SessionFrame`). */
 export function SessionPage() {
+  return (
+    <WithSessionFrame>
+      <SessionPageContent />
+    </WithSessionFrame>
+  )
+}
+
+function SessionPageContent() {
   const { projectId = "", sessionId = "" } = useParams()
   const projects = useProjects()
   const session = useSession(sessionId)
@@ -33,6 +43,8 @@ export function SessionPage() {
   if (!project || session.data.projectId !== projectId) return <Navigate to="/" replace />
   // An agent has no page of its own: its dialog, over its main session's page.
   if (isAgentSession(session.data)) return <Navigate to={sessionLinkPath(session.data)} replace />
+  // A draft's page is its project's new session page, which shows its tabs.
+  if (session.data.draft) return <Navigate to={newSessionPath(projectId)} replace />
 
   return <SessionView key={sessionId} project={project} session={session.data} fresh={session.isFetchedAfterMount} />
 }

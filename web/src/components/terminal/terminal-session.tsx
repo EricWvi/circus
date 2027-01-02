@@ -83,14 +83,15 @@ function focusTabOf(terminalId: string) {
 }
 
 /**
- * Around a session page's panel.
+ * Around a session page's panel. `sessionId` null: the new session page
+ * before it has a draft, which has no terminals (and tells none).
  */
 export function TerminalSession({
   sessionId,
   blocker,
   children,
 }: {
-  sessionId: string
+  sessionId: string | null
   blocker: TerminalSessionInfo["blocker"]
   children: ReactNode
 }) {
@@ -99,6 +100,7 @@ export function TerminalSession({
   const showNotice = useShowNotice()
 
   useEffect(() => {
+    if (sessionId === null) return
     manager.showSession(sessionId)
     return () => manager.hideSession(sessionId)
   }, [manager, sessionId])
@@ -173,6 +175,7 @@ export function TerminalSession({
       const ids = terminals.map((terminal) => terminal.terminalId)
       let check
       try {
+        if (sessionId === null) throw new Error("no session")
         check = await manager.checkBusy(sessionId, ids)
       } catch {
         showNotice({ content: () => ({ text: i18n.t("terminal.checkFailed") }) })
@@ -207,7 +210,7 @@ export function TerminalSession({
     setAsking({ ...asking, open: false })
   }
 
-  const info = useMemo(() => ({ sessionId, blocker }), [sessionId, blocker])
+  const info = useMemo(() => (sessionId === null ? null : { sessionId, blocker }), [sessionId, blocker])
   return (
     <TerminalSessionContext.Provider value={info}>
       {children}

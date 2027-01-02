@@ -174,6 +174,8 @@ export interface MockLibraryHost {
   freed: (owner: string) => void
   /** Called after every change of a user's usage. */
   changed?: (owner: string) => void
+  /** An attachment was added to the session (a draft's last activity moves on). */
+  attached?: (sessionId: string) => void
 }
 
 const encoder = new TextEncoder()
@@ -602,6 +604,7 @@ export function createMockLibrary({
     }
     attachments.set(a.itemId, a)
     changed(owner)
+    if (sessionId !== "") host.attached?.(sessionId)
     return a
   }
   /** Whether `sessionId` takes `count` more attachments. */

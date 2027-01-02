@@ -30,6 +30,8 @@ export const queryKeys = {
   /** All of a project's archived sessions in one list, to name and link them (see `useArchivedSessionList`). */
   archivedSessionList: (projectId: string) => ["sessions", projectId, "archived-list"] as const,
   session: (sessionId: string) => ["session", sessionId] as const,
+  /** A project's draft (`getDraftSession`): the session details, or null when it has none. */
+  draftSession: (projectId: string) => ["draft-session", projectId] as const,
   /** A main session's agents, apart from the lists: only what can change them reads them again. */
   agentSessions: (parentSessionId: string) => ["agent-sessions", parentSessionId] as const,
   allAgentSessions: ["agent-sessions"] as const,

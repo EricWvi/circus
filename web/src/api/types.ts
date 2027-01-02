@@ -764,6 +764,13 @@ export interface SessionSummary {
   parentSessionId: string
   /** Set only for an agent. */
   agentInfo?: AgentInfo
+  /**
+   * A project's draft (`SessionService.getDraftSession`): the session that
+   * holds the new session page's tabs before the first message. No list
+   * has it; it takes no message. The first message's `createSession` with
+   * `draftSessionId` turns it into this session in place (same id).
+   */
+  draft?: boolean
 }
 
 /**
@@ -1088,6 +1095,14 @@ export interface CreateSessionRequest {
    * is false, as on the server.
    */
   orchestrator?: boolean
+  /**
+   * The project's draft (`getDraftSession`) to turn into this session in
+   * place, keeping its id, terminals and attachments. `locationIndex` must
+   * name the draft's location (`failed_precondition`, field
+   * "location_index", otherwise: move it first); `not_found` when it is no
+   * draft of the user's in the project.
+   */
+  draftSessionId?: string
 }
 
 export interface SessionService {
@@ -1135,7 +1150,30 @@ export interface SessionService {
    * retry of that intent.
    */
   createSession(req: CreateSessionRequest): Promise<SessionDetails>
+  /** A draft too (`draft`): its page is the project's new session page. */
   getSession(req: { sessionId: string }): Promise<SessionDetails>
+  /**
+   * The user's draft in a project, with its config; null when there is
+   * none. A draft is a main session that holds the new session page's tabs
+   * (terminals, files, attachments work on it by its id) until the first
+   * message; at most one per project, in no list, taking no message.
+   */
+  getDraftSession(req: { projectId: string }): Promise<SessionDetails | null>
+  /**
+   * Creates the user's draft in a project at `locationIndex` (unset: the
+   * project's `lastUsedLocation`, which this doesn't change) with `model`
+   * (it decides the agent kind until the session is created), or returns
+   * the one there (`existing`), as it is: its location and model are not
+   * changed to the request's.
+   */
+  createDraftSession(req: { projectId: string; locationIndex?: number; model: string }): Promise<{ session: SessionDetails; existing: boolean }>
+  /**
+   * Moves a draft to another location of its project: its terminals end
+   * first (closed with `session_moved`), then its device and directory
+   * change. Its own location changes nothing. `failed_precondition` for a
+   * session that is no draft.
+   */
+  moveDraftSession(req: { sessionId: string; locationIndex: number }): Promise<SessionDetails>
   /**
    * Sends a message. Repeating `clientMsgId` with the same text returns the
    * first answer without sending again; with other text it fails with
@@ -1193,7 +1231,16 @@ export interface SessionService {
    * `failed_precondition` and precondition type `LEDGER_CHANGES` unless
    * `discardLedgerChanges` is set.
    */
-  deleteSession(req: { sessionId: string; discardLedgerChanges?: boolean }): Promise<void>
+  deleteSession(req: {
+    sessionId: string
+    discardLedgerChanges?: boolean
+    /**
+     * Only while it is still a draft: `failed_precondition` once another
+     * page made it a session (or it never was a draft), checked with the
+     * deletion in one transaction.
+     */
+    draftOnly?: boolean
+  }): Promise<void>
   /**
    * Changes the session's title: trimmed, 1 to 200 characters and at most
    * 1024 bytes (`checkSessionTitle`), else `invalid_argument`; and its

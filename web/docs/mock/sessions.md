@@ -407,6 +407,34 @@ fails as unsupported. A device whose name contains `flaky` drops offline as
 a project's deletion reaches it, so its folder is kept (the notification
 the deletion writes says so).
 
+### Drafts
+
+A project's draft session (`Session.draft`: the new session page's tabs
+before the first message, see [The new session
+page](../design/new-session.md)) behaves as the control plane's, in
+`src/api/mock/backend.ts`: `CreateDraftSession` makes one per project, at
+the location asked for (a default location's folder prepared as for a
+session), or returns the one there as it is (`existing`); no list has it
+(the session lists, archived ones too, the Library's sessions), and
+`SendMessage`, `UpdateSession`, `SetSessionsArchived` and
+`SetSessionsRead` refuse it (`failed_precondition`); `GetSession`,
+`WatchSession` and `DeleteSession` take it (`DeleteSession` with
+`draftOnly` only a draft: `failed_precondition` once it is a session).
+`MoveDraftSession` ends its terminals first (closed with `session_moved`),
+then puts it at the new location and records where its folder is on its
+stream: the default location's workspace, or `{"state":"none"}` at a
+path; its own location changes nothing. Being made, moved, getting a
+terminal or an attachment moves its last activity on. `CreateSession` with `draftSessionId` turns it
+into the session in place (same id, name, terminals and attachments;
+`failed_precondition` on `location_index` when it is elsewhere,
+`not_found` when there is no such draft). `?mock=draft` adds circus's
+draft (`src/api/mock/drafts-demo.ts`) at `devbox:/home/eric/src/circus`,
+with a terminal, so the new session page finds it as it opens;
+`?mock=draftbusy` adds it with a terminal running `sleep`, so switching
+the location names it; `?mock=draftfull` adds it with eight terminals,
+the most a session may have; `?mock=draftoffline` adds toolbox's draft at
+eric-win, offline, with a terminal whose program can't be checked.
+
 ### Default folders demo
 
 `?mock=workspaces` (`src/api/mock/workspaces-demo.ts`) adds two projects

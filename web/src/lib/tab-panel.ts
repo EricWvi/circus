@@ -535,6 +535,45 @@ export function leaveFullView(state: TabPanelState, row: readonly RowTab[]): Tab
   return { ...left, selected: back }
 }
 
+/**
+ * Which page a panel is on: a session's, or a project's new session page
+ * (its draft's panel, see docs/design/full-view.md). The new session page's
+ * panel is the full view's without a way out: its pinned tab is the page
+ * itself, its row shows only while it has tabs.
+ */
+export type PanelForm = "session" | "new"
+
+/** A panel on the new session page: always the full view's (its state reads so; only the row's showing depends on its tabs). */
+export const asNewForm = (state: TabPanelState): TabPanelState =>
+  state.fullView ? state : { ...state, fullView: true, selected: state.selected ?? CONVERSATION_TAB }
+
+/**
+ * The new session page's panel once its first message made the draft a
+ * session: the session's full view as it was, the pinned tab the
+ * conversation, selected or not as it was. With no tabs, the session's
+ * page as it opens.
+ */
+export function promoteNewForm(state: TabPanelState, row: readonly RowTab[]): TabPanelState {
+  if (row.length === 0) {
+    const { lastTab: _lastTab, ...rest } = state
+    return { ...rest, shown: false, fullView: false, selected: null }
+  }
+  // Shown as it was: on a phone, where the full view is the sheet, the sheet stays as the user left it.
+  return { ...state, fullView: true }
+}
+
+/**
+ * Two panels in one: the kept tabs of `kept` (the panel this browser keeps
+ * for a session) with those `shown` has opened since (the new session
+ * page's before its draft was known), the ones of `shown` after; the
+ * selection is `shown`'s.
+ */
+export function mergePanels(kept: TabPanelState, shown: TabPanelState): TabPanelState {
+  const tabs = [...kept.tabs, ...shown.tabs.filter((tab) => !kept.tabs.some((other) => other.id === tab.id))]
+  const order = [...kept.order, ...shown.order.filter((id) => !kept.order.includes(id))]
+  return { ...kept, shown: kept.shown || shown.shown, tabs, order, selected: shown.selected ?? kept.selected }
+}
+
 /** Puts the full view's floating composer away into the page's corner, or takes it back out. */
 export function setComposerAway(state: TabPanelState, away: boolean): TabPanelState {
   if ((state.composerAway === true) === away) return state
@@ -798,6 +837,14 @@ export function loadPanel(sessionId: string): TabPanelState {
   if (!panel) return EMPTY_PANEL
   const { at: _at, ...state } = panel
   return state
+}
+
+/** Forgets what this browser keeps of a session's panel (a draft deleted). */
+export function forgetPanel(sessionId: string) {
+  const store = readStore()
+  if (!(sessionId in store)) return
+  delete store[sessionId]
+  writeStore(store)
 }
 
 /**

@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from "vitest"
 
 import {
   adoptRow,
+  asNewForm,
   chooseAttachments,
   chooseFiles,
   chooseTerminal,
@@ -11,6 +12,7 @@ import {
   CONVERSATION_TAB,
   EMPTY_PANEL,
   enterFullView,
+  forgetPanel,
   forgetSupplied,
   leaveFullView,
   loadPanel,
@@ -19,6 +21,7 @@ import {
   MAX_FILE_PATH_BYTES,
   MAX_STORED_PANELS,
   MAX_TREE_PATH,
+  mergePanels,
   navigate,
   openAttachments,
   openFiles,
@@ -26,6 +29,7 @@ import {
   openPreview,
   openSessionFile,
   openTerminalTab,
+  promoteNewForm,
   replaceTab,
   rowOf,
   savePanel,
@@ -714,5 +718,51 @@ describe("the full view", () => {
     // Put away alone, a panel is kept.
     savePanel("s3", setComposerAway(EMPTY_PANEL, true))
     expect(loadPanel("s3")).toEqual({ ...EMPTY_PANEL, composerAway: true })
+  })
+})
+
+describe("the new session page's panel", () => {
+  const files = (id: string) => ({ id, kind: "files" as const, tree: { expanded: [], scrollTop: 0 } })
+
+  it("reads as the full view's, the page's pinned tab selected while nothing else is", () => {
+    expect(asNewForm(EMPTY_PANEL)).toEqual({ ...EMPTY_PANEL, fullView: true, selected: CONVERSATION_TAB })
+    const opened = openFiles(asNewForm(EMPTY_PANEL))
+    expect(opened.fullView).toBe(true)
+    expect(opened.selected).toBe(opened.tabs[0]!.id)
+    // A kept selection stays.
+    expect(asNewForm({ ...EMPTY_PANEL, tabs: [files("f")], order: ["f"], selected: "f" }).selected).toBe("f")
+  })
+
+  it("closing its last tab selects the pinned tab, the row showing nothing else", () => {
+    const opened = openFiles(asNewForm(EMPTY_PANEL))
+    const closed = closeTab(opened, rowOf(opened, []), opened.tabs[0]!.id)
+    expect(closed.tabs).toEqual([])
+    expect(closed.selected).toBe(CONVERSATION_TAB)
+  })
+
+  it("becomes the session's full view as it was once the first message made the draft a session", () => {
+    const opened = openFiles(asNewForm(EMPTY_PANEL))
+    const onPinned = selectConversation(opened, rowOf(opened, []))
+    expect(promoteNewForm(onPinned, rowOf(onPinned, []))).toEqual({ ...onPinned, fullView: true })
+    // Shown as it was: a phone's sheet isn't opened by it.
+    expect(promoteNewForm({ ...opened, shown: false }, rowOf(opened, [])).shown).toBe(false)
+    // Without tabs, the session's page as it opens.
+    expect(promoteNewForm(asNewForm(EMPTY_PANEL), [])).toEqual({ ...EMPTY_PANEL, shown: false, fullView: false, selected: null })
+  })
+
+  it("keeps the tabs opened before its draft was known with those kept for the draft", () => {
+    const kept = { ...EMPTY_PANEL, tabs: [files("a")], order: ["a", "terminal-1"], selected: "a" }
+    const shown = openAttachments(asNewForm(EMPTY_PANEL))
+    const merged = mergePanels(kept, shown)
+    expect(merged.order).toEqual(["a", "terminal-1", shown.tabs[0]!.id])
+    expect(merged.tabs.map((tab) => tab.id)).toEqual(["a", shown.tabs[0]!.id])
+    expect(merged.selected).toBe(shown.tabs[0]!.id)
+  })
+
+  it("is forgotten with its draft", () => {
+    savePanel("draft-1", openFiles(asNewForm(EMPTY_PANEL)))
+    expect(loadPanel("draft-1").tabs).toHaveLength(1)
+    forgetPanel("draft-1")
+    expect(loadPanel("draft-1")).toEqual(EMPTY_PANEL)
   })
 })

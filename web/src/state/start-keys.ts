@@ -29,6 +29,8 @@ export interface StartConfig {
   permissionMode: string
   speed: Speed
   orchestrator: boolean
+  /** The project's draft the session is made of; unset without one. */
+  draftSessionId?: string
 }
 
 /**
@@ -41,7 +43,16 @@ export function startKey(
   location: { device: string; path: string },
   config: StartConfig,
 ): string {
-  const where = JSON.stringify([location.device, location.path, config.model, config.effort ?? "", config.permissionMode, config.speed, config.orchestrator])
+  const where = JSON.stringify([
+    location.device,
+    location.path,
+    config.model,
+    config.effort ?? "",
+    config.permissionMode,
+    config.speed,
+    config.orchestrator,
+    config.draftSessionId ?? "",
+  ])
   const current = pending.get(projectId)
   if (current && current.locationIndex === locationIndex && current.location === where) return current.key
   const next = { key: randomUuid(), locationIndex, location: where }

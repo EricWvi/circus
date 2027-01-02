@@ -14,7 +14,8 @@ import { SessionFilesContext, type FilesBlocker, type SessionFilesInfo } from ".
 
 /**
  * Around a session page's panel. `busy`: a turn runs; each time it stops
- * running, `turnsEnded` counts one.
+ * running, `turnsEnded` counts one. `sessionId` null: the new session page
+ * before it has a draft, which has no files (and tells none).
  */
 export function SessionFiles({
   sessionId,
@@ -25,7 +26,7 @@ export function SessionFiles({
   busy,
   children,
 }: {
-  sessionId: string
+  sessionId: string | null
   title: string
   device: string
   cwd: string
@@ -39,13 +40,16 @@ export function SessionFiles({
     setWasBusy(busy)
     if (wasBusy) setTurnsEnded((n) => n + 1)
   }
-  const info = useMemo(() => ({ sessionId, title, device, cwd, blocker, turnsEnded }), [sessionId, title, device, cwd, blocker, turnsEnded])
+  const info = useMemo(
+    () => (sessionId === null ? null : { sessionId, title, device, cwd, blocker, turnsEnded }),
+    [sessionId, title, device, cwd, blocker, turnsEnded],
+  )
   // Before the tabs' content mounts and decides whether to read again.
   const terminals = useSessionTerminals(sessionId).length > 0
   useLayoutEffect(() => {
-    setFilesActivity(sessionId, { busy, terminals })
+    if (sessionId !== null) setFilesActivity(sessionId, { busy, terminals })
   }, [sessionId, busy, terminals])
-  useLayoutEffect(() => () => forgetFilesActivity(sessionId), [sessionId])
+  useLayoutEffect(() => (sessionId === null ? undefined : () => forgetFilesActivity(sessionId)), [sessionId])
   return <SessionFilesContext.Provider value={info}>{children}</SessionFilesContext.Provider>
 }
 

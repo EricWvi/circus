@@ -16,6 +16,13 @@ file can be taken off the device: downloaded, or saved as an attachment
 of the session (see [Taking a file](#taking-a-file)); a folder can open a
 terminal there. Editing and git status are not part of it.
 
+The project's new session page has them too, for its draft session (see
+[The new session page](new-session.md)): the working directory is the
+draft's location's, all of this page holds for it, and the tabs stay as
+they are when the first message makes the draft the session. Switching
+the location on the page's composer closes the Files tab and the files'
+tabs, after a confirmation that names them.
+
 The interface is `SessionFileService.ListSessionFiles` of
 `proto/circus/v1/session_file.proto` for a directory's listing,
 `SearchSessionFiles` and `SearchSessionFileContents` for the searches

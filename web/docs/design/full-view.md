@@ -14,6 +14,15 @@ its state in [src/lib/tab-panel.ts](../../src/lib/tab-panel.ts), the
 floating composer in
 [src/components/session/floating-composer.tsx](../../src/components/session/floating-composer.tsx).
 
+The project's new session page has the full view too, in a "new session"
+form (see [The new session page](new-session.md)): its pinned tab is the
+page itself, "New session"; its row shows only while it has tabs, and it
+has no way out (no ">", no "Exit full view", no "Full view", Ctrl+` does
+nothing), the room ">" takes kept, unseen, so the tabs don't move when the
+first message makes it the session's full view; its floating composer
+says "New session" and stays one line until the first message. The rest of
+this page holds for it too.
+
 ## Entering and leaving
 
 - **Entering**: the button at the right end of the panel's tab row, "Full
@@ -207,7 +216,8 @@ and it is marked read. So the corner button can show unread output.
 ## What is stored
 
 With the panel (`circus.tabPanel`, see [State per
-session](tab-panel.md#state-per-session)): `fullView`, the selected tab,
+session](tab-panel.md#state-per-session); a draft's too, by its id, read
+as the full view's: see [The new session page](new-session.md#what-is-stored)): `fullView`, the selected tab,
 which is `conversation` for the pinned one, only in the full view, with
 `lastTab`, the tab selected before it, and `composerAway`. Out of the full
 view a stored `conversation` reads as `lastTab` (the first tab when that

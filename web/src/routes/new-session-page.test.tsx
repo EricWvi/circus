@@ -102,7 +102,8 @@ describe("the page", () => {
     expect(screen.getByRole("region", { name: "New session" })).toBeTruthy()
     expect(composer()).toBeTruthy()
     expect(screen.queryByRole("banner")).toBeNull()
-    expect(screen.queryByRole("heading")).toBeNull()
+    // No title: the one heading is the cards' group above the composer.
+    expect(screen.getAllByRole("heading").map((h) => h.textContent)).toEqual(["Open"])
     expect(document.querySelector("[data-list]")).toBeNull()
     expect(screen.queryByText("Fix flaky auth token refresh tests")).toBeNull()
     // The Ledger, issues, memory and settings are in the sidebar's project menu.

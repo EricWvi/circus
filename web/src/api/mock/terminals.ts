@@ -152,7 +152,13 @@ function cleanTitle(title: string): string {
   return [...title.replace(/[\u0000-\u001f\u007f-\u009f]/g, "").trim()].slice(0, MAX_TITLE).join("")
 }
 
-export function createMockTerminals(options: MockTerminalsOptions): TerminalService {
+/** The mock's terminal service, and how the rest of the mock ends a session's terminals (a draft moved). */
+export type MockTerminalService = TerminalService & {
+  /** Ends every terminal of the session, each closed with `reason`. */
+  endSession(sessionId: string, reason: TerminalClosedReason): void
+}
+
+export function createMockTerminals(options: MockTerminalsOptions): MockTerminalService {
   const { state, now, currentUser, ownSession, latency } = options
   const start = options.start ?? (() => "ok")
   const terminals = new Map<string, MockTerminal>()
@@ -390,6 +396,9 @@ export function createMockTerminals(options: MockTerminalsOptions): TerminalServ
   }
 
   return {
+    endSession(sessionId, reason) {
+      for (const terminal of ofSession(sessionId)) end(terminal, reason)
+    },
     async createTerminal(req) {
       await sleep(latency())
       const owner = currentUser()
@@ -429,6 +438,8 @@ export function createMockTerminals(options: MockTerminalsOptions): TerminalServ
       }
       if ("refused" in where) throw new ApiError("unavailable", where.refused, undefined, { reason: TERMINAL_REASONS.startFailed })
       const terminal = open(session, owner, { cols: req.cols, rows: req.rows }, req.clientRequestId, undefined, where.at)
+      // A draft's last activity moves on with a terminal, as the daily clean-up goes by it.
+      if (session.draft) session.lastActivityAtUnixMs = now()
       broadcast(owner, { kind: "opened", terminal: copy(terminal) })
       return copy(terminal)
     },

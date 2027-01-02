@@ -8,6 +8,7 @@
 
 import { useSyncExternalStore } from "react"
 
+import { draftHint } from "@/lib/draft-hint"
 import { loadPanel } from "@/lib/tab-panel"
 
 export interface PanelSidebar {
@@ -74,8 +75,32 @@ export function usePanelSidebar(sessionId: string | undefined): PanelSidebar {
   return useSyncExternalStore(subscribe, () => (sessionId === undefined ? NONE : read(sessionId)))
 }
 
+/** The panel each project's new session page shows now: its draft's (none before it has one). */
+const newSessionPanels = new Map<string, string | null>()
+
+/** The new session page of `projectId` shows the panel of `sessionId` (its draft), or none. */
+export function publishNewSessionPanel(projectId: string, sessionId: string | null) {
+  if (newSessionPanels.get(projectId) === sessionId) return
+  newSessionPanels.set(projectId, sessionId)
+  notify()
+}
+
+/**
+ * The session whose panel the new session page of `projectId` shows, for
+ * the sidebar: its draft's, as the page said, else as this browser last
+ * knew it (before the page has rendered); none on another page.
+ */
+export function useNewSessionPanel(projectId: string | undefined): string | undefined {
+  return useSyncExternalStore(subscribe, () => {
+    if (projectId === undefined) return undefined
+    const published = newSessionPanels.get(projectId)
+    return (published === undefined ? draftHint(projectId) : published) ?? undefined
+  })
+}
+
 /** Forgets what was read (the tests, and the mock rebuilding its data). */
 export function resetPanelSidebar() {
   known.clear()
+  newSessionPanels.clear()
   notify()
 }

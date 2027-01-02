@@ -105,6 +105,11 @@ export interface MockQuestionInput {
 }
 
 export interface MockSession extends MockCacheFields {
+  /**
+   * A project's draft (`Session.draft`): holds the new session page's tabs
+   * before the first message; in no list, it takes no message.
+   */
+  draft?: true
   orchestrator: boolean
   issues: boolean
   sessionId: string
@@ -1669,6 +1674,7 @@ export function summaryOf(s: MockSession, leaseOf: LeaseOf = recordedLease): Ses
     name: s.name ?? "",
     parentSessionId: s.parentSessionId ?? "",
     ...(s.agentInfo ? { agentInfo: copyAgentInfo(s.agentInfo) } : {}),
+    ...(s.draft ? { draft: true } : {}),
   }
 }
 
@@ -1765,6 +1771,9 @@ export interface MockSessionRuntime {
     | "createSession"
     | "retryWorkspace"
     | "deleteSession"
+    | "getDraftSession"
+    | "createDraftSession"
+    | "moveDraftSession"
   >
   /** Records an event as the control plane does: durable, or live only, at `tsUnixMs`. */
   record(s: MockSession, kind: SessionEventKind, payload: object, durable: boolean, tsUnixMs: number): void
@@ -2814,6 +2823,7 @@ export function createMockSessionRuntime(host: MockSessionHost): MockSessionRunt
     sendMessage: async ({ sessionId, clientMsgId, text, attachmentIds = [], model, effort, speed }) => {
       await host.delay()
       const s = host.own(sessionId)
+      if (s.draft) throw new ApiError("failed_precondition", "A draft takes no message: create the session first.")
       if (text.trim() === "" && attachmentIds.length === 0) throw new ApiError("invalid_argument", "The message is empty.", "text")
       const seen = s.events.find(
         (e) => e.kind === "input_accepted" && JSON.parse(e.payloadJson).client_msg_id === clientMsgId,
@@ -3003,6 +3013,7 @@ export function createMockSessionRuntime(host: MockSessionHost): MockSessionRunt
     updateSession: async ({ sessionId, title, keepalive: on, permissionMode, speed }) => {
       await host.delay()
       const s = host.own(sessionId)
+      if (s.draft) throw new ApiError("failed_precondition", "A draft isn't updated.")
       if (title === undefined && on === undefined && permissionMode === undefined && speed === undefined) throw new ApiError("invalid_argument", "Nothing to change.", "session_id")
       const checked = title === undefined ? null : checkSessionTitle(title)
       if (checked && !checked.ok) throw new ApiError("invalid_argument", checked.problem, "title")

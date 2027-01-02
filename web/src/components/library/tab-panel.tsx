@@ -46,6 +46,7 @@ import { startKeyboardNavigation } from "@/lib/input-modality"
 import type { LibraryRef } from "@/lib/library-refs"
 import {
   adoptRow,
+  asNewForm,
   chooseAttachments,
   chooseFiles,
   chooseTerminal,
@@ -60,13 +61,17 @@ import {
   hide,
   leaveFullView,
   loadPanel,
+  EMPTY_PANEL,
   MAX_PANEL_SHARE,
+  mergePanels,
   MIN_PANEL_SHARE,
   navigate,
+  openFiles,
   openNewTab,
   openPreview,
   openSessionFile,
   PANEL_WIDTH_KEY,
+  promoteNewForm,
   replaceTab,
   rowOf,
   savePanel,
@@ -82,16 +87,19 @@ import {
   show,
   wrapOf,
   type FilesTreeState,
+  type PanelForm,
   type PanelPlace,
   type TabPanelState,
 } from "@/lib/tab-panel"
 import { cn } from "@/lib/utils"
 
-import { kindOf, useSuppliedTabs, type PanelTab, type TabKind } from "./tab-kinds"
+import { kindOf, usesLocation, useSuppliedTabs, type PanelTab, type TabKind } from "./tab-kinds"
 import { publishPanelSidebar, setSidebarKeeper } from "./panel-sidebar"
 import { PreviewWrapContext } from "./preview-wrap"
 import { keepAttachmentsOpener, TabPanelContext, useTabPanel, type TabPanelControl } from "./tab-panel-context"
 
+/** How long a request that the next floating composer open its card holds (the page changes at once). */
+const CARD_REQUEST_MS = 2000
 /** How far an arrow key moves the edge. */
 const KEY_STEP = 0.05
 /** The shortcut as the tooltips write it, the same on every platform. */
@@ -137,33 +145,58 @@ type TabMenuAction = "refresh" | "close" | "closeOthers" | "closeRight" | "close
 /** Where focus goes after a change: what the selected tab shows, its tab, or back to the page. */
 type FocusTarget = "content" | "tab" | "back" | null
 
+/** A panel as it opens for `sessionId` (none: nothing kept) on a page of `form`. */
+function initialPanel(sessionId: string | null, form: PanelForm): TabPanelState {
+  const kept = sessionId === null ? EMPTY_PANEL : loadPanel(sessionId)
+  return form === "new" ? asNewForm(kept) : kept
+}
+
 /**
  * The page's content with the panel beside it, and the control that opens
- * it for what is inside. `sessionId` names the session whose panel it is.
- * In the full view, `conversation` is what the pinned tab shows of the
- * session (its title), and `floating` lies over the
- * other tabs (the floating composer; it reads its form from the panel).
- * `onConversationShown` is told whether the session's conversation is on
- * screen: the page's, or the floating composer's card.
+ * it for what is inside. `sessionId` names the session whose panel it is
+ * (null: the new session page before it has a draft, whose panel nothing
+ * keeps). Another session's id gives its own panel as this browser keeps
+ * it; the first id after none keeps what was opened meanwhile.
+ * `form` says which page it is on: a session's, or the new session page
+ * (the full view's row with the page as its pinned tab, shown only while
+ * there are tabs, and no way out). In the full view, `conversation` is what
+ * the pinned tab shows (its title), and `floating` lies over the other tabs
+ * (the floating composer; a page may also portal one into
+ * `floatingSlot` of the control). `onConversationShown` is told whether
+ * the session's conversation is on screen: the page's, or the floating
+ * composer's card. `onLastClosed`: the user closed the new session page's
+ * last tab.
  */
 export function TabPanelLayout({
   sessionId,
+  form = "session",
   conversation,
   floating,
   onConversationShown,
+  onLastClosed,
   children,
 }: {
-  sessionId: string
+  sessionId: string | null
+  form?: PanelForm
   conversation?: { title: string }
   floating?: ReactNode
   onConversationShown?: (shown: boolean) => void
+  onLastClosed?: () => void
   children: ReactNode
 }) {
   const { t } = useTranslation()
   const mobile = useIsMobile()
-  const [state, setState] = useState<TabPanelState>(() => loadPanel(sessionId))
+  const newForm = form === "new"
+  const [state, setState] = useState<TabPanelState>(() => initialPanel(sessionId, form))
+  // Shown before the source listed its tabs, with none to show: the panel
+  // shows, empty, and a new tab opens once the list has come with none.
+  const [awaitingList, setAwaitingList] = useState(false)
+  // How many times each tab's menu's Refresh was chosen while its content showed.
+  const [refreshes, setRefreshes] = useState<Record<string, number>>({})
   // Kept on each change, and on opening the page (the most recently opened stay).
-  useEffect(() => savePanel(sessionId, state), [sessionId, state])
+  useEffect(() => {
+    if (sessionId !== null) savePanel(sessionId, state)
+  }, [sessionId, state])
   const supplied = useSuppliedTabs(sessionId)
   const { loading, owns } = supplied
   // The source's ids in the order that it doesn't supply: still to come
@@ -183,8 +216,26 @@ export function TabPanelLayout({
     setState((s) => forgetSupplied(s, rowOf(s, [...supplied.tabs, ...absent]), gone))
   }
   const row: PanelTab[] = useMemo(() => rowOf(state, suppliedTabs), [state, suppliedTabs])
-  // Not on a phone: a stored full view shows the sheet there.
-  const fullView = state.fullView && !mobile
+  // Another session's panel, as this browser keeps it; the first after none (the new
+  // session page's draft, once made) keeps what was opened, with what is kept for it.
+  // The same session going from the new session page to its own (its first message
+  // made the draft this session): its full view as it was.
+  const [stateOf, setStateOf] = useState({ sessionId, form })
+  if (stateOf.sessionId !== sessionId || stateOf.form !== form) {
+    setStateOf({ sessionId, form })
+    if (stateOf.sessionId !== sessionId) {
+      const carried = stateOf.sessionId === null && state.tabs.length > 0
+      const next = initialPanel(sessionId, form)
+      const merged = carried ? mergePanels(next, state) : next
+      setState(form === "new" ? asNewForm(merged) : merged)
+      setAwaitingList(false)
+      setRefreshes({})
+    } else if (form === "new") setState(asNewForm)
+    else if (stateOf.form === "new") setState(promoteNewForm(state, row))
+  }
+  // Not on a phone: a stored full view shows the sheet there. The new
+  // session page's row shows while it has tabs.
+  const fullView = !mobile && (newForm ? row.length > 0 : state.fullView)
   const selectedId = selectedOf(state, row, fullView)
   // The conversation's pinned tab is selected: the page shows under the row.
   const pinned = fullView && selectedId === CONVERSATION_TAB
@@ -192,16 +243,13 @@ export function TabPanelLayout({
   const pageShown = !fullView || pinned
   // The floating composer's card is open, its conversation on screen.
   const [cardOpen, setCardOpen] = useState(false)
-  const conversationShown = pageShown || (cardOpen && floating !== undefined)
+  const conversationShown = pageShown || cardOpen
   const reportShown = useRef(onConversationShown)
   useLayoutEffect(() => {
     reportShown.current = onConversationShown
   })
   useLayoutEffect(() => reportShown.current?.(conversationShown), [conversationShown])
   const selected = row.find((tab) => tab.id === selectedId) ?? null
-  // Shown before the source listed its tabs, with none to show: the panel
-  // shows, empty, and a new tab opens once the list has come with none.
-  const [awaitingList, setAwaitingList] = useState(false)
   if (awaitingList && !loading) {
     setAwaitingList(false)
     if (state.shown && row.length === 0) setState(openNewTab)
@@ -212,9 +260,14 @@ export function TabPanelLayout({
   // The sidebar beside the page collapses while the panel shows, unless the
   // session keeps it (see `panel-sidebar.ts`): told before the frame is drawn.
   const keepSidebar = state.keepSidebar === true
-  useLayoutEffect(() => publishPanelSidebar(sessionId, { shown, keepSidebar }), [sessionId, shown, keepSidebar])
+  useLayoutEffect(() => {
+    if (sessionId !== null) publishPanelSidebar(sessionId, { shown, keepSidebar })
+  }, [sessionId, shown, keepSidebar])
   useEffect(
-    () => setSidebarKeeper(sessionId, (keep) => setState((s) => ((s.keepSidebar === true) === keep ? s : { ...s, keepSidebar: keep }))),
+    () =>
+      sessionId === null
+        ? undefined
+        : setSidebarKeeper(sessionId, (keep) => setState((s) => ((s.keepSidebar === true) === keep ? s : { ...s, keepSidebar: keep }))),
     [sessionId],
   )
 
@@ -263,10 +316,11 @@ export function TabPanelLayout({
 
   // Ctrl+` shows and hides it, wherever focus is (a text field too, a
   // popover or a menu), but not from behind a modal dialog of something
-  // else. It does nothing in the full view, which only its buttons leave.
+  // else. It does nothing in the full view, which only its buttons leave,
+  // nor on the new session page's, which has no way out (but on a phone).
   const shortcut = useRef<(() => void) | null>(toggle)
   useEffect(() => {
-    shortcut.current = fullView ? null : toggle
+    shortcut.current = fullView || (newForm && !mobile) ? null : toggle
   })
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -284,6 +338,16 @@ export function TabPanelLayout({
     return () => window.removeEventListener("keydown", onKey, true)
   }, [])
 
+  // The row, the selection and what to tell as they are now, for what runs after a change.
+  const latestRow = useRef(row)
+  const latestSelected = useRef(selectedId)
+  const lastClosed = useRef(onLastClosed)
+  useEffect(() => {
+    latestRow.current = row
+    latestSelected.current = selectedId
+    lastClosed.current = onLastClosed
+  })
+
   // Tabs being closed: pressing a close button again while its kind asks
   // (or closes at its source) does nothing.
   const closing = useRef(new Set<string>())
@@ -298,23 +362,18 @@ export function TabPanelLayout({
         closing.current.delete(tab.id)
       }
       // Focus goes to the tab selected next; closing the last hides the
-      // panel, or in the full view selects the pinned conversation.
-      update((s) => closeTab(s, rowOf(s, suppliedTabs), tab.id), row.length > 1 || fullView ? "tab" : "back")
+      // panel, or in the full view selects the pinned conversation. The new
+      // session page's row goes with its last tab: focus goes back to the page.
+      const last = latestRow.current.every((other) => other.id === tab.id)
+      update((s) => closeTab(s, rowOf(s, suppliedTabs), tab.id), !last || (fullView && !newForm) ? "tab" : "back")
       // In the same render as the change above: the source drops it.
       if (!state.tabs.some((kept) => kept.id === tab.id)) supplied.close(tab as never)
       kind.closed?.(tab)
+      if (last && newForm) lastClosed.current?.()
     },
-    [state.tabs, supplied, suppliedTabs, update, row.length, fullView],
+    [state.tabs, supplied, suppliedTabs, update, fullView, newForm],
   )
 
-  // How many times each tab's menu's Refresh was chosen while its content showed.
-  const [refreshes, setRefreshes] = useState<Record<string, number>>({})
-  const latestRow = useRef(row)
-  const latestSelected = useRef(selectedId)
-  useEffect(() => {
-    latestRow.current = row
-    latestSelected.current = selectedId
-  })
   // Several tabs closed together (a tab's menu), each kind's way: kinds that
   // ask before closing ask once for all of their tabs; canceling keeps
   // every tab asked for open but those closed at their source already.
@@ -350,7 +409,8 @@ export function TabPanelLayout({
       }
       if (closingIds.length === 0) return
       // Focus goes to the tab selected next; closing every tab hides the panel.
-      const left = fullView || latestRow.current.some((tab) => !closingIds.includes(tab.id))
+      const rest = latestRow.current.some((tab) => !closingIds.includes(tab.id))
+      const left = (fullView && !newForm) || rest
       // Canceled, the selection goes as closing those tabs alone would send it.
       update((s) => closeTabs(s, rowOf(s, suppliedTabs), closingIds, proceed ? options : {}), left ? "tab" : "back")
       for (const tab of targets) {
@@ -358,8 +418,9 @@ export function TabPanelLayout({
         if (!state.tabs.some((kept) => kept.id === tab.id)) supplied.close(tab as never)
         kindOf(tab).closed?.(tab)
       }
+      if (!rest && newForm) lastClosed.current?.()
     },
-    [state.tabs, supplied, suppliedTabs, update, fullView],
+    [state.tabs, supplied, suppliedTabs, update, fullView, newForm],
   )
   const onMenu = useCallback(
     (action: TabMenuAction, tab: PanelTab) => {
@@ -377,7 +438,7 @@ export function TabPanelLayout({
           if (tab.id === latestSelected.current) setRefreshes((counts) => ({ ...counts, [tab.id]: (counts[tab.id] ?? 0) + 1 }))
           else {
             setState((s) => ({ ...s, tabs: s.tabs.map((kept) => (kept.id === tab.id ? (refresh(kept) as typeof kept) : kept)) }))
-            refreshUnshown?.(sessionId)
+            if (sessionId !== null) refreshUnshown?.(sessionId)
           }
           break
         }
@@ -402,26 +463,62 @@ export function TabPanelLayout({
   )
 
   // A notice's "Show attachments" finds this panel while it is on the page.
-  useEffect(() => keepAttachmentsOpener(sessionId, () => update((s) => openAttachments(s))), [sessionId, update])
+  useEffect(
+    () => (sessionId === null ? undefined : keepAttachmentsOpener(sessionId, () => update((s) => openAttachments(s)))),
+    [sessionId, update],
+  )
 
+  // Where a page puts its floating composer (a portal), over the selected tab's content.
+  const [floatingSlot, setFloatingSlot] = useState<HTMLDivElement | null>(null)
+  // The next floating composer to mount opens its card (the new session page's first message was sent from one):
+  // asked when, so that it lapses when none mounts as the page changes.
+  const cardRequest = useRef(-Infinity)
   const control = useMemo<TabPanelControl>(
     () => ({
       open: (ref: LibraryRef) => update((s) => openPreview(s, ref)),
       openFile: (path: string, line?: number) => update((s) => openSessionFile(s, path, undefined, line)),
       openTerminal: (request: string, directory: string) => update((s) => openTerminalTab(s, request, directory)),
       openAttachments: () => update((s) => openAttachments(s)),
+      openFiles: () => update((s) => openFiles(s)),
+      tabs: row.map((tab) => ({
+        id: tab.id,
+        kind: tab.kind,
+        title: kindOf(tab).title(tab, t),
+        ...(tab.kind === "terminal" ? { terminalId: tab.terminal.terminalId } : {}),
+        usesLocation: usesLocation(tab),
+      })),
+      dropTabs: (dropIds: readonly string[]) => {
+        const dropping = latestRow.current.filter((tab) => dropIds.includes(tab.id))
+        if (dropping.length === 0) return
+        const rest = latestRow.current.some((tab) => !dropIds.includes(tab.id))
+        update((s) => closeTabs(s, rowOf(s, suppliedTabs), dropIds), rest ? null : "back")
+        for (const tab of dropping) {
+          if (!state.tabs.some((kept) => kept.id === tab.id)) supplied.close(tab as never)
+          kindOf(tab).closed?.(tab)
+        }
+      },
       current: shown && selected?.kind === "preview" ? selected.origin : null,
-      sessionId,
+      sessionId: sessionId ?? "",
+      form,
       shown,
       fullView,
       pageShown,
+      conversationShown,
+      floatingSlot,
+      requestCard: () => {
+        cardRequest.current = performance.now()
+      },
+      cardRequested: () => performance.now() - cardRequest.current < CARD_REQUEST_MS,
+      clearCardRequest: () => {
+        cardRequest.current = -Infinity
+      },
       composerAway: state.composerAway === true,
       setComposerAway: (away: boolean) => setState((s) => setComposerAway(s, away)),
       setCardOpen,
       toggle,
       takeToggle,
     }),
-    [update, shown, fullView, pageShown, state.composerAway, selected, sessionId, toggle, takeToggle],
+    [update, shown, fullView, pageShown, conversationShown, floatingSlot, form, state.composerAway, state.tabs, selected, sessionId, toggle, takeToggle, row, t, supplied, suppliedTabs],
   )
 
   // Focus after a change: what the newly selected tab shows (the control
@@ -505,7 +602,7 @@ export function TabPanelLayout({
 
   const contentProps = (tab: PanelTab) => ({
     tab,
-    sessionId,
+    sessionId: sessionId ?? "",
     navigate: (place: PanelPlace) => update((s) => navigate(s, tab.id, place)),
     chooseAttachments: () => update((s) => chooseAttachments(s, tab.id)),
     chooseTerminal: (request: string) => update((s) => chooseTerminal(s, tab.id, request)),
@@ -579,10 +676,11 @@ export function TabPanelLayout({
         onMenu={onMenu}
         onNew={() => update(openNewTab)}
         pinned={fullView ? { title: conversation?.title ?? t("tabPanel.conversation") } : null}
-        // Focus stays on the button, which becomes the other one in its place.
-        onFullView={mobile ? null : () => update((s) => (s.fullView ? leaveFullView(s, rowOf(s, suppliedTabs)) : enterFullView(s)), null)}
+        // Focus stays on the button, which becomes the other one in its place. The
+        // new session page's full view has no way out: no button, no ">".
+        onFullView={mobile || newForm ? null : () => update((s) => (s.fullView ? leaveFullView(s, rowOf(s, suppliedTabs)) : enterFullView(s)), null)}
         // The restore button goes with the full view: focus goes to the selected tab.
-        onRestore={() => update((s) => leaveFullView(s, rowOf(s, suppliedTabs)), "tab")}
+        onRestore={newForm ? null : () => update((s) => leaveFullView(s, rowOf(s, suppliedTabs)), "tab")}
         onHide={hidePanel}
       />
       {/* With the conversation selected the page shows under the row, and this holds nothing. */}
@@ -609,6 +707,8 @@ export function TabPanelLayout({
         })}
         {/* Over the selected tab's content in the full view: the floating composer. */}
         {fullView && !pinned && floating}
+        {/* Or the page's own, portaled here (it stays inside the page's providers). */}
+        {fullView && <div ref={setFloatingSlot} className="contents" data-floating-slot />}
       </div>
     </>
   )
@@ -779,8 +879,8 @@ function TabRow({
   pinned: { title: string } | null
   /** Enters or leaves the full view; null where there is none (a phone). */
   onFullView: (() => void) | null
-  /** Leaves the full view from the button after the pinned tab. */
-  onRestore: () => void
+  /** Leaves the full view from the button after the pinned tab; null where there is none (the new session page). */
+  onRestore: (() => void) | null
   onHide: () => void
 }) {
   const { t } = useTranslation()
@@ -947,21 +1047,26 @@ function TabRow({
               <span className="min-w-0 flex-1 truncate text-left">{pinned.title}</span>
             </button>
           </div>
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                className={iconButton}
-                aria-label={t("tabPanel.restoreSplit")}
-                onClick={onRestore}
-                data-restore-split
-              >
-                <ChevronRightIcon />
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent side="bottom">{t("tabPanel.restoreSplit")}</TooltipContent>
-          </Tooltip>
+          {/* The new session page's row has none, but keeps its room: the tabs after it
+              don't move when the first message makes the page its session's full view. */}
+          {!onRestore && <span className="size-7 shrink-0" aria-hidden data-restore-room />}
+          {onRestore && (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  className={iconButton}
+                  aria-label={t("tabPanel.restoreSplit")}
+                  onClick={onRestore}
+                  data-restore-split
+                >
+                  <ChevronRightIcon />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent side="bottom">{t("tabPanel.restoreSplit")}</TooltipContent>
+            </Tooltip>
+          )}
         </>
       )}
       <div
@@ -1151,7 +1256,8 @@ export function TabPanelToggle() {
   const { t } = useTranslation()
   const panel = useTabPanel()
   const mobile = useIsMobile()
-  if (!panel || (panel.shown && !mobile)) return null
+  // The new session page's panel shows with its tabs, but on a phone.
+  if (!panel || (panel.shown && !mobile) || (panel.form === "new" && !mobile)) return null
   const { toggle, shown, takeToggle } = panel
   const label = t("tabPanel.show")
   return (

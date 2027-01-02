@@ -12,11 +12,32 @@ import { usePromptInputController } from "@/components/ai-elements/prompt-input"
 
 import { ComposerTarget, ComposerTargetContext, insertAt, type ComposerInsert } from "./composer-target-context"
 
-/** Around a main session's page: `reason` says why its composer can't be typed in, null when it can. */
-export function ComposerTargetProvider({ reason, children }: { reason: string | null; children: ReactNode }) {
+/**
+ * Around a main session's page: `reason` says why its composer can't be
+ * typed in, null when it can. Where the page inside gives its reason itself
+ * (`ComposerTargetReason`: the shell around the new session page and a
+ * session's page), leave it out.
+ */
+export function ComposerTargetProvider({ reason, children }: { reason?: string | null; children: ReactNode }) {
   const [target] = useState(() => new ComposerTarget())
-  useEffect(() => target.set({ reason }), [target, reason])
+  useEffect(() => {
+    if (reason !== undefined) target.set({ reason })
+  }, [target, reason])
   return <ComposerTargetContext.Provider value={target}>{children}</ComposerTargetContext.Provider>
+}
+
+/**
+ * The page's word on why its composer can't be typed in (null: it can), to
+ * the target around it; taken back as it unmounts or says another, so the
+ * next page (the next session's, which may be loading) isn't told this one's.
+ */
+export function ComposerTargetReason({ reason }: { reason: string | null }) {
+  const target = useContext(ComposerTargetContext)
+  useEffect(() => {
+    target?.set({ reason })
+    return () => target?.set({ reason: null })
+  }, [target, reason])
+  return null
 }
 
 /**

@@ -38,6 +38,12 @@ page:
   page, the conversation as a pinned tab, the floating composer's three
   forms and its one draft, what is stored, focus and keys, layering, and
   how to check it.
+- [The new session page](design/new-session.md): a project's new
+  session page with tabs, the full view's row in a "new session" form, the
+  project's draft session that holds them until the first message, the
+  cards, the floating composer before the first message, the one panel
+  shell both pages share so nothing flashes, switching the location, the
+  phone, and how to check it.
 - [Terminals](design/terminal.md): a main session's terminals as tabs of
   the panel, the keys and how a keyboard user leaves a terminal, its font
   and colors, unreachable terminals, which terminals are watched, kept or

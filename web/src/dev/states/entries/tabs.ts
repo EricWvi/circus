@@ -281,6 +281,99 @@ async function putAway(p: Play) {
   await floatingForm(p, "away")
 }
 
+
+/** The new session page of circus. */
+const NEW_SESSION = "/p/circus/new"
+
+/** A window under the panel's breakpoint: the new session page's tabs are a sheet, with no cards on the page. */
+const phone = () => window.innerWidth < 768
+
+/** On a phone: the sheet of tabs, shown. */
+async function sheetShown(p: Play) {
+  if (!p.has("dialog", p.t("tabPanel.label"))) await showTabs(p)
+  return p.find("dialog", p.t("tabPanel.label"))
+}
+
+/** On a phone: the sheet of tabs, hidden (back to the page, where messages are sent). */
+async function sheetHidden(p: Play) {
+  if (!p.has("dialog", p.t("tabPanel.label"))) return
+  await p.click("button", p.t("tabPanel.hide"))
+  await p.until("the sheet to close", () => !p.has("dialog", p.t("tabPanel.label")))
+}
+
+/**
+ * The cards that open the new session page's tabs: above its composer (the
+ * pinned tab's content), or on a phone a new tab's in the sheet; once they
+ * can be used (the models read) unless `enabled` is false.
+ */
+async function pageCards(p: Play, { enabled = true } = {}) {
+  let cards: HTMLElement
+  if (phone()) {
+    const sheet = await sheetShown(p)
+    if (!sheet.querySelector("[data-new-tab]")) await p.click("button", p.t("tabPanel.newTab"), { within: sheet })
+    cards = await p.find("region", p.t("tabPanel.open"), { within: sheet })
+  } else cards = await p.find("region", p.t("tabPanel.open"))
+  if (enabled) await p.until("the cards enabled", () => !cards.querySelector("[data-attachments-card]")?.hasAttribute("disabled"))
+  return cards
+}
+
+/** Back to the new session page itself: its pinned tab, "New session" (a phone: the sheet hidden). */
+async function pinnedTab(p: Play) {
+  if (phone()) {
+    await sheetHidden(p)
+    await p.find("region", p.t("projects.newSession"))
+    return
+  }
+  await p.click("tab", p.t("projects.newSession"))
+  await pageCards(p)
+}
+
+/** A tab of the draft the page found, in the row (a phone: in the sheet, which hides again). */
+async function draftTab(p: Play, name: string) {
+  if (!phone()) return void (await p.find("tab", name))
+  await sheetShown(p)
+  await p.find("tab", name)
+  await sheetHidden(p)
+}
+
+/** Chooses the Terminal card above the new session page's composer: the draft is made, and its terminal opens in a tab. */
+async function pageTerminal(p: Play) {
+  await p.click("button", p.t("tabPanel.terminal"), { within: await pageCards(p) })
+  await p.find("group", p.t("terminal.region", { name: "zsh" }))
+}
+
+/** Chooses the Files card above the new session page's composer, and opens a file of the tree. */
+async function pageFile(p: Play, path = "README.md") {
+  await p.click("button", p.t("tabPanel.files"), { within: await pageCards(p) })
+  await p.find("treeitem", "src")
+  await p.until(`${path} in the tree`, () => !!document.querySelector(`[role=treeitem][data-tree-path="${CSS.escape(path)}"]`))
+  await p.clickOn(document.querySelector(`[role=treeitem][data-tree-path="${CSS.escape(path)}"]`)!, path)
+  await p.find("tab", path.slice(path.lastIndexOf("/") + 1))
+}
+
+/** The new session page with its draft's terminal and a file open, the file selected. */
+async function pageTabs(p: Play) {
+  await pageTerminal(p)
+  await pinnedTab(p)
+  await pageFile(p)
+}
+
+/** The floating composer's editor (the new session page's, or a session's). */
+const floatingEditor = async (p: Play, agent = "Claude") =>
+  (await p.find("region", p.t("tabPanel.floating.label", { agent }))).querySelector("textarea")!
+
+/** Switches the new session page's location to the one starting with `device` (as `devbox:`), and waits for the question. */
+async function switchTo(p: Play, device: string) {
+  // By keyboard: a synthetic press on an option lands where the trigger was pressed, which Radix ignores.
+  const trigger = await p.find("combobox", p.t("projects.location"))
+  trigger.focus()
+  await p.press("Enter", trigger)
+  const item = await p.find("option", p.part(device))
+  item.focus()
+  await p.press("Enter", item)
+  await p.find("dialog", p.t("projects.switchLocation.title"))
+}
+
 export const tabsEntries: Entry[] = [
   {
     id: "tabs.panel",
@@ -392,6 +485,219 @@ export const tabsEntries: Entry[] = [
           await openTabs(p, ["notes.md", "auth.ts"])
           await p.click("tab", "notes.md")
           await p.find("group", p.t("library.panel.view"))
+        },
+      },
+    ],
+  },
+  {
+    id: "tabs.newSession",
+    category: "tabs",
+    title: { en: "New session page's tabs", zh: "新会话页的标签页" },
+    narrow: true,
+    route: NEW_SESSION,
+    // No tab yet: no row, the cards above the composer; on a phone, "Show tabs" at the page's top right.
+    play: async (p) => {
+      if (phone()) await p.find("button", p.t("tabPanel.show"))
+      else await pageCards(p)
+      await p.find("region", p.t("projects.newSession"))
+    },
+    keys: [
+      "projects.newSession",
+      "projects.tabFailed",
+      "projects.switchLocation.title",
+      "projects.switchLocation.description",
+      "projects.switchLocation.busy",
+      "projects.switchLocation.unknown",
+      "projects.switchLocation.confirm",
+      "projects.switchLocation.failed",
+      "tabPanel.blocked.noLocation",
+      "tabPanel.blocked.noModel",
+      "tabPanel.blocked.locationOffline",
+      "tabPanel.blocked.locationFolder",
+      "tabPanel.blocked.newLimit_other",
+      "tabPanel.open",
+    ],
+    subStates: [
+      {
+        id: "tabs",
+        title: { en: "A file and a terminal open", zh: "打开了一个文件和一个终端" },
+        play: pageTabs,
+      },
+      {
+        id: "floating",
+        title: { en: "The floating composer: one line", zh: "浮动输入框：一行" },
+        play: async (p) => {
+          await pageTerminal(p)
+          // A phone has no floating composer: the terminal in the sheet.
+          if (phone()) return
+          await floatingForm(p, "line")
+          // Focus in its editor keeps it one line: no conversation to open into before the first message.
+          await p.clickOn(await floatingEditor(p), "the floating composer's editor")
+          await p.wait(300)
+          await floatingForm(p, "line")
+        },
+      },
+      {
+        id: "floatingRow",
+        title: { en: "The floating composer pointed at: its row", zh: "指向浮动输入框：显示其标题行" },
+        play: async (p) => {
+          await pageTerminal(p)
+          if (phone()) return
+          await floatingForm(p, "line")
+          await p.hover("region", p.t("tabPanel.floating.label", { agent: "Claude" }))
+          await p.find("button", p.t("tabPanel.floating.putAway"))
+        },
+      },
+      {
+        id: "floatingAway",
+        title: { en: "The floating composer put away", zh: "浮动输入框已收起" },
+        play: async (p) => {
+          await pageTerminal(p)
+          if (phone()) return
+          await putAway(p)
+        },
+      },
+      {
+        id: "switch",
+        title: { en: "Switching the location closes tabs: asked", zh: "切换位置会关闭标签页：询问" },
+        play: async (p) => {
+          await pageTabs(p)
+          await pinnedTab(p)
+          await switchTo(p, "devbox:")
+        },
+      },
+      {
+        id: "switchBusy",
+        title: { en: "Switching asks, naming the terminal that runs a program", zh: "切换时询问，并指出有程序在运行的终端" },
+        // The draft found at devbox, its terminal running sleep.
+        presets: ["draftbusy"],
+        play: async (p) => {
+          await draftTab(p, "zsh")
+          await switchTo(p, "eric-mbp:")
+          await p.findText(p.t("projects.switchLocation.busy"))
+        },
+      },
+      {
+        id: "switchUnknown",
+        title: { en: "Switching asks, a terminal on an offline device unchecked", zh: "切换时询问，离线设备上的终端无法确认" },
+        // toolbox's draft found at eric-win, offline.
+        presets: ["draftoffline"],
+        route: "/p/toolbox/new",
+        play: async (p) => {
+          await draftTab(p, "zsh")
+          await switchTo(p, "devbox:")
+          await p.findText(p.t("projects.switchLocation.unknown"))
+        },
+      },
+      {
+        id: "sentFromPage",
+        title: { en: "Just after the first message, sent from the pinned tab", zh: "刚发出首条消息（从固定标签页）" },
+        play: async (p) => {
+          await pageTerminal(p)
+          await pinnedTab(p)
+          await p.submit("Look at the repository's layout")
+          await p.until("the session's page", () => location.pathname.includes("/s/"))
+          // Its full view; on a phone its page, the sheet left as it was (hidden).
+          await p.find("button", p.t(phone() ? "tabPanel.show" : "tabPanel.exitFullView"))
+        },
+      },
+      {
+        id: "sentFromFloating",
+        title: { en: "Just after the first message, sent from the floating composer", zh: "刚发出首条消息（从浮动输入框）" },
+        play: async (p) => {
+          await pageTerminal(p)
+          if (phone()) {
+            // No floating composer on a phone: sent from the page.
+            await pinnedTab(p)
+            await p.submit("Look at the repository's layout")
+            await p.until("the session's page", () => location.pathname.includes("/s/"))
+            return
+          }
+          const editor = await floatingEditor(p)
+          await p.clickOn(editor, "the floating composer's editor")
+          await p.fill(editor, "Look at the repository's layout")
+          await p.press("Enter", editor)
+          await p.until("the session's page", () => location.pathname.includes("/s/"))
+          await floatingForm(p, "card")
+        },
+      },
+      {
+        id: "foundDraft",
+        title: { en: "A draft found on opening: its tabs, its location", zh: "打开时找到草稿：恢复其标签页和位置" },
+        presets: ["draft"],
+        play: async (p) => {
+          await draftTab(p, "zsh")
+          await p.until("the draft's location chosen", () => document.querySelector("[role=combobox]")?.textContent?.includes("devbox:") === true)
+        },
+      },
+      {
+        id: "disabled",
+        title: { en: "Cards disabled: the location's device offline", zh: "卡片不可用：位置所在设备离线" },
+        route: "/p/toolbox/new",
+        play: async (p) => {
+          await pageCards(p)
+          await p.findText(p.t("tabPanel.blocked.locationOffline"))
+        },
+      },
+      {
+        id: "folder",
+        title: { en: "Cards disabled: the chosen location's folder being prepared", zh: "卡片不可用：所选位置的工作目录正在准备" },
+        presets: ["workspaces"],
+        route: "/p/folders/new",
+        play: async (p) => {
+          // slow-link's folder clones for over an hour: a draft made there waits for it.
+          const trigger = await p.find("combobox", p.t("projects.location"))
+          trigger.focus()
+          await p.press("Enter", trigger)
+          const item = await p.find("option", p.part("slow-link:"))
+          item.focus()
+          await p.press("Enter", item)
+          await p.click("button", p.t("attachments.title"), { within: await pageCards(p) })
+          await p.find("tab", p.t("attachments.title"))
+          if (phone()) await pageCards(p, { enabled: false })
+          else await pinnedTab(p)
+          await p.findText(p.t("tabPanel.blocked.locationFolder"))
+        },
+      },
+      {
+        id: "limit",
+        title: { en: "Terminal card disabled: 8 terminals", zh: "终端卡片不可用：已有 8 个终端" },
+        presets: ["draftfull"],
+        play: async (p) => {
+          await listed(p, 8)
+          if (phone()) await pageCards(p, { enabled: false })
+          else await pinnedTab(p)
+          await p.findText(p.t("tabPanel.blocked.newLimit", { count: 8 }))
+        },
+      },
+      {
+        id: "noModel",
+        title: { en: "Cards disabled: no model offered", zh: "卡片不可用：没有可用的模型" },
+        presets: ["nooffers"],
+        play: async (p) => {
+          await pageCards(p, { enabled: false })
+          await p.findText(p.t("tabPanel.blocked.noModel"))
+        },
+      },
+      {
+        id: "noLocation",
+        title: { en: "Cards disabled: no location", zh: "卡片不可用：没有位置" },
+        presets: ["longtext"],
+        route: "/p/empty-project/new",
+        play: async (p) => {
+          await pageCards(p, { enabled: false })
+          await p.findText(p.t("tabPanel.blocked.noLocation"))
+        },
+      },
+      {
+        id: "phone",
+        title: { en: "On a phone: the tabs in a sheet (view it 390 px wide)", zh: "手机上：标签页在面板里（以 390 px 宽查看）" },
+        play: async (p) => {
+          await p.find("region", p.t("projects.newSession"))
+          if (window.innerWidth < 768) {
+            await showTabs(p)
+            await p.find("region", p.t("tabPanel.open"))
+          }
         },
       },
     ],

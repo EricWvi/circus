@@ -69,6 +69,8 @@ export function FloatingComposer({
   onStop,
   error,
   conversation,
+  expands = true,
+  placeholder,
 }: {
   agent: AgentKind
   /** The session's title, in the row over the line. */
@@ -86,12 +88,21 @@ export function FloatingComposer({
   /** The last action's failure (a Stop, an approval, an answer), over the line; nothing when none. */
   error: ReactNode
   /** The session's conversation, as the page renders it: the card's middle. */
-  conversation: ReactNode
+  conversation?: ReactNode
+  /**
+   * Focus in the editor opens the card. Not on the new session page, which
+   * has no conversation yet: its composer stays one line until the first
+   * message is sent (the session's page then opens the card, see `requestCard`).
+   */
+  expands?: boolean
+  /** What the empty editor says; the session page's composer's words by default. */
+  placeholder?: string
 }) {
   const { t } = useTranslation()
   const panel = useTabPanel()
   const shared = useSharedComposer()
-  const [expanded, setExpanded] = useState(false)
+  // Open at first when the page asked for it (see `requestCard`).
+  const [expanded, setExpanded] = useState(() => expands && (panel?.cardRequested() ?? false))
   // The card has been open once: its conversation stays mounted from then on, unseen while the
   // card is folded or put away, so opening it again shows it as it was instead of rendering it anew.
   const [opened, setOpened] = useState(false)
@@ -156,6 +167,17 @@ export function FloatingComposer({
     return () => window.clearInterval(timer)
   }, [layered, cardOpen])
   const field = () => card.current?.querySelector("textarea") ?? null
+  // The new session page's first message was sent from a floating composer: this
+  // one, the session's, opens as the card with the caret in its editor, before
+  // the first frame is drawn (the line the message was sent from grows into it).
+  const openedAtMount = useRef(expanded)
+  const clearCardRequest = panel?.clearCardRequest
+  useLayoutEffect(() => {
+    if (!openedAtMount.current) return
+    openedAtMount.current = false
+    clearCardRequest?.()
+    card.current?.querySelector("textarea")?.focus({ preventScroll: true, focusVisible: lastInputWasKeyboard() } as FocusOptions)
+  }, [clearCardRequest])
 
   // Text put in the message from elsewhere goes here while it is shown,
   // and brings it back out of its corner first.
@@ -356,12 +378,12 @@ export function FloatingComposer({
                 >
                   <ComposerTextarea
                     shared={shared}
-                    placeholder={t("session.promptPlaceholder", { agent: agentName(agent) })}
+                    placeholder={placeholder ?? t("session.promptPlaceholder", { agent: agentName(agent) })}
                     disabledReason={null}
                     noFilesReason={attachDisabledReason}
                     className="max-h-40 min-h-0 py-2.5 pr-1 pl-4"
                     onFocus={(e) => {
-                      if (expanded) return
+                      if (expanded || !expands) return
                       const from = beforeCorner.current ?? (e.relatedTarget instanceof HTMLElement ? e.relatedTarget : null)
                       beforeCorner.current = null
                       before.current = from && !card.current?.contains(from) ? from : null

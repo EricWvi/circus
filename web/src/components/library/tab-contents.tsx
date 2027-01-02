@@ -3,7 +3,7 @@
 // whether it stays mounted) are in `tab-kinds.ts`.
 
 import { FolderTreeIcon, LayoutGridIcon, PaperclipIcon, SquareTerminalIcon } from "lucide-react"
-import { useId } from "react"
+import { useId, useRef } from "react"
 import { useTranslation } from "react-i18next"
 
 import { useAttachment, useLibraryItem } from "@/api/library-hooks"
@@ -11,9 +11,11 @@ import { fileName } from "@/api/session-files"
 import { useSessionFilesInfo } from "@/components/files/files-info"
 import { isAttachment } from "@/lib/library-refs"
 import type { FilesTreeState, PanelPlace, StoredTab } from "@/lib/tab-panel"
+import { MAX_TERMINALS_PER_SESSION } from "@/api/terminals"
 import { blockerText } from "@/lib/terminal-availability"
 import { cn } from "@/lib/utils"
 
+import { useNewSessionGate } from "@/components/session/new-session-gate"
 import { useTerminalBlocker } from "@/components/terminal/terminal-blocker"
 import { TerminalCard, TerminalStarting } from "@/components/terminal/terminal-new"
 
@@ -129,11 +131,7 @@ export function AttachmentsTabContent({ tab, sessionId, navigate }: TabContentPr
  * tab into it; a terminal's card first shows the terminal starting.
  */
 export function NewTabContent({ tab, chooseAttachments, chooseTerminal, chooseFiles }: TabContentProps<NewTab>) {
-  const { t } = useTranslation()
-  const headingId = useId()
   if (tab.terminalRequest) return <TerminalStarting request={tab.terminalRequest} directory={tab.terminalDirectory} />
-  const card =
-    "flex h-20 min-w-0 flex-col items-start justify-between rounded-lg border p-3 text-left text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
   return (
     // In the middle of the tab sideways, and a little above the middle
     // (two parts of the free height over it, three under): dead center
@@ -141,21 +139,77 @@ export function NewTabContent({ tab, chooseAttachments, chooseTerminal, chooseFi
     // below the group without taking room, so the group is placed by its
     // heading and cards and the line moves nothing.
     <div className="grid h-full min-h-0 grid-rows-[2fr_auto_3fr] justify-items-center overflow-auto p-4">
-    <section aria-labelledby={headingId} className="relative row-start-2 flex w-full max-w-md flex-col gap-2" data-new-tab>
+      <OpenCards single className="row-start-2" chooseTerminal={chooseTerminal} chooseFiles={chooseFiles} chooseAttachments={chooseAttachments} />
+    </div>
+  )
+}
+
+/**
+ * The group of cards that open a tab: "Terminal", "Files" and
+ * "Attachments", under the heading "Open", and the line under them that
+ * says why one is disabled (it hangs below the group, taking no room). A
+ * new tab's, and the new session page's above its composer: there the
+ * cards first make the project's draft (`NewSessionGate`), and the
+ * terminal's card asks for a terminal the tab it opens starts. While the
+ * draft is being made, a card pressed again does nothing and another card
+ * waits for the same draft, so each press opens one tab; `single` (a new
+ * tab, which turns into what it opens): the first press alone counts.
+ */
+export function OpenCards({
+  className,
+  single = false,
+  chooseTerminal,
+  chooseFiles,
+  chooseAttachments,
+}: {
+  className?: string
+  single?: boolean
+  chooseTerminal: (request: string) => void
+  chooseFiles: () => void
+  chooseAttachments: () => void
+}) {
+  const { t } = useTranslation()
+  const headingId = useId()
+  const gate = useNewSessionGate()
+  const card =
+    "flex h-20 min-w-0 flex-col items-start justify-between rounded-lg border p-3 text-left text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+  // The cards waiting for the draft being made.
+  const waiting = useRef(new Set<string>())
+  // With a draft, the choice at once; before it, once it is made.
+  const gated = (name: string, choose: () => void) => {
+    if (!gate || gate.current() !== null) return choose()
+    if (waiting.current.has(name) || (single && waiting.current.size > 0)) return
+    waiting.current.add(name)
+    void gate
+      .ensure()
+      .then((draft) => {
+        if (draft !== null) choose()
+      })
+      .finally(() => waiting.current.delete(name))
+  }
+  const attachmentsEnabled = !gate?.blocker
+  return (
+    <section aria-labelledby={headingId} className={cn("relative flex w-full max-w-md flex-col gap-2", className)} data-new-tab>
       <h2 id={headingId} className="text-xs font-medium text-muted-foreground">
         {t("tabPanel.open")}
       </h2>
       <div className="grid grid-cols-[repeat(auto-fit,minmax(8rem,1fr))] gap-2">
-        <TerminalCard className={card} onChoose={chooseTerminal} />
-        <FilesCard className={card} onChoose={chooseFiles} />
-        <button type="button" className={cn(card, "cursor-pointer hover:bg-muted")} onClick={chooseAttachments}>
-          <PaperclipIcon className="size-4 text-muted-foreground" aria-hidden />
+        <TerminalCard className={card} onChoose={(request) => gated("terminal", () => chooseTerminal(request))} />
+        <FilesCard className={card} onChoose={() => gated("files", chooseFiles)} />
+        <button
+          type="button"
+          disabled={!attachmentsEnabled}
+          aria-describedby={attachmentsEnabled ? undefined : BLOCKED_LINE_ID}
+          className={cn(card, attachmentsEnabled ? "cursor-pointer hover:bg-muted" : "cursor-not-allowed text-muted-foreground opacity-60")}
+          onClick={() => gated("attachments", chooseAttachments)}
+          data-attachments-card
+        >
+          <PaperclipIcon className={cn("size-4", attachmentsEnabled && "text-muted-foreground")} aria-hidden />
           <span className="truncate">{t("attachments.title")}</span>
         </button>
       </div>
       <BlockedLine />
     </section>
-    </div>
   )
 }
 
@@ -163,8 +217,10 @@ export function NewTabContent({ tab, chooseAttachments, chooseTerminal, chooseFi
 function FilesCard({ className, onChoose }: { className: string; onChoose: () => void }) {
   const { t } = useTranslation()
   const info = useSessionFilesInfo()
-  if (!info) return null
-  const enabled = info.blocker === null
+  const gate = useNewSessionGate()
+  // The new session page's before its draft: the card is there, for the draft it makes.
+  if (!info && !gate) return null
+  const enabled = gate ? !gate.blocker && !(info === null && gate.offline) && (info?.blocker ?? null) === null : info!.blocker === null
   return (
     <button
       type="button"
@@ -190,14 +246,32 @@ function FilesCard({ className, onChoose }: { className: string; onChoose: () =>
 function BlockedLine() {
   const { t } = useTranslation()
   const terminal = useTerminalBlocker()
-  const files = useSessionFilesInfo()?.blocker ?? null
-  const text = files ? t(`tabPanel.blocked.${files}`) : terminal ? blockerText(terminal) : null
+  const info = useSessionFilesInfo()
+  const gate = useNewSessionGate()
+  // Before the new session page's draft: its device offline is the draft's.
+  const files = info?.blocker ?? (gate?.offline && info === null ? "offline" : null)
+  // What keeps every card from the draft comes first; "loading" is brief and says nothing.
+  const blocker = gate?.blocker ?? null
+  const text =
+    blocker !== null
+      ? blocker === "loading"
+        ? null
+        : t(`tabPanel.blocked.${blocker}`)
+      : files
+        ? // The new session page has no session yet: its words are about the chosen location.
+          t(gate && files === "offline" ? "tabPanel.blocked.locationOffline" : gate && files === "folder" ? "tabPanel.blocked.locationFolder" : `tabPanel.blocked.${files}`)
+        : terminal
+          ? gate && terminal === "limit"
+            ? t("tabPanel.blocked.newLimit", { count: MAX_TERMINALS_PER_SESSION })
+            : blockerText(terminal)
+          : null
   return (
     <p
       id={BLOCKED_LINE_ID}
       className="absolute inset-x-0 top-full mt-2 min-h-10 text-sm text-muted-foreground"
       data-terminal-blocked={terminal ?? undefined}
       data-files-blocked={files ?? undefined}
+      data-draft-blocked={blocker ?? undefined}
     >
       {text}
     </p>

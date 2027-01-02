@@ -74,6 +74,10 @@ line), and these commands:
 | `terminalbusy` | One terminal in `web-vite` running `sleep`: closing it asks first |
 | `terminalfail` | CreateTerminal fails as a device that couldn't start the shell (`TERMINAL_START_FAILED`, "fork/exec /bin/zsh: no such file or directory") |
 | `terminalhang` | CreateTerminal never answers: the tab stays "Starting" |
+| `draft` | circus's draft session at devbox with one terminal: the new session page finds it (see [Drafts](sessions.md#drafts)) |
+| `draftbusy` | The same draft, its terminal running `sleep`: switching the location names it |
+| `draftfull` | The same draft with eight terminals: the Terminal card is disabled |
+| `draftoffline` | toolbox's draft session at eric-win (offline) with one terminal: switching the location says it couldn't be checked |
 
 The states panel's API failure switch takes the terminal calls too
 (`mockFail=terminals.createTerminal:unavailable`,

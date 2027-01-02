@@ -11,22 +11,32 @@ import { useTranslation } from "react-i18next"
 import { Button } from "@/components/ui/button"
 import { startFailureText } from "@/lib/terminal-availability"
 import { cn } from "@/lib/utils"
+import { randomUuid } from "@/lib/uuid"
 import { useTerminalManager, useTerminals } from "@/state/use-terminals"
 
 import { BLOCKED_LINE_ID } from "@/components/library/tab-panel-context"
+import { useNewSessionGate } from "@/components/session/new-session-gate"
 
 import { sizeIn, useStartTerminal } from "./start-terminal"
 import { useTerminalBlocker } from "./terminal-blocker"
 import { useTerminalSession } from "./terminal-context"
 
-/** The new tab's "Terminal" card: starts a terminal in the session, and the tab becomes it. */
+/**
+ * The new tab's "Terminal" card: starts a terminal in the session, and the
+ * tab becomes it. On the new session page (`NewSessionGate`) it only names
+ * the request: the tab it opens starts the terminal once the draft is there.
+ */
 export function TerminalCard({ className, onChoose }: { className: string; onChoose: (request: string) => void }) {
   const { t } = useTranslation()
   const startTerminal = useStartTerminal()
   const blocker = useTerminalBlocker()
-  const enabled = startTerminal !== null && blocker === null
+  const gate = useNewSessionGate()
+  const enabled = gate
+    ? !gate.blocker && (startTerminal === null ? !gate.offline : blocker === null)
+    : startTerminal !== null && blocker === null
   const choose = (event: MouseEvent<HTMLButtonElement>) => {
-    if (startTerminal) onChoose(startTerminal(event.currentTarget))
+    if (gate) onChoose(`term-${randomUuid()}`)
+    else if (startTerminal) onChoose(startTerminal(event.currentTarget))
   }
   return (
     <button

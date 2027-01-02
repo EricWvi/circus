@@ -14,6 +14,15 @@ its state in [src/lib/tab-panel.ts](../../src/lib/tab-panel.ts), and the
 kinds of tab in
 [src/components/library/tab-kinds.ts](../../src/components/library/tab-kinds.ts).
 
+A project's new session page has the panel too, as the full view's row in
+a "new session" form: its tabs are those of the project's draft session,
+an ordinary session row of the server that holds them until the first
+message (see [The new session page](new-session.md)). What this page says
+of a session's panel, tabs and terminals holds for a draft's, by its
+session id. The panel is the element of a layout route over both pages
+(`SessionFrame`), so it stays as it is when the first message makes the
+draft that session.
+
 ## The panel
 
 - **Where**: on the right of the session's page, as tall as the page. Its
@@ -184,6 +193,11 @@ with one tab, "Close tabs to the right" on the last tab).
   cards are disabled it is for the same reason, and the line says it once
   for both ("This session is archived, so it can't open a terminal or its
   files.").
+  The same group stands above the new session page's composer (its pinned
+  tab's content); there, and in the new tabs of its row, the cards first
+  make the project's draft, and two reasons come before the others, for
+  every card: the project has no usable location, or no model is offered
+  (see [The new session page](new-session.md#the-page-without-tabs)).
 
 The panes have no close buttons of their own: a tab closes by its close
 button. Their titles and other controls stay.
@@ -341,7 +355,9 @@ which tab is selected.
 Leaving a session and coming back, or reloading the page, finds it as it
 was. This browser keeps it (`localStorage`, under `circus.tabPanel`) for the
 200 sessions opened most recently; past that, the session opened least
-recently is dropped. A panel with nothing in it is not kept. A kept preview
+recently is dropped. A panel with nothing in it is not kept. A draft's panel is kept by its
+session id, read as the full view's, and forgotten when the draft is
+deleted (see [The new session page](new-session.md#what-is-stored)). A kept preview
 whose item is gone shows the failure that the preview shows for it. A Files
 tab keeps which directories are expanded (the 200 expanded last), the row
 that has its focus, its scroll and its search (whether it is on, the
@@ -460,7 +476,8 @@ confirm-before-closing paths with a made-up kind.
   (`fullView`; the full view has the entry `tabs.fullView`), attachments,
   and a phone (open it 390px wide); terminals have the entry
   `tabs.terminal` (closing several while a program runs: `busySeveral`),
-  files `tabs.files` (a Files tab's menu with Refresh: `menu`; a file's
+  the new session page's tabs `tabs.newSession` (see [The new session
+  page](new-session.md#checking-it)), files `tabs.files` (a Files tab's menu with Refresh: `menu`; a file's
   text with the find box open and its matches marked: `find`; Show in
   Files: `showInFiles`), and `library.preview` a Library file with the
   find box open (`find`).

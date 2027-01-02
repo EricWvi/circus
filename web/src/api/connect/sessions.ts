@@ -162,6 +162,7 @@ export function toSummary(session: ProtoSession): SessionSummary {
     name: session.name,
     parentSessionId: session.parentSessionId,
     ...(session.agent ? { agentInfo: toAgentInfo(session.agent) } : {}),
+    ...(session.draft ? { draft: true } : {}),
   }
 }
 
@@ -271,6 +272,7 @@ export function createConnectSessions(transport: Transport): SessionService {
           locationIndex: req.locationIndex,
           clientRequestId: req.clientRequestId,
           orchestrator: req.orchestrator ?? false,
+          draftSessionId: req.draftSessionId,
           // The agent is left unspecified: the server derives it from the model.
           config: {
             model: req.model,
@@ -282,6 +284,20 @@ export function createConnectSessions(transport: Transport): SessionService {
         return toDetails(res.session, "CreateSession")
       }),
     getSession: (req) => call(async () => toDetails(await client.getSession(req), "GetSession")),
+    getDraftSession: (req) =>
+      call(async () => {
+        const res = await client.getDraftSession({ projectId: req.projectId })
+        return res.session ? toDetails(res.session, "GetDraftSession") : null
+      }),
+    createDraftSession: (req) =>
+      call(async () => {
+        const res = await client.createDraftSession({ projectId: req.projectId, locationIndex: req.locationIndex, model: req.model })
+        return { session: toDetails(res.session, "CreateDraftSession"), existing: res.existing }
+      }),
+    moveDraftSession: (req) =>
+      call(async () =>
+        toDetails((await client.moveDraftSession({ sessionId: req.sessionId, locationIndex: req.locationIndex })).session, "MoveDraftSession"),
+      ),
     sendMessage: (req) =>
       call(async () => {
         const res = await client.sendMessage({
@@ -316,6 +332,7 @@ export function createConnectSessions(transport: Transport): SessionService {
           void (await client.deleteSession({
             sessionId: req.sessionId,
             discardLedgerChanges: req.discardLedgerChanges ?? false,
+            draftOnly: req.draftOnly ?? false,
           })),
       ),
     recoverSession: (req) =>

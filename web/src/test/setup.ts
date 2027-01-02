@@ -4,6 +4,7 @@ import { initI18n } from "@/i18n/i18n"
 import { resetServerClock } from "@/lib/server-clock"
 import { dropAllSearches } from "@/components/files/search-kept"
 import { resetPanelSidebar } from "@/components/library/panel-sidebar"
+import { DRAFT_HINTS_KEY } from "@/lib/draft-hint"
 import { TAB_PANEL_STORAGE_KEY } from "@/lib/tab-panel"
 import { DRAFTS_STORAGE_KEY } from "@/state/composer-drafts"
 import { sessionWatches } from "@/state/session-watch-cache"
@@ -30,6 +31,7 @@ afterEach(() => {
   if (typeof localStorage === "undefined") return
   localStorage.removeItem(DRAFTS_STORAGE_KEY)
   localStorage.removeItem(TAB_PANEL_STORAGE_KEY)
+  localStorage.removeItem(DRAFT_HINTS_KEY)
   resetPanelSidebar()
   // Nor do a Files tab's search results, kept in the page's memory while the tab isn't shown.
   dropAllSearches()

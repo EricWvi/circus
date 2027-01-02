@@ -179,6 +179,14 @@ const TAB_KINDS: Kinds = {
 /** A tab's kind. */
 export const kindOf = (tab: PanelTab): TabKind<PanelTab> => TAB_KINDS[tab.kind] as TabKind<PanelTab>
 
+/**
+ * Whether what a tab shows is of the session's location (its device and
+ * folder): a terminal (starting, or not listed yet too), the Files tab, a
+ * file's. Moving the new session page's draft elsewhere closes them.
+ */
+export const usesLocation = (tab: PanelTab) =>
+  tab.kind === "terminal" || tab.kind === "pending" || tab.kind === "files" || tab.kind === "file" || (tab.kind === "new" && tab.terminalRequest !== undefined)
+
 export interface SuppliedTabs {
   tabs: readonly SuppliedTab[]
   /**
@@ -196,11 +204,11 @@ export interface SuppliedTabs {
 }
 
 /** The tabs supplied for a session: its terminals, in creation order. */
-export function useSuppliedTabs(sessionId: string): SuppliedTabs {
+export function useSuppliedTabs(sessionId: string | null): SuppliedTabs {
   // Terminals are there only where the page has a terminal session (a main
-  // session's page, from its first render).
+  // session's page, from its first render; the new session page's draft).
   const session = useTerminalSession()
-  const active = session?.sessionId === sessionId
+  const active = sessionId !== null && session?.sessionId === sessionId
   const terminals = useSessionTerminals(active ? sessionId : null)
   const snapshot = useTerminals()
   const { creations, listed, unavailable } = snapshot

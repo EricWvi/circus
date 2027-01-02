@@ -8,6 +8,7 @@ import { memoryEdges } from "@/mock/memory"
 
 import type { MockBackendOptions } from "./backend"
 import { addAttachmentsDemo } from "./attachments-demo"
+import { addDraftDemo, addOfflineDraftDemo, busyDraftTerminal, draftTerminal, fullDraftTerminals, offlineDraftTerminal } from "./drafts-demo"
 import { addApprovalsDemo, addNotesDemo, addSettingsDemo, addStepErrorsDemo, addTurnErrorsDemo, addViewFullDemo } from "./conversation-seeds"
 import {
   addAgentEdgesDemo,
@@ -136,6 +137,11 @@ export const MOCK_PRESETS = {
   terminalbusy: { options: () => ({ terminalSeeds: busyTerminal() }) },
   terminalfail: { options: () => ({ terminalStart: "fail" as const }) },
   terminalhang: { options: () => ({ terminalStart: "hang" as const }) },
+  // circus's draft (drafts-demo.ts): the new session page finds it with a terminal, at devbox.
+  draft: { apply: addDraftDemo, options: () => ({ terminalSeeds: draftTerminal() }) },
+  draftbusy: { apply: addDraftDemo, options: () => ({ terminalSeeds: busyDraftTerminal() }) },
+  draftfull: { apply: addDraftDemo, options: () => ({ terminalSeeds: fullDraftTerminals() }) },
+  draftoffline: { apply: addOfflineDraftDemo, options: () => ({ terminalSeeds: offlineDraftTerminal() }) },
   // The devices' file searches (session-files.ts): no ripgrep, or never in time.
   nosearch: { options: () => ({ fileSearch: "unavailable" as const }) },
   searchtimeout: { options: () => ({ fileSearch: "timeout" as const }) },

@@ -721,6 +721,21 @@ export const en = {
     allSessions: "All sessions",
     startPlaceholder: "Start a session (Shift+Enter for a new line)",
     creatingSession: "Creating session",
+    // Opening the new session page's first tab made its draft, and that failed.
+    tabFailed: "Couldn't open the tab. {{reason}}",
+    // The first message named this page's draft, which is gone: its tabs were closed, or its first message sent, in another window.
+    draftGone: "This page's tabs were closed or sent from another window. Send again to start a new session.",
+    // The first message named this page's draft, which another window moved meanwhile.
+    draftMoved: "The tabs' location was changed in another window, and the location here follows it. Send again.",
+    // Switching the new session page's location while tabs use the current one's folder.
+    switchLocation: {
+      title: "Switch the location?",
+      description: "Switching to {{location}} closes these tabs, as they use the current location's folder:",
+      busy: "a program is running",
+      unknown: "couldn't check for a running program",
+      confirm: "Switch and close",
+      failed: "Couldn't switch the location, so it stays as it was.",
+    },
     location: "Location",
     orchestrator: "Orchestrator",
     orchestratorExplanation:
@@ -2151,6 +2166,16 @@ export const en = {
       archived: "This session is archived, so it can't open a terminal or its files.",
       folder: "The session's folder isn't ready yet.",
       offline: "The session's device is offline.",
+      // The new session page's cards: a tab needs the project's draft, made at a location with a model.
+      noLocation: "This project has no location to open a tab in.",
+      noModel: "No model is available yet, so no tab can be opened.",
+      // The new session page's: the location chosen on its composer is on an offline device.
+      locationOffline: "The chosen location's device is offline.",
+      // The new session page's: the chosen location's default folder is being prepared for its draft.
+      locationFolder: "The chosen location's folder isn't ready yet.",
+      // The new session page's: its tabs have as many terminals as a session may.
+      newLimit_one: "The new session already has {{count}} terminal, the most it can have.",
+      newLimit_other: "The new session already has {{count}} terminals, the most it can have.",
     },
   },
   // The Files tab: the session's working directory on its device, and its files, read only.

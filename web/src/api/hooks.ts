@@ -17,6 +17,7 @@ import { useEffect, useRef } from "react"
 import { useShowNotice } from "@/components/notice-context"
 import { i18n } from "@/i18n/i18n"
 import { agentBusy, agentOf } from "@/lib/agents"
+import { rememberDraft } from "@/lib/draft-hint"
 import type { SessionSettingsChange } from "@/lib/session-settings"
 import { sessionWatches } from "@/state/session-watch-cache"
 
@@ -1607,6 +1608,111 @@ export function useDeleteProject() {
   })
 }
 
+/** The project's draft became a session (its first message): the project has none now. */
+export function forgetPromotedDraft(queryClient: QueryClient, projectId: string) {
+  queryClient.setQueryData(queryKeys.draftSession(projectId), null)
+  rememberDraft(projectId, null)
+}
+
+/** Caches a draft as a session too, so what reads it by its id (the panel) has it at once. */
+function cacheDraft(queryClient: QueryClient, projectId: string, draft: SessionDetails | null, readSentAtMs = Date.now()) {
+  if (draft) queryClient.setQueryData(queryKeys.session(draft.sessionId), { ...draft, readSentAtMs })
+  queryClient.setQueryData(queryKeys.draftSession(projectId), draft)
+  rememberDraft(projectId, draft?.sessionId ?? null)
+}
+
+/** How the project's draft is read: `useDraftSession`, and `readDraft` for what must wait for it. */
+function draftQuery(client: CircusClient, queryClient: QueryClient, projectId: string) {
+  return {
+    queryKey: queryKeys.draftSession(projectId),
+    queryFn: async () => {
+      const readSentAtMs = Date.now()
+      const draft = await client.sessions.getDraftSession({ projectId })
+      if (draft) queryClient.setQueryData(queryKeys.session(draft.sessionId), { ...draft, readSentAtMs })
+      rememberDraft(projectId, draft?.sessionId ?? null)
+      return draft
+    },
+    gcTime: Infinity,
+  }
+}
+
+/**
+ * The project's draft (see `SessionService.getDraftSession`), null when it
+ * has none. Its folder, while prepared, is told by its stream (the panel's
+ * shell watches it), not by reading it again.
+ */
+export function useDraftSession(projectId: string, { enabled = true }: { enabled?: boolean } = {}) {
+  const client = useClient()
+  const queryClient = useQueryClient()
+  return useQuery({ ...draftQuery(client, queryClient, projectId), enabled })
+}
+
+/** The project's draft as cached, or once the read in flight (or a new one) has answered. */
+export function readDraft(client: CircusClient, queryClient: QueryClient, projectId: string, { fresh = false } = {}) {
+  const options = draftQuery(client, queryClient, projectId)
+  return fresh ? queryClient.fetchQuery({ ...options, staleTime: 0 }) : queryClient.ensureQueryData(options)
+}
+
+/** Creates the project's draft, or gets the one there (`existing`). */
+export function useCreateDraftSession() {
+  const client = useClient()
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (req: { projectId: string; locationIndex: number; model: string }) => client.sessions.createDraftSession(req),
+    onSuccess: ({ session }, { projectId }) => cacheDraft(queryClient, projectId, session),
+  })
+}
+
+/** Moves the project's draft to another of its locations (its terminals end first). */
+export function useMoveDraftSession() {
+  const client = useClient()
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (req: { projectId: string; sessionId: string; locationIndex: number }) =>
+      client.sessions.moveDraftSession({ sessionId: req.sessionId, locationIndex: req.locationIndex }),
+    onSuccess: (session, { projectId }) => cacheDraft(queryClient, projectId, session),
+  })
+}
+
+/**
+ * What deleting the new session page's draft came to: deleted; or it
+ * wasn't there to delete (gone already, or another page made it a session
+ * meanwhile), which leaves the project without a draft all the same.
+ */
+export type DraftDeletion = "deleted" | "gone"
+
+/**
+ * Deletes the project's draft (its last tab closed), only while it is still
+ * a draft (`draftOnly`): a page whose draft another page has sent the first
+ * message of deletes nothing. The project has no draft from the start of
+ * the call, so a tab opened meanwhile waits and makes a new one.
+ */
+export function useDeleteDraftSession() {
+  const client = useClient()
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async (req: { projectId: string; sessionId: string }): Promise<DraftDeletion> => {
+      // At once: no page reads the draft being deleted as the project's.
+      cacheDraft(queryClient, req.projectId, null)
+      try {
+        await client.sessions.deleteSession({ sessionId: req.sessionId, draftOnly: true })
+        return "deleted"
+      } catch (error) {
+        if (isApiError(error, "not_found") || isApiError(error, "failed_precondition")) return "gone"
+        throw error
+      }
+    },
+    onSuccess: (outcome, { sessionId }) => {
+      void queryClient.cancelQueries({ queryKey: queryKeys.session(sessionId) })
+      // Deleted, it leaves the cache; a session now, it is read afresh where it shows.
+      if (outcome === "deleted") queryClient.removeQueries({ queryKey: queryKeys.session(sessionId) })
+      else void queryClient.invalidateQueries({ queryKey: queryKeys.session(sessionId) })
+    },
+    // It may still be there: read the project's draft again.
+    onError: (_error, { projectId }) => void queryClient.invalidateQueries({ queryKey: queryKeys.draftSession(projectId) }),
+  })
+}
+
 export function useCreateSession() {
   const client = useClient()
   const queryClient = useQueryClient()
@@ -1622,6 +1728,9 @@ export function useCreateSession() {
       // Put the session into the cache right away, so its page and the
       // lists show it before the refetch lands.
       queryClient.setQueryData(queryKeys.session(session.sessionId), session)
+      // The project's draft is this session now: its new session page has
+      // none, which the panel's shell notes once the session's page shows
+      // (before that, the new session page keeps the draft's tabs as they are).
       const { device: _, cwd: __, readSentAtMs: ___, ...summary } = session
       for (const key of [queryKeys.sessions(), queryKeys.sessions(session.projectId)]) {
         queryClient.setQueryData<SessionSummary[]>(key, (list) => list && [summary, ...list])

@@ -43,6 +43,10 @@ mock 在和服务器相同的客户端接口后面提供 `TerminalService` 和�
 | `terminalbusy` | `web-vite` 里一个正在运行 `sleep` 的终端：关闭它会先询问 |
 | `terminalfail` | CreateTerminal 像设备无法启动 shell 那样失败（`TERMINAL_START_FAILED`，“fork/exec /bin/zsh: no such file or directory”） |
 | `terminalhang` | CreateTerminal 永不回答：标签页一直是“正在启动” |
+| `draft` | circus 在 devbox 的草稿会话，带一个终端：新会话页会找到它（见[草稿会话](sessions.zh.md#草稿会话)） |
+| `draftbusy` | 同一个草稿会话，它的终端正在运行 `sleep`：切换位置时会指出它 |
+| `draftfull` | 同一个草稿会话，带八个终端：“终端”卡片不可用 |
+| `draftoffline` | toolbox 在 eric-win（离线）的草稿会话，带一个终端：切换位置时说明无法确认 |
 
 状态面板的 API 失败开关也作用于终端的调用（`mockFail=terminals.createTerminal:unavailable`、`mockFail=terminals.closeTerminal:internal`），它的会话事件流开关也会像断开会话事件流那样断开终端通道（`mockStream=flaky`：打开四秒后断开，接着三次重连失败；`mockStream=down`：再不恢复），用来查看无法连接的终端在重连时显示的那一行。
 

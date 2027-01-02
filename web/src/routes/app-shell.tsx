@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 
 import { matchPath, Outlet, useLocation, useMatch, useSearchParams } from "react-router"
 
 import { useCurrentUser, useSessionList } from "@/api/hooks"
-import { keepSidebarFor, usePanelSidebar } from "@/components/library/panel-sidebar"
+import { keepSidebarFor, useNewSessionPanel, usePanelSidebar } from "@/components/library/panel-sidebar"
 import { useLibraryItem } from "@/api/library-hooks"
 import { FolderTree } from "@/components/library/folder-tree"
 import { NavDrawer } from "@/components/nav/nav-drawer"
@@ -74,7 +74,9 @@ export function AppShell() {
  * (the user's own toggling keeps it).
  */
 function useSidebarOpen() {
-  const sessionId = useMatch("/p/:projectId/s/:sessionId")?.params.sessionId
+  // A session's page, or a project's new session page with its draft's panel.
+  const newSessionPanel = useNewSessionPanel(useMatch("/p/:projectId/new")?.params.projectId)
+  const sessionId = useMatch("/p/:projectId/s/:sessionId")?.params.sessionId ?? newSessionPanel
   const isMobile = useIsMobile()
   // What the user chose last: a reload finds it.
   const [userOpen, setUserOpen] = useState(keptSidebarState)
