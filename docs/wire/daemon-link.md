@@ -100,8 +100,45 @@ additional queries with `CODE_BUSY`. During shutdown it uses `CODE_SHUTTING_DOWN
 while the link can still send. An empty or mismatched outcome fails the
 pending request. The Web API shares eight in-flight slots per user across
 `MachineService.ListDirectory`, `MachineService.GetGitRemote`, session file
-listings and previews. File searches have a separate allowance of eight
+listings, previews and session Git reads. File searches have a separate allowance of eight
 distinct sessions per user. Both search kinds share that allowance.
+
+### Session Git changes
+
+`session_git_status` and `session_git_diff` both require
+`device_query.session_git`. At handshake the control plane disables this
+feature if the negotiated message or transmission capacity is below
+2.25 MiB. This fits two full text sides and the first batch of hunks,
+and leaves room for 5,000 long renames within 20 messages. The daemon
+also needs that much local queue space to advertise the feature.
+The control plane supplies the session's
+absolute working directory as `root`. `SessionGitStatusQuery` adds
+`summary_only`. `SessionGitDiffQuery` adds a repository-relative `path`
+and `side`. Both share the four device slots and the five-second budget.
+The five seconds cover reading and starting each result part. The control
+plane waits ten seconds in all and sends `CancelDeviceQuery` on cancellation
+or timeout. When a read expires or is canceled, the daemon stops the Git
+process group, releases the slot without waiting for the socket, and skips
+parts that have not started. Once the first frame starts, the link finishes
+that part under its ordinary write limits. The control plane drops late
+or incomplete results.
+
+The results carry `GetSessionGitStatusResponse` or
+`GetSessionGitDiffResponse` directly. A large result uses consecutive
+messages with the same request ID and kind. `git_part` starts at zero
+and increments by one. Each nonfinal message sets `git_more`. Append
+the three lists or the hunks in order. Missing, duplicate or out-of-order
+parts and metadata after the first part fail the request. Each message
+fits the negotiated size, the 4 MiB query limit and the 8192-node limit. The receiver allows at most 20 messages and 42 MiB per read.
+An error discards partial data.
+
+`CODE_GIT_INVALID_PATH`, `CODE_GIT_UNAVAILABLE`, `CODE_GIT_NOT_REPOSITORY`,
+`CODE_GIT_PATH_NOT_CHANGED` and `CODE_GIT_TIMEOUT` give the corresponding
+[Web API reasons](../web-api.md#session-git-changes). When Git refuses
+the checkout because of ownership, both reads return
+`CODE_GIT_UNSAFE_REPOSITORY`. The Web API reports `FAILED_PRECONDITION`
+with `GIT_UNSAFE_REPOSITORY`. Unexpected Git, parsing and file errors use `CODE_GIT_IO` and surface as `INTERNAL`.
+Git diagnostics stay on the device. There are no write queries.
 
 ### Session files
 

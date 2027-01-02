@@ -191,6 +191,7 @@ type Stats struct {
 // per-fragment chunks so every written fragment frees its memory. charged is
 // the part still reserved from the shared send pool.
 type outbound struct {
+	startQueryPart       func() bool // checked once, before writing the first frame
 	terminalID           string
 	inputBytes           int
 	written              chan struct{} // closed after the last frame is written

@@ -6,6 +6,7 @@ import "circus/v1/device.proto";
 import "circus/v1/library.proto";
 import "circus/v1/link.proto";
 import "circus/v1/session_file.proto";
+import "circus/v1/session_git.proto";
 import "circus/v1/terminal.proto";
 
 option go_package = "github.com/EricWvi/circus/gen/go/circus/v1;circusv1";
@@ -547,7 +548,7 @@ message StopSessionJobs {
 // if the link closes before the result arrives, the control plane fails the
 // request. It has no ordering relative to calls, ListJobs or
 // StopSessionJobs and is never a barrier. Unless canceled, the daemon answers every
-// DeviceQuery with one DeviceQueryResult or, for a file preview, a sequence
+// DeviceQuery with one DeviceQueryResult or, for a file preview or Git read, a sequence
 // of chunks carrying the same request_id. Even malformed or unsupported
 // queries get a reply. The control plane sends a query type only to a
 // daemon whose Hello.features lists it.
@@ -562,12 +563,19 @@ message DeviceQuery {
     SessionFileQuery preview_session_file = 13;
     SearchSessionFilesQuery search_session_files = 14;
     SearchSessionFileContentsQuery search_session_file_contents = 15;
+    SessionGitStatusQuery session_git_status = 16;
+    SessionGitDiffQuery session_git_diff = 17;
   }
 }
 
 // DeviceQueryResult answers one DeviceQuery.
 message DeviceQueryResult {
   string request_id = 1;
+  // For device_query.session_git only. Further results with this ID
+  // append changes or hunks in order. Only the first carries metadata.
+  bool git_more = 3;
+  // Zero-based, consecutive within a Git result. A gap or repeat fails the read.
+  uint32 git_part = 4;
   // Exactly one outcome.
   oneof outcome {
     DeviceQueryError error = 2;
@@ -577,10 +585,25 @@ message DeviceQueryResult {
     SessionFilePreview preview_session_file = 13;
     SearchSessionFilesResponse search_session_files = 14;
     SearchSessionFileContentsResponse search_session_file_contents = 15;
+    GetSessionGitStatusResponse session_git_status = 16;
+    GetSessionGitDiffResponse session_git_diff = 17;
   }
 }
 
-// Stops the outstanding search with this request ID on this link.
+// Both Git reads require device_query.session_git. The control plane pins
+// the absolute working directory. Paths are relative to the discovered root.
+message SessionGitStatusQuery {
+  string root = 1;
+  bool summary_only = 2;
+}
+
+message SessionGitDiffQuery {
+  string root = 1;
+  string path = 2;
+  SessionGitSide side = 3;
+}
+
+// Stops the outstanding search or session Git read with this request ID on this link.
 // Ordered after its DeviceQuery. Unknown or completed IDs are ignored.
 message CancelDeviceQuery {
   string request_id = 1;
@@ -649,6 +672,13 @@ message DeviceQueryError {
     // For a pattern compilation error, message carries ripgrep's diagnostic.
     CODE_FILES_INVALID_QUERY = 14;
     CODE_FILES_SEARCH_SUPERSEDED = 15;
+    CODE_GIT_INVALID_PATH = 16;
+    CODE_GIT_UNAVAILABLE = 17;
+    CODE_GIT_NOT_REPOSITORY = 18;
+    CODE_GIT_PATH_NOT_CHANGED = 19;
+    CODE_GIT_TIMEOUT = 20;
+    CODE_GIT_IO = 21;
+    CODE_GIT_UNSAFE_REPOSITORY = 22;
   }
   Code code = 1;
   string message = 2;

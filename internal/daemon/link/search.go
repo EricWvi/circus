@@ -74,9 +74,13 @@ func (c *Client) startSearch(a *connection, q *pb.DeviceQuery) {
 	}()
 }
 
-func (c *Client) cancelSearch(a *connection, id string) {
+func (c *Client) cancelDeviceQuery(a *connection, id string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if cancel := a.gitReads[id]; cancel != nil {
+		cancel()
+		return
+	}
 	for _, job := range c.searches {
 		if job.link == a && job.id == id {
 			job.cancel(nil)

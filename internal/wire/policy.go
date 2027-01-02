@@ -19,6 +19,12 @@ const FeatureListDirectory = "device_query.list_directory"
 const FeatureGitRemote = "device_query.git_remote"
 
 const (
+	FeatureSessionGit    = "device_query.session_git"
+	MaxSessionGitChanges = 5000
+	MaxSessionGitContent = 1 << 20
+	// Three context lines on each side separate successive hunks by
+	// at least seven unchanged lines, even for single-byte lines.
+	MaxSessionGitHunks               = MaxSessionGitContent/7 + 1
 	FeatureListSessionFiles          = "device_query.list_session_files"
 	FeaturePreviewSessionFile        = "device_query.preview_session_file"
 	FeatureSearchSessionFiles        = "device_query.search_session_files"
@@ -42,6 +48,12 @@ func ValidSessionFilePath(path string, list bool) bool {
 		path = strings.TrimPrefix(path, "/")
 	}
 	return path == "" || path != "." && fs.ValidPath(path)
+}
+
+// ValidSessionGitDiff requires a file relative to the repository root.
+func ValidSessionGitDiff(path string, side circusv1.SessionGitSide) bool {
+	return path != "" && ValidSessionFilePath(path, true) &&
+		(side == circusv1.SessionGitSide_SESSION_GIT_SIDE_STAGED || side == circusv1.SessionGitSide_SESSION_GIT_SIDE_UNSTAGED)
 }
 
 // FileSearchInputError validates the same single-line input at both ends
@@ -102,6 +114,8 @@ func HelloFeatures(features []string) map[string]struct{} {
 // DeviceQueryFeature returns the capability required by a recognized query.
 func DeviceQueryFeature(q *circusv1.DeviceQuery) string {
 	switch {
+	case q.GetSessionGitStatus() != nil || q.GetSessionGitDiff() != nil:
+		return FeatureSessionGit
 	case q.GetSearchSessionFiles() != nil:
 		return FeatureSearchSessionFiles
 	case q.GetSearchSessionFileContents() != nil:

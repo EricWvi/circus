@@ -71,6 +71,7 @@ import (
 	"net/http"
 	"os"
 	"runtime"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -179,6 +180,7 @@ type connection struct {
 	welcomeMono     time.Time
 	welcomeServerMs int64
 	rawFileSlots    chan struct{}
+	gitReads        map[string]context.CancelFunc // guarded by Client.mu
 }
 
 // fail asks serve to close the connection. It never blocks, so it may run
@@ -363,6 +365,9 @@ func New(o Options) (*Client, error) {
 		})
 	}
 	c.features = helloFeatures(d.Tools)
+	if o.Wire.MaxQueuedBytes > 0 && o.Wire.MaxQueuedBytes < wire.MinSessionGitBytes {
+		c.features = slices.DeleteFunc(c.features, func(feature string) bool { return feature == wire.FeatureSessionGit })
+	}
 	if o.Service {
 		c.features = append(c.features, wire.FeatureMachineUpdate)
 	}
@@ -383,7 +388,7 @@ func New(o Options) (*Client, error) {
 // the device calls whose tools are registered.
 func helloFeatures(tools []daemon.Tool) []string {
 	features := []string{wire.FeatureListDirectory, wire.FeatureGitRemote, wire.FeatureListSessionFiles, wire.FeaturePreviewSessionFile,
-		wire.FeatureSearchSessionFiles, wire.FeatureSearchSessionFileContents}
+		wire.FeatureSearchSessionFiles, wire.FeatureSearchSessionFileContents, wire.FeatureSessionGit}
 	for _, tool := range tools {
 		if tool == nil {
 			continue
@@ -724,7 +729,7 @@ func (c *Client) reader(a *connection) (time.Duration, error) {
 		case *circusv1.DaemonDownlink_DeviceQuery:
 			c.deviceQuery(a, p.DeviceQuery)
 		case *circusv1.DaemonDownlink_CancelDeviceQuery:
-			c.cancelSearch(a, p.CancelDeviceQuery.GetRequestId())
+			c.cancelDeviceQuery(a, p.CancelDeviceQuery.GetRequestId())
 		case *circusv1.DaemonDownlink_ScanNativeMemory:
 			c.scanNativeMemory(a, p.ScanNativeMemory)
 		case *circusv1.DaemonDownlink_RawFile:

@@ -248,6 +248,9 @@ func (h *handler) serve(ctx context.Context, p *peer, principal auth.Principal, 
 	p.library = newLibraryPeer(ctx, link, p.cancel, opts.MaxFragmentBytes)
 	p.info = info
 	p.features = wire.HelloFeatures(hello.Features)
+	if !wire.SessionGitFits(opts) {
+		delete(p.features, wire.FeatureSessionGit)
+	}
 	p.queries = make(map[string]pendingQuery)
 	if h.closed {
 		h.mu.Unlock()

@@ -111,7 +111,8 @@ ListDevices 和 ListWorkers 携带 `os_user` 和 `machine_duplicate`。
 `device_query.list_directory`，在接受 git remote 查询时声明
 `device_query.git_remote`，在接受会话目录列表和文件预览查询时分别声明
 `device_query.list_session_files` 和 `device_query.preview_session_file`，在接受文件名和内容搜索时分别声明
-`device_query.search_session_files` 和 `device_query.search_session_file_contents`，在运行 `prepare_workspace` 和 `remove_workspace`
+`device_query.search_session_files` 和 `device_query.search_session_file_contents`，在接受 Git 状态和单个文件差异查询时声明
+`device_query.session_git`，在运行 `prepare_workspace` 和 `remove_workspace`
 设备调用时声明 `device_call.prepare_workspace` 和 `device_call.remove_workspace`
 （见“工作区准备”）。
 任一角色在作为已安装的用户服务运行（daemon 以 `circus daemon --service` 启动，
@@ -456,6 +457,8 @@ worker 链路的关闭和撤销会中止连接。
 | `JobSnapshot.jobs` 元素 | 4096（`MaxSnapshotJobs`） |
 | `ListDirectoryResult.entries` 元素 | 1000（`MaxDirectoryEntries`） |
 | `ListSessionFilesResponse.entries` 元素 | 5000（`MaxSessionFileEntries`） |
+| `SessionGitStatus.conflicts`、`SessionGitStatus.staged`、`SessionGitStatus.unstaged` | 每组 5000，整个结果合计最多 5000 |
+| `GetSessionGitDiffResponse.hunks` | 每条消息 8186 |
 | `SearchSessionFilesResponse.paths` | 200 |
 | `SearchSessionFileContentsResponse.files` | 200 |
 | `SessionFileContentMatches.lines` | 2000 |

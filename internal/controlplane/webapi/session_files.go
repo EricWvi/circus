@@ -71,6 +71,10 @@ var (
 )
 
 func (s *Service) sessionFileTarget(ctx context.Context, userID, id string) (device, root string, failure *fileFailure) {
+	return s.sessionReadTarget(ctx, userID, id, "FILES_")
+}
+
+func (s *Service) sessionReadTarget(ctx context.Context, userID, id, prefix string) (device, root string, failure *fileFailure) {
 	sess, err := s.st.GetSessionIncludingDraft(ctx, id, s.now().UnixMilli())
 	if err != nil && !errors.Is(err, store.ErrNotFound) {
 		return "", "", &filesInternal
@@ -79,18 +83,18 @@ func (s *Service) sessionFileTarget(ctx context.Context, userID, id string) (dev
 		return "", "", &fileFailure{connect.CodeNotFound, "NOT_FOUND"}
 	}
 	if sess.ParentSessionID != "" {
-		return "", "", &fileFailure{connect.CodeInvalidArgument, "FILES_MAIN_SESSION_ONLY"}
+		return "", "", &fileFailure{connect.CodeInvalidArgument, prefix + "MAIN_SESSION_ONLY"}
 	}
 	if sess.ArchivedAt != 0 {
-		return "", "", &fileFailure{connect.CodeFailedPrecondition, "FILES_SESSION_ARCHIVED"}
+		return "", "", &fileFailure{connect.CodeFailedPrecondition, prefix + "SESSION_ARCHIVED"}
 	}
 	online, err := s.online(ctx, userID)
 	if err != nil || !online[sess.DeviceID] {
-		return "", "", &filesOffline
+		return "", "", &fileFailure{connect.CodeUnavailable, prefix + "DEVICE_OFFLINE"}
 	}
 	root, ready := sessions.ReadyDirectory(ctx, s.st, sess)
 	if !ready {
-		return "", "", &fileFailure{connect.CodeFailedPrecondition, "FILES_FOLDER_NOT_READY"}
+		return "", "", &fileFailure{connect.CodeFailedPrecondition, prefix + "FOLDER_NOT_READY"}
 	}
 	return sess.DeviceID, root, nil
 }

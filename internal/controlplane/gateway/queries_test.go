@@ -509,3 +509,86 @@ func TestSearchReusesFullLinkSlot(t *testing.T) {
 		}
 	}
 }
+
+func TestSessionGitQueryFeature(t *testing.T) {
+	h := newQueryHarness(t)
+	ctx := wait.Ctx(t)
+	status := &circusv1.DeviceQuery{Query: &circusv1.DeviceQuery_SessionGitStatus{SessionGitStatus: &circusv1.SessionGitStatusQuery{Root: "/work"}}}
+	diff := &circusv1.DeviceQuery{Query: &circusv1.DeviceQuery_SessionGitDiff{SessionGitDiff: &circusv1.SessionGitDiffQuery{Root: "/work", Path: "file", Side: circusv1.SessionGitSide_SESSION_GIT_SIDE_STAGED}}}
+	h.connect(t, "no-changes", []string{wire.FeatureGitRemote, wire.FeatureListSessionFiles})
+	for _, q := range []*circusv1.DeviceQuery{status, diff} {
+		if _, err := h.handler.Query(ctx, "d", q); !errors.Is(err, gateway.ErrQueryUnsupported) {
+			t.Fatalf("missing feature: %v", err)
+		}
+	}
+	l := h.connect(t, "changes", []string{wire.FeatureSessionGit})
+	for _, q := range []*circusv1.DeviceQuery{status, diff} {
+		done := make(chan finishedQuery, 1)
+		go func() {
+			result, err := h.handler.Query(ctx, "d", q)
+			done <- finishedQuery{result, err}
+		}()
+		msg, err := l.Receive(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		id := msg.(*circusv1.DaemonDownlink).GetDeviceQuery().RequestId
+		sendQueryResult(t, l, &circusv1.DeviceQueryResult{RequestId: id, GitMore: true, Outcome: &circusv1.DeviceQueryResult_SessionGitStatus{SessionGitStatus: &circusv1.GetSessionGitStatusResponse{Status: &circusv1.SessionGitStatus{Repository: true, StagedCount: 1}}}})
+		if q == diff {
+			if reply := wait.Recv(t, done); reply.err == nil {
+				t.Fatal("diff accepted status")
+			}
+			continue
+		}
+		sendQueryResult(t, l, &circusv1.DeviceQueryResult{RequestId: id, GitPart: 1, Outcome: &circusv1.DeviceQueryResult_SessionGitStatus{SessionGitStatus: &circusv1.GetSessionGitStatusResponse{Status: &circusv1.SessionGitStatus{Staged: []*circusv1.SessionGitChange{{Path: "file"}}}}}})
+		reply := wait.Recv(t, done)
+		s := reply.result.GetSessionGitStatus().GetStatus()
+		if reply.err != nil || !s.GetRepository() || s.StagedCount != 1 || len(s.Staged) != 1 || s.Staged[0].Path != "file" || reply.result.GitMore {
+			t.Fatal(reply)
+		}
+	}
+}
+
+func TestSessionGitNegotiatedLimit(t *testing.T) {
+	h := newQueryHarness(t, func(cfg *gateway.Config) { cfg.LinkOptions.MaxMessageBytes = 1 << 20 })
+	h.connect(t, "small", []string{wire.FeatureSessionGit})
+	q := &circusv1.DeviceQuery{Query: &circusv1.DeviceQuery_SessionGitStatus{SessionGitStatus: &circusv1.SessionGitStatusQuery{Root: "/work"}}}
+	if _, err := h.handler.Query(wait.Ctx(t), "d", q); !errors.Is(err, gateway.ErrQueryUnsupported) {
+		t.Fatalf("small link: %v", err)
+	}
+}
+
+func TestSessionGitCancellation(t *testing.T) {
+	h := newQueryHarness(t, func(cfg *gateway.Config) { cfg.LinkOptions.MaxMessageBytes = wire.MinSessionGitBytes })
+	l := h.connect(t, "git", []string{wire.FeatureSessionGit})
+	for _, timeout := range []bool{false, true} {
+		ctx, cancel := context.WithCancel(wait.Ctx(t))
+		done := make(chan error, 1)
+		go func() {
+			_, err := h.handler.Query(ctx, "d", &circusv1.DeviceQuery{Query: &circusv1.DeviceQuery_SessionGitStatus{SessionGitStatus: &circusv1.SessionGitStatusQuery{Root: "/work"}}})
+			done <- err
+		}()
+		msg, err := l.Receive(wait.Ctx(t))
+		if err != nil {
+			cancel()
+			t.Fatal(err)
+		}
+		id := msg.(*circusv1.DaemonDownlink).GetDeviceQuery().RequestId
+		want := context.Canceled
+		if timeout {
+			h.clock.Advance(10 * time.Second)
+			want = context.DeadlineExceeded
+		} else {
+			cancel()
+		}
+		err = wait.Recv(t, done)
+		cancel()
+		if !errors.Is(err, want) {
+			t.Fatalf("error %v, want %v", err, want)
+		}
+		msg, err = l.Receive(wait.Ctx(t))
+		if err != nil || msg.(*circusv1.DaemonDownlink).GetCancelDeviceQuery().GetRequestId() != id {
+			t.Fatalf("missing cancellation for %s: %v, %v", id, msg, err)
+		}
+	}
+}

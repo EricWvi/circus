@@ -126,6 +126,7 @@ queries, `device_query.git_remote` when it accepts git remote queries,
 for session directory listings and file previews respectively,
 `device_query.search_session_files` and `device_query.search_session_file_contents`
 for file name and content searches,
+`device_query.session_git` for Git status and single-file diffs,
 and `device_call.prepare_workspace` and `device_call.remove_workspace`
 when it runs the `prepare_workspace` and `remove_workspace` device calls
 (see "Workspace preparation").
@@ -505,6 +506,8 @@ Further size rules:
 | `JobSnapshot.jobs` elements | 4096 (`MaxSnapshotJobs`) |
 | `ListDirectoryResult.entries` elements | 1000 (`MaxDirectoryEntries`) |
 | `ListSessionFilesResponse.entries` elements | 5000 (`MaxSessionFileEntries`) |
+| `SessionGitStatus.conflicts`, `SessionGitStatus.staged`, `SessionGitStatus.unstaged` | 5000 each, 5000 combined across the full result |
+| `GetSessionGitDiffResponse.hunks` | 8186 per message |
 | `SearchSessionFilesResponse.paths` | 200 |
 | `SearchSessionFileContentsResponse.files` | 200 |
 | `SessionFileContentMatches.lines` | 2000 |

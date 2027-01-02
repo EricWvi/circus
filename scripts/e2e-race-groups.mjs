@@ -105,6 +105,7 @@ export const groups = {
     "TestLibrary",
     "TestListDirectoryOnDaemon",
     "TestSessionFilesOnDaemon",
+    "TestSessionGitOnDaemon",
     "TestSessionFileTransferOnDaemon",
     "TestSessionSearchOnDaemon",
     "TestSessionSearchBrowserCancel",

@@ -162,6 +162,7 @@ type Config struct {
 // Service implements ProjectService, NotificationService, MachineService, SessionService,
 // ProviderService and LedgerService, and serves LedgerChangesetService.
 type Service struct {
+	circusv1connect.UnimplementedSessionGitServiceHandler
 	revokeTunnelIdentity func(store.PrincipalKind, string)
 
 	st              store.Store
@@ -289,6 +290,10 @@ func (s *Service) Register(mux *http.ServeMux) {
 	mux.Handle(path, withStreamWriter(h, s.writeTimeout))
 	path, h = circusv1connect.NewSessionFileServiceHandler(s, connect.WithReadMaxBytes(maxMachineRequestBytes),
 		connect.WithSendMaxBytes(maxSessionFileResponseBytes), connect.WithInterceptors(s.interceptor))
+	mux.Handle(path, withStreamWriter(h, s.writeTimeout))
+	// A rename can carry two 4096-byte paths with sixfold JSON escaping.
+	path, h = circusv1connect.NewSessionGitServiceHandler(s, connect.WithReadMaxBytes(maxSessionRequestBytes),
+		connect.WithSendMaxBytes(5000*(2*4096*6+256)+(1<<20)), connect.WithInterceptors(s.interceptor, connect.UnaryInterceptorFunc(requireGitUser)))
 	mux.Handle(path, withStreamWriter(h, s.writeTimeout))
 	s.registerLedger(mux)
 	s.registerMemory(mux)

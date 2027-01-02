@@ -37,16 +37,17 @@ func (l *Link) Send(ctx context.Context, m proto.Message) error {
 	return l.send(ctx, m, class, key, written)
 }
 
-// SendPreviewChunk waits for the socket write so one preview cannot fill
-// the shared send queue. Use the ordinary query ordering key and budget.
-func (l *Link) SendPreviewChunk(ctx context.Context, result *circusv1.DeviceQueryResult) error {
+// SendQueryChunk waits for the socket write so one query cannot fill
+// the shared send queue. An optional start check can skip an expired
+// part. The caller can stop waiting while the writer finishes the part.
+func (l *Link) SendQueryChunk(ctx context.Context, result *circusv1.DeviceQueryResult, start func() bool) error {
 	m := &circusv1.DaemonUplink{Payload: &circusv1.DaemonUplink_DeviceQueryResult{DeviceQueryResult: result}}
 	class, key, err := classify(m)
 	if err != nil {
 		return err
 	}
 	written := make(chan struct{})
-	if err := l.send(ctx, m, class, key, written); err != nil {
+	if err := l.sendIf(ctx, m, class, key, written, start); err != nil {
 		return err
 	}
 	select {
@@ -95,6 +96,10 @@ func (l *Link) SendAttachmentTransferReply(ctx context.Context, transferID strin
 }
 
 func (l *Link) send(ctx context.Context, m proto.Message, class Class, orderingKey string, written chan struct{}) error {
+	return l.sendIf(ctx, m, class, orderingKey, written, nil)
+}
+
+func (l *Link) sendIf(ctx context.Context, m proto.Message, class Class, orderingKey string, written chan struct{}, start func() bool) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -164,7 +169,11 @@ func (l *Link) send(ctx context.Context, m proto.Message, class Class, orderingK
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if name == "session_reply" || name == "models_report" || name == "provider_report" || name == "call_output_wanted" {
+	// A timeout can race a full queue of outstanding results. The
+	// control plane also has a deadline if the notice cannot be queued.
+	up, _ := m.(*circusv1.DaemonUplink)
+	gitTimeout := up.GetDeviceQueryResult().GetError().GetCode() == circusv1.DeviceQueryError_CODE_GIT_TIMEOUT
+	if gitTimeout || name == "session_reply" || name == "models_report" || name == "provider_report" || name == "call_output_wanted" {
 		// Refuse without closing the link. Check before marshaling:
 		// sendMu serializes all additions to the ordinary queue budget.
 		l.mu.Lock()
@@ -185,6 +194,7 @@ func (l *Link) send(ctx context.Context, m proto.Message, class Class, orderingK
 		return fmt.Errorf("%w: %v", ErrTooLarge, err)
 	}
 	out := &outbound{data: data, size: size, class: class, key: strings.Clone(orderingKey), written: written, library: library, tunnelName: name}
+	out.startQueryPart = start
 	if name == "terminal_input" {
 		q := m.(*circusv1.DaemonDownlink).GetTerminalInput()
 		out.terminalID = q.GetTerminalId()
@@ -553,12 +563,19 @@ func (l *Link) write() {
 			data, _ = proto.Marshal(wrap(l.outgoing, "fragment", f))
 			written = len(chunk)
 		}
-		if err := l.conn.WriteMessage(l.ctx, data); err != nil {
-			l.fail(err)
-			return
+		// A partial WebSocket write or an abandoned fragment sequence
+		// would break the entire link. Only skip a part before it starts.
+		skip := m.index == 0 && m.startQueryPart != nil && !m.startQueryPart()
+		if !skip {
+			if err := l.conn.WriteMessage(l.ctx, data); err != nil {
+				l.fail(err)
+				return
+			}
 		}
 		l.mu.Lock()
-		l.stats.FramesWritten++
+		if !skip {
+			l.stats.FramesWritten++
+		}
 		if m.heartbeat {
 			l.stats.HeartbeatsWritten++
 		}
@@ -572,7 +589,7 @@ func (l *Link) write() {
 		}
 		// Progressive release: each written fragment returns its share at once.
 		done := true
-		if m.chunks != nil {
+		if !skip && m.chunks != nil {
 			m.chunks[m.index] = nil
 			m.index++
 			done = int(m.index) == len(m.chunks)
@@ -595,7 +612,7 @@ func (l *Link) write() {
 					l.libraryBusinessFrames = 0
 				}
 			}
-			if m.written != nil {
+			if !skip && m.written != nil {
 				close(m.written)
 			}
 			if !m.heartbeat {

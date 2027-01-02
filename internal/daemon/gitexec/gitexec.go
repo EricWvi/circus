@@ -15,11 +15,16 @@ const maxGitOutput = 64 << 10
 // Output retains a bounded prefix while draining the entire pipe.
 type Output struct {
 	Buffer    bytes.Buffer
+	Limit     int // Zero selects the 64 KiB metadata limit.
 	Truncated bool
 }
 
 func (o *Output) Write(p []byte) (int, error) {
-	keep := min(len(p), maxGitOutput-o.Buffer.Len())
+	limit := o.Limit
+	if limit == 0 {
+		limit = maxGitOutput
+	}
+	keep := min(len(p), limit-o.Buffer.Len())
 	if keep < len(p) {
 		o.Truncated = true
 	}

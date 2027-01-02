@@ -21,6 +21,7 @@ the main thread's circus tools, except issue and agent writes. See
 | Page | What it covers |
 | --- | --- |
 | [files.md](files.md) | Browsing a main session's working directory, access rules and file preview limits |
+| [git.md](git.md) | Git status and single-file diffs for a main session or draft |
 | [terminal.md](terminal.md) | Interactive shells in a session's tab panel: opening one, its life, what a page shows, limits and what is stored. The model has no access to terminals. |
 | [live-output.md](live-output.md) | The output of a running Bash command shown in its tool card: where it comes from in each kind of session, its limits, and that it is display only |
 | [agent-issue.md](agent-issue.md) | Agents, collaboration between main sessions and issues: the orchestrator flag, the Ledger and Issues switch, tools, identity prompts |

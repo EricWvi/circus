@@ -22,6 +22,7 @@ import (
 	"github.com/EricWvi/circus/internal/daemon/jobs"
 	daemonlink "github.com/EricWvi/circus/internal/daemon/link"
 	"github.com/EricWvi/circus/internal/daemon/workspace"
+	"github.com/EricWvi/circus/internal/gitenv"
 	"github.com/EricWvi/circus/internal/wire"
 	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
@@ -554,4 +555,204 @@ func TestBlockedOutsideListingsSharePreviewSlots(t *testing.T) {
 	}
 	send("new-fourth", "preview")
 	wantDeviceQueryError(t, l, "new-fourth", circusv1.DeviceQueryError_CODE_BUSY)
+}
+
+func TestSessionGitTimeout(t *testing.T) {
+	dir := t.TempDir()
+	bin := t.TempDir()
+	sleep, err := exec.LookPath("sleep")
+	requireDirectoryFixture(t, err)
+	t.Setenv("FAKE_GIT_SLEEP", sleep)
+	t.Setenv("PATH", bin)
+	const script = `#!/bin/sh
+"$FAKE_GIT_SLEEP" 3600 &
+printf '%s %s\n' "$$" "$!" > ready
+wait
+`
+	requireDirectoryFixture(t, os.WriteFile(filepath.Join(bin, "git"), []byte(script), 0700))
+	h := start(t, nil, nil)
+	l, _, hello := h.handshake(t)
+	if !slices.Contains(hello.Features, wire.FeatureSessionGit) {
+		t.Fatal(hello.Features)
+	}
+	sendDeviceQuery(t, l, &circusv1.DeviceQuery{RequestId: "status", Query: &circusv1.DeviceQuery_SessionGitStatus{SessionGitStatus: &circusv1.SessionGitStatusQuery{Root: dir}}})
+	var group, child int
+	eventually(t, func() bool { group, child = gitProcessIDs(dir); return group > 0 && child > 0 })
+	h.clk.Advance(5 * time.Second)
+	wantDeviceQueryError(t, l, "status", circusv1.DeviceQueryError_CODE_GIT_TIMEOUT)
+	eventually(t, func() bool { return h.client.DeviceQuerySlotsInUseForTest() == 0 })
+	if err := syscall.Kill(-group, 0); err != syscall.ESRCH {
+		t.Fatalf("git group %d survived: %v", group, err)
+	}
+}
+
+func TestSessionGitBlockedWritesExpire(t *testing.T) {
+	gate := &writeGate{entered: make(chan struct{}), permit: make(chan struct{}), predicate: func(up *circusv1.DaemonUplink) bool {
+		return up.GetDeviceQueryResult().GetRequestId() == "hold"
+	}}
+	h := start(t, nil, func(conn wire.Conn) wire.Conn { gate.Conn = conn; return gate })
+	defer gate.open()
+	l, _, _ := h.handshake(t)
+	dir := t.TempDir()
+	// Hold an unrelated frame so all four Git results are queued and
+	// none has begun writing when the deadline arrives.
+	sendDeviceQuery(t, l, directoryQuery("hold", dir))
+	recv(t, gate.entered)
+	eventually(t, func() bool { return h.client.DeviceQuerySlotsInUseForTest() == 0 })
+	for i := range 4 {
+		sendDeviceQuery(t, l, &circusv1.DeviceQuery{RequestId: fmt.Sprint(i), Query: &circusv1.DeviceQuery_SessionGitStatus{SessionGitStatus: &circusv1.SessionGitStatusQuery{Root: dir}}})
+	}
+	eventually(t, func() bool {
+		return h.client.DeviceQuerySlotsInUseForTest() == 4 && h.client.Stats().Wire.QueuedMessages == 5
+	})
+	h.clk.Advance(5 * time.Second)
+	eventually(t, func() bool { return h.client.DeviceQuerySlotsInUseForTest() == 0 })
+	gate.open()
+	if got := receive(t, l).GetDeviceQueryResult(); got.GetRequestId() != "hold" {
+		t.Fatal(got)
+	}
+	sendDeviceQuery(t, l, directoryQuery("next", dir))
+	seen := map[string]bool{}
+	for range 5 {
+		reply := receive(t, l).GetDeviceQueryResult()
+		if seen[reply.RequestId] {
+			t.Fatalf("duplicate %v", reply)
+		}
+		seen[reply.RequestId] = true
+		if reply.RequestId == "next" {
+			if reply.GetListDirectory() == nil {
+				t.Fatal(reply)
+			}
+		} else if reply.GetError().GetCode() != circusv1.DeviceQueryError_CODE_GIT_TIMEOUT {
+			t.Fatalf("stale response: %v", reply)
+		}
+	}
+	if !seen["next"] {
+		t.Fatal("directory query did not complete")
+	}
+}
+
+func TestCancelSessionGitKillsGroup(t *testing.T) {
+	dir, bin := t.TempDir(), t.TempDir()
+	sleep, err := exec.LookPath("sleep")
+	requireDirectoryFixture(t, err)
+	t.Setenv("FAKE_GIT_SLEEP", sleep)
+	t.Setenv("PATH", bin)
+	requireDirectoryFixture(t, os.WriteFile(bin+"/git", []byte(`#!/bin/sh
+"$FAKE_GIT_SLEEP" 3600 &
+printf '%s %s\n' "$$" "$!" > ready
+wait
+`), 0700))
+	h := start(t, nil, nil)
+	l, _, _ := h.handshake(t)
+	sendDeviceQuery(t, l, &circusv1.DeviceQuery{RequestId: "git", Query: &circusv1.DeviceQuery_SessionGitDiff{SessionGitDiff: &circusv1.SessionGitDiffQuery{Root: dir, Path: "a", Side: circusv1.SessionGitSide_SESSION_GIT_SIDE_UNSTAGED}}})
+	var group, child int
+	eventually(t, func() bool { group, child = gitProcessIDs(dir); return group > 0 && child > 0 })
+	send(t, l, &circusv1.DaemonDownlink{Payload: &circusv1.DaemonDownlink_CancelDeviceQuery{CancelDeviceQuery: &circusv1.CancelDeviceQuery{RequestId: "git"}}})
+	eventually(t, func() bool { return h.client.DeviceQuerySlotsInUseForTest() == 0 })
+	if err := syscall.Kill(-group, 0); err != syscall.ESRCH {
+		t.Fatalf("group %d survived: %v", group, err)
+	}
+	sendDeviceQuery(t, l, directoryQuery("next", dir))
+	if reply := receive(t, l).GetDeviceQueryResult(); reply.RequestId != "next" || reply.GetListDirectory() == nil {
+		t.Fatal(reply)
+	}
+}
+
+func TestSessionGitQueueFeature(t *testing.T) {
+	for _, size := range []int{wire.MinSessionGitBytes - 1, wire.MinSessionGitBytes} {
+		t.Run(fmt.Sprint(size), func(t *testing.T) {
+			h := start(t, func(o *daemonlink.Options) { o.Wire.MaxQueuedBytes = size }, nil)
+			_, _, hello := h.handshake(t)
+			if slices.Contains(hello.Features, wire.FeatureSessionGit) != (size >= wire.MinSessionGitBytes) {
+				t.Fatal(hello.Features)
+			}
+		})
+	}
+}
+
+func TestSessionGitSlowUplink(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	git := func(args ...string) {
+		t.Helper()
+		cmd := exec.CommandContext(t.Context(), "git", args...)
+		cmd.Env = gitenv.WithoutRepository(os.Environ())
+		cmd.Dir = dir
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v %q", args, err, out)
+		}
+	}
+	git("init", "-q", "--template=")
+	old, current := strings.Repeat("a", 1<<20), strings.Repeat("b", 1<<20)
+	requireDirectoryFixture(t, os.WriteFile(dir+"/file", []byte(old), 0600))
+	git("add", "file")
+	git("-c", "maintenance.auto=false", "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-qm", "base")
+	requireDirectoryFixture(t, os.WriteFile(dir+"/file", []byte(current), 0600))
+	for i := range 4999 {
+		name := fmt.Sprintf("%04d%s", i, strings.Repeat("x", 230))
+		requireDirectoryFixture(t, os.WriteFile(filepath.Join(dir, name), nil, 0600))
+	}
+	previewDir := t.TempDir()
+	requireDirectoryFixture(t, os.WriteFile(previewDir+"/small", []byte("preview"), 0600))
+	for _, kind := range []string{"status", "diff"} {
+		for _, stop := range []string{"deadline", "cancel"} {
+			t.Run(kind+"/"+stop, func(t *testing.T) {
+				// Hold the third physical frame of the Git part. The first two
+				// are already in the receiver's reassembly buffer.
+				gate := &writeGate{entered: make(chan struct{}), permit: make(chan struct{}), predicate: func(up *circusv1.DaemonUplink) bool {
+					return up.GetFragment().GetIndex() == 2
+				}}
+				h := start(t, func(o *daemonlink.Options) { o.Wire.MaxMessageBytes = wire.MinSessionGitBytes }, func(conn wire.Conn) wire.Conn { gate.Conn = conn; return gate })
+				defer gate.open()
+				h.opts.MaxMessageBytes = wire.MinSessionGitBytes
+				h.opts.MaxFragmentBytes = wire.DefaultMaxFragmentBytes
+				l, _, _ := h.handshake(t)
+				q := &circusv1.DeviceQuery{RequestId: "git"}
+				if kind == "status" {
+					q.Query = &circusv1.DeviceQuery_SessionGitStatus{SessionGitStatus: &circusv1.SessionGitStatusQuery{Root: dir}}
+				} else {
+					q.Query = &circusv1.DeviceQuery_SessionGitDiff{SessionGitDiff: &circusv1.SessionGitDiffQuery{Root: dir, Path: "file", Side: circusv1.SessionGitSide_SESSION_GIT_SIDE_UNSTAGED}}
+				}
+				sendDeviceQuery(t, l, q)
+				recv(t, gate.entered)
+				h.clk.Advance(4 * time.Second)
+				sendDeviceQuery(t, l, &circusv1.DeviceQuery{RequestId: "preview", Query: &circusv1.DeviceQuery_PreviewSessionFile{PreviewSessionFile: &circusv1.SessionFileQuery{Root: previewDir, Path: "small"}}})
+				eventually(t, func() bool {
+					return h.client.Stats().Wire.QueuedMessages == 2 && h.client.DeviceQuerySlotsInUseForTest() == 2
+				})
+				if stop == "deadline" {
+					h.clk.Advance(time.Second)
+				} else {
+					send(t, l, &circusv1.DaemonDownlink{Payload: &circusv1.DaemonDownlink_CancelDeviceQuery{CancelDeviceQuery: &circusv1.CancelDeviceQuery{RequestId: "git"}}})
+				}
+				eventually(t, func() bool { return h.client.DeviceQuerySlotsInUseForTest() == 1 })
+				gate.open()
+				var preview, complete bool
+				for range 2 {
+					r := receive(t, l).GetDeviceQueryResult()
+					switch r.GetRequestId() {
+					case "preview":
+						preview = string(r.GetPreviewSessionFile().GetData()) == "preview"
+					case "git":
+						if kind == "status" {
+							complete = len(r.GetSessionGitStatus().GetStatus().GetUnstaged()) == 5000
+						} else {
+							d := r.GetSessionGitDiff()
+							complete = d.GetOld().GetText() == old && d.GetNew().GetText() == current
+						}
+					}
+				}
+				if !complete || !preview || l.Err() != nil {
+					t.Fatalf("complete=%t preview=%t link=%v", complete, preview, l.Err())
+				}
+				// A final part already in flight must not get a second, timeout reply.
+				sendDeviceQuery(t, l, directoryQuery("after", previewDir))
+				if got := receive(t, l).GetDeviceQueryResult(); got.GetRequestId() != "after" || got.GetListDirectory() == nil {
+					t.Fatal(got.GetRequestId(), got.GetError())
+				}
+			})
+		}
+	}
 }

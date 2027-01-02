@@ -542,6 +542,39 @@ Each write keeps the newest 100 notifications for that user. The list excludes
 notifications older than 30 days. The control plane deletes expired rows
 during the ten-minute cleanup of enrollment tokens and Web sessions.
 
+## Session Git changes
+
+[SessionGitService](../proto/circus/v1/session_git.proto) reads the
+[checkout](features/git.md) on the session's device. Both reads require
+the signed-in owner's unarchived main session or draft and a ready directory.
+
+- `GetSessionGitStatus(session_id, summary_only)` returns `status`.
+  Outside a working tree only `repository: false` applies. Otherwise it
+  gives the absolute root, relative working directory, head, operation and
+  counts. Up to 5,000 changes are listed in conflict, staged and unstaged
+  order. `truncated` means the counts exceed the lists, including omitted
+  non-UTF-8 names and nonempty summaries.
+- `GetSessionGitDiff(session_id, path, side)` returns the current change,
+  both contents, hunk ranges and an opaque version. Use `STAGED` or
+  `UNSTAGED` (also for conflicts). The repository-relative path has 1 to
+  4096 UTF-8 bytes, slash separators and no NUL, empty, dot or double-dot
+  component. Each side has a 1 MiB text limit. Only text and absent
+  sides allow hunks. A nonempty untracked text file adds all its lines in one hunk.
+  For tracked files, Git applies attributes and content filters. If Git
+  treats a file as binary or the patch does not match the returned texts
+  after normalizing line endings, there are no hunks to act on.
+
+| Connect code | ErrorInfo reasons |
+| --- | --- |
+| `NOT_FOUND` | `NOT_FOUND` for the session, `GIT_PATH_NOT_CHANGED` for a path without a change on the selected side |
+| `INVALID_ARGUMENT` | `GIT_MAIN_SESSION_ONLY`, `GIT_INVALID_PATH` for an invalid path or side |
+| `FAILED_PRECONDITION` | `GIT_SESSION_ARCHIVED`, `GIT_FOLDER_NOT_READY`, `GIT_UNAVAILABLE` for missing Git, `GIT_UNSAFE_REPOSITORY` for an ownership refusal on either read (see [trusting a checkout](features/git.md#which-repository)), `GIT_NOT_REPOSITORY` for a diff outside a working tree |
+| `RESOURCE_EXHAUSTED` | `GIT_BUSY` when query slots are full |
+| `UNAVAILABLE` | `GIT_DEVICE_OFFLINE` for an offline, disconnected or unsupported daemon, `GIT_TIMEOUT` at the device or control plane |
+| `INTERNAL` | `INTERNAL` for unexpected Git or file errors, including an unreadable file or a special file such as a FIFO |
+
+All nine write methods require authentication and return `UNIMPLEMENTED`.
+
 ## Session files
 
 [SessionFileService](../proto/circus/v1/session_file.proto) lists one
@@ -639,8 +672,8 @@ is an excerpt of up to 512 bytes around the first match. Each range in
 
 Both `query` and `pattern` must be single lines without line breaks or NUL.
 Each user can search up to eight distinct sessions at once, separately
-from the eight slots for listings, previews, directory selection and Git
-remote lookup. A new search in an active session reuses its slot even
+from the eight slots for listings, previews, directory selection, Git
+remote lookup and session Git reads. A new search in an active session reuses its slot even
 when all eight are in use.
 
 The daemon sets `truncated` when a limit cuts the search short, it skips

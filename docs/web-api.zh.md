@@ -146,6 +146,24 @@ Library 资源拒绝会包含 `google.rpc.ErrorInfo`，域为 `circus`，原因�
 
 每次写入只保留该用户最新的 100 条通知。列表不显示超过 30 天的通知。控制面每 10 分钟清理注册令牌和 Web 会话时，一并删除过期通知。
 
+## 会话的 Git 变更
+
+[SessionGitService](../proto/circus/v1/session_git.proto) 读取会话设备上的[工作树](features/git.zh.md)。两种读取都要求用户已登录，拥有未归档的主会话或草稿，且目录已就绪。
+
+- `GetSessionGitStatus(session_id, summary_only)` 返回 `status`。不在工作树内时仅有 `repository: false`。其余情况下给出绝对根路径、相对工作目录、头指针、进行中的操作和各组计数。按冲突、已暂存、未暂存的顺序合计最多列出 5000 条。计数超过列表长度时 `truncated` 为真，包括省略无效 UTF-8 路径和只返回摘要且存在变更的情况。
+- `GetSessionGitDiff(session_id, path, side)` 返回当前变更、两侧内容、差异块行号范围和不透明版本。选择 `STAGED` 或 `UNSTAGED`，冲突也用后者。路径相对于仓库根目录，长 1 到 4096 个 UTF-8 字节，使用斜杠分隔，不含 NUL、空段、点或双点段。两侧都为文本或缺失时才有差异块。每侧文本上限为 1 MiB。未跟踪的非空文本只有一个包含所有新增行的差异块。对已跟踪的文件，Git 会应用属性和内容过滤器。如果 Git 把文件视为二进制文件，或统一行尾后补丁仍与返回的文本不符，就没有可供操作的差异块。
+
+| Connect 错误码 | ErrorInfo 原因 |
+| --- | --- |
+| `NOT_FOUND` | 会话找不到时为 `NOT_FOUND`，所选一侧没有变更时为 `GIT_PATH_NOT_CHANGED` |
+| `INVALID_ARGUMENT` | `GIT_MAIN_SESSION_ONLY`，路径或侧别无效时为 `GIT_INVALID_PATH` |
+| `FAILED_PRECONDITION` | `GIT_SESSION_ARCHIVED`、`GIT_FOLDER_NOT_READY`、缺少 Git 时的 `GIT_UNAVAILABLE`、两种读取因仓库所有权被拒时的 `GIT_UNSAFE_REPOSITORY`（见[信任仓库](features/git.zh.md#读取哪个仓库)）、在工作树外查差异时的 `GIT_NOT_REPOSITORY` |
+| `RESOURCE_EXHAUSTED` | 查询名额用完时为 `GIT_BUSY` |
+| `UNAVAILABLE` | 设备离线、断连或 daemon 不支持时为 `GIT_DEVICE_OFFLINE`，设备或控制面超时时为 `GIT_TIMEOUT` |
+| `INTERNAL` | `INTERNAL` 表示 Git 或文件读取出错，包括文件不可读或文件是 FIFO 等特殊文件 |
+
+九个写方法均要求登录，认证后返回 `UNIMPLEMENTED`。
+
 ## 会话文件
 
 [SessionFileService](../proto/circus/v1/session_file.proto) 的 `ListSessionFiles(session_id, path)` 列出一层目录，返回根目录绝对路径、排好序的条目和截断标记。路径相对于工作目录，空路径表示工作目录。设备会跟随请求路径中的符号链接，无论它们指到哪里。
@@ -182,7 +200,7 @@ Cache-Control: no-store
 
 `SearchSessionFileContents(session_id, pattern, case_sensitive, whole_word, regex)` 接受 1 到 1024 个 UTF-8 字节的模式，默认按字面匹配。区分大小写、全词匹配和正则表达式三个开关默认为关。返回 `root`、按路径排序的 `files` 和 `truncated`。每个文件包含相对路径 `path` 和匹配行 `lines`，合计最多 200 个文件、2,000 行。行号 `line` 从 1 开始，UTF-8 文本 `text` 不含行尾换行符。`cut` 为真时，文本是首个匹配附近最多 512 字节的片段。`ranges` 中各区间相对于返回文本，从 0 开始，以 UTF-16 码元计数，含起点、不含终点。
 
-`query` 和 `pattern` 都不能含换行符或 NUL。每用户最多同时搜索八个不同的会话，与文件列表、预览、目录选择和 Git 远端查询共用的八个名额分开计算。即使搜索名额已满，同一会话的新搜索也能复用原来的名额。
+`query` 和 `pattern` 都不能含换行符或 NUL。每用户最多同时搜索八个不同的会话，与文件列表、预览、目录选择、Git 远端查询和会话 Git 读取共用的八个名额分开计算。即使搜索名额已满，同一会话的新搜索也能复用原来的名额。
 
 上限导致搜索提前结束、跳过超大记录或设备用满 30 秒时，daemon 设置 `truncated`。正好 200 个文件或 2,000 行仍能完整返回。单独出现目录遍历错误不会设置 `truncated`。控制面等待 35 秒。输入无效返回 `INVALID_ARGUMENT` 和 `FILES_INVALID_QUERY`，模式编译失败时消息为 ripgrep 的诊断原文。找不到或无法启动 ripgrep 时返回 `FAILED_PRECONDITION` 和 `FILES_SEARCH_UNAVAILABLE`。同一会话内任一种新搜索都会让上一次 RPC 以 `ABORTED` 和 `FILES_SEARCH_SUPERSEDED` 结束。
 

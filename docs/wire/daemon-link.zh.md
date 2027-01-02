@@ -66,7 +66,15 @@ daemon 会把运行中的进程及其流保留两分钟。在安装挂起期间�
 除搜索外最多并发运行四个设备查询，并对额外的查询以
 `CODE_BUSY` 应答。关闭期间，在链路仍可发送时它使用
 `CODE_SHUTTING_DOWN`。空或不匹配的结果会使挂起的请求失败。Web API 把
-目录选择器、Git 远端查询、会话文件列表和预览限制为每用户合计八个在途请求。文件搜索单独计数，每用户最多同时搜索八个不同的会话，按名称和按内容搜索共用这份额度。
+目录选择器、Git 远端查询、会话文件列表、预览和会话 Git 读取限制为每用户合计八个在途请求。文件搜索单独计数，每用户最多同时搜索八个不同的会话，按名称和按内容搜索共用这份额度。
+
+### 会话的 Git 变更
+
+`session_git_status` 和 `session_git_diff` 都要求 `device_query.session_git`。协商的消息或传输容量低于 2.25 MiB 时，控制面在握手时禁用该能力。这个下限可容纳两侧完整文本和首批差异块，也能在 20 条消息内传完 5000 条长路径重命名。daemon 的本地发送队列也需达到该下限才会声明此能力。控制面在 `root` 中提供会话工作目录的绝对路径。`SessionGitStatusQuery` 还携带 `summary_only`，`SessionGitDiffQuery` 还携带相对于仓库的 `path` 和 `side`。两者共用设备的四个查询槽位和五秒时限。这五秒涵盖读取和开始发送每个结果分段。控制面总共等待十秒，取消或超时时发送 `CancelDeviceQuery`。读取超时或取消时，daemon 终止 Git 进程组，跳过尚未开始发送的分段，无需等待套接字写完即可释放槽位。一旦开始写出首帧，链路会在正常写入限制下发完该分段。控制面丢弃迟到或不完整的结果。
+
+结果直接携带 `GetSessionGitStatusResponse` 或 `GetSessionGitDiffResponse`。大结果按顺序发送多条同一请求 ID 和类型的消息，`git_part` 从零开始，逐条加一。除最后一条外均设置 `git_more`。接收端依序追加三组列表或差异块，其余字段只在首条消息出现。缺段、重复、乱序或首段之后携带元数据都会导致请求失败。每条消息受协商的大小上限、4 MiB 查询上限和 8192 个节点的限制。每次读取最多接收 20 条消息，合计最多 42 MiB。发生错误时丢弃已收到的部分。
+
+`CODE_GIT_INVALID_PATH`、`CODE_GIT_UNAVAILABLE`、`CODE_GIT_NOT_REPOSITORY`、`CODE_GIT_PATH_NOT_CHANGED` 和 `CODE_GIT_TIMEOUT` 对应同名的 [Web API 错误原因](../web-api.zh.md#会话的-git-变更)。Git 因仓库所有权拒绝访问时，两种读取均返回 `CODE_GIT_UNSAFE_REPOSITORY`，Web API 返回 `FAILED_PRECONDITION`，原因为 `GIT_UNSAFE_REPOSITORY`。意外的 Git、解析和文件错误使用 `CODE_GIT_IO`，对外返回 `INTERNAL`。Git 诊断信息留在设备上。链路没有写查询。
 
 ### 会话文件
 

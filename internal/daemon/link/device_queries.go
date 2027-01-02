@@ -3,11 +3,13 @@ package link
 import (
 	"context"
 	"errors"
+	"sync/atomic"
 	"time"
 
 	circusv1 "github.com/EricWvi/circus/gen/go/circus/v1"
 	"github.com/EricWvi/circus/internal/clock"
 	"github.com/EricWvi/circus/internal/daemon/dirlist"
+	"github.com/EricWvi/circus/internal/daemon/sessiongit"
 	"github.com/EricWvi/circus/internal/identifier"
 	"github.com/EricWvi/circus/internal/wire"
 )
@@ -49,8 +51,18 @@ func (c *Client) deviceQuery(a *connection, q *circusv1.DeviceQuery) {
 		select {
 		case c.querySlots <- struct{}{}:
 			started := c.opts.Clock.Now()
-			alarm := c.opts.Clock.After(deviceQueryBudget)
-			go c.runDeviceQuery(a, q, feature, started, alarm)
+			alarm := clock.Until(c.opts.Clock, started.Add(deviceQueryBudget))
+			ctx, cancel := context.WithCancel(a.ctx)
+			if feature == wire.FeatureSessionGit {
+				// Register on the reader before the next frame can cancel us.
+				c.mu.Lock()
+				if a.gitReads == nil {
+					a.gitReads = make(map[string]context.CancelFunc)
+				}
+				a.gitReads[id] = cancel
+				c.mu.Unlock()
+			}
+			go c.runDeviceQuery(ctx, cancel, a, q, feature, started, alarm)
 		default:
 			if feature == wire.FeaturePreviewSessionFile {
 				<-c.outsideSlots
@@ -60,7 +72,7 @@ func (c *Client) deviceQuery(a *connection, q *circusv1.DeviceQuery) {
 	}
 }
 
-func (c *Client) runDeviceQuery(a *connection, q *circusv1.DeviceQuery, feature string, started time.Time, alarm <-chan time.Time) {
+func (c *Client) runDeviceQuery(ctx context.Context, cancel context.CancelFunc, a *connection, q *circusv1.DeviceQuery, feature string, started time.Time, alarm <-chan time.Time) {
 	defer func() { <-c.querySlots }()
 	// Every exit after starting the worker waits for done, even on timeout.
 	outside := feature == wire.FeaturePreviewSessionFile
@@ -70,17 +82,25 @@ func (c *Client) runDeviceQuery(a *connection, q *circusv1.DeviceQuery, feature 
 		}
 	}()
 	id := q.GetRequestId()
-	if a.ctx.Err() != nil {
+	defer cancel()
+	if feature == wire.FeatureSessionGit {
+		defer func() { c.mu.Lock(); delete(a.gitReads, id); c.mu.Unlock() }()
+	}
+	if ctx.Err() != nil {
 		return
 	}
-	ctx, cancel := context.WithCancel(a.ctx)
-	defer cancel()
 	stop := context.AfterFunc(c.queryCtx, cancel)
 	defer stop()
+	// Either the writer starts the final Git part or the timer sends a
+	// timeout. They must never both finish the same request.
+	var gitFinal atomic.Bool
 	done := make(chan *circusv1.DeviceQueryResult, 1)
 	go func() {
 		result := &circusv1.DeviceQueryResult{}
 		switch feature {
+		case wire.FeatureSessionGit:
+			done <- c.sessionGit(ctx, a, q, started.Add(deviceQueryBudget), &gitFinal)
+			return
 		case wire.FeatureGitRemote:
 			result.Outcome = &circusv1.DeviceQueryResult_GitRemote{GitRemote: c.readGitRemote(ctx, q.GetGitRemote().GetPath())}
 		case wire.FeatureListDirectory:
@@ -112,6 +132,11 @@ func (c *Client) runDeviceQuery(a *connection, q *circusv1.DeviceQuery, feature 
 	timedOut := func() {
 		result := &circusv1.DeviceQueryResult{RequestId: id}
 		switch feature {
+		case wire.FeatureSessionGit:
+			if gitFinal.Swap(true) {
+				return
+			}
+			result.Outcome = &circusv1.DeviceQueryResult_Error{Error: &circusv1.DeviceQueryError{Code: circusv1.DeviceQueryError_CODE_GIT_TIMEOUT}}
 		case wire.FeatureListSessionFiles, wire.FeaturePreviewSessionFile:
 			result.Outcome = &circusv1.DeviceQueryResult_Error{Error: &circusv1.DeviceQueryError{Code: circusv1.DeviceQueryError_CODE_FILES_TIMEOUT}}
 		case wire.FeatureGitRemote:
@@ -127,6 +152,10 @@ func (c *Client) runDeviceQuery(a *connection, q *circusv1.DeviceQuery, feature 
 	}
 	select {
 	case result := <-done:
+		if ctx.Err() != nil {
+			reply(nil)
+			return
+		}
 		if !c.opts.Clock.Now().Before(started.Add(deviceQueryBudget)) {
 			timedOut()
 		} else {
@@ -146,6 +175,29 @@ func (c *Client) runDeviceQuery(a *connection, q *circusv1.DeviceQuery, feature 
 	// A filesystem call can outlive the reply. Keep the slot until the worker
 	// returns and any child processes have been reaped, even across reconnects.
 	<-done
+}
+
+// A successful Git read sends its own parts on the worker, so the original
+// alarm bounds how long the worker waits, even during a socket write.
+func (c *Client) sessionGit(ctx context.Context, a *connection, q *circusv1.DeviceQuery, deadline time.Time, final *atomic.Bool) *circusv1.DeviceQueryResult {
+	result := sessiongit.Read(ctx, q)
+	result.RequestId = q.RequestId
+	if result.GetError() != nil {
+		return result
+	}
+	for part := range wire.GitParts(result, a.maxUplink) {
+		if ctx.Err() != nil || !c.opts.Clock.Now().Before(deadline) {
+			return nil
+		}
+		more := part.GitMore
+		start := func() bool {
+			return ctx.Err() == nil && c.opts.Clock.Now().Before(deadline) && (more || !final.Swap(true))
+		}
+		if err := a.link.SendQueryChunk(ctx, part, start); err != nil {
+			return &circusv1.DeviceQueryResult{RequestId: q.RequestId, Outcome: &circusv1.DeviceQueryResult_Error{Error: &circusv1.DeviceQueryError{Code: circusv1.DeviceQueryError_CODE_GIT_IO}}}
+		}
+	}
+	return nil
 }
 
 func (c *Client) replyDeviceQuery(a *connection, id string, code circusv1.DeviceQueryError_Code, reply *circusv1.DeviceQueryResult) {
@@ -190,7 +242,7 @@ func (c *Client) sendPreview(ctx context.Context, a *connection, id string, file
 		chunk := &circusv1.SessionFilePreview{SizeBytes: file.SizeBytes, Offset: uint32(off), Data: file.Data[off:end], More: end < len(file.Data)}
 		result := &circusv1.DeviceQueryResult{RequestId: id, Outcome: &circusv1.DeviceQueryResult_PreviewSessionFile{PreviewSessionFile: chunk}}
 		sendCtx, cancel := clock.WithTimeout(ctx, c.opts.Clock, deviceQueryBudget)
-		err := a.link.SendPreviewChunk(sendCtx, result)
+		err := a.link.SendQueryChunk(sendCtx, result, nil)
 		cancel()
 		if err != nil {
 			if errors.Is(err, wire.ErrTooLarge) {

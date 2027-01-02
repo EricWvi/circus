@@ -31,6 +31,7 @@ const (
 )
 
 type pendingQuery struct {
+	git           wire.GitPartsReader
 	ctx           context.Context
 	deadline      time.Time
 	expires       time.Time
@@ -167,7 +168,7 @@ func (h *handler) Query(ctx context.Context, deviceID string, q *circusv1.Device
 		idle = clock.Until(h.config.Clock, now.Add(queryTimeout))
 	}
 	queryCtx, cancel := clock.WithTimeout(ctx, h.config.Clock, lifetime)
-	pending := pendingQuery{ctx: queryCtx, deadline: now.Add(timeout), expires: now.Add(lifetime), feature: feature, searchSession: session, done: make(chan queryReply, 1)}
+	pending := pendingQuery{git: wire.GitPartsReader{Diff: q.GetSessionGitDiff() != nil}, ctx: queryCtx, deadline: now.Add(timeout), expires: now.Add(lifetime), feature: feature, searchSession: session, done: make(chan queryReply, 1)}
 	q = &circusv1.DeviceQuery{RequestId: requestID, Query: q.Query}
 	m := &circusv1.DaemonDownlink{Payload: &circusv1.DaemonDownlink_DeviceQuery{DeviceQuery: q}}
 	if search {
@@ -242,7 +243,7 @@ func (h *handler) Query(ctx context.Context, deviceID string, q *circusv1.Device
 				return nil, ErrQueryLinkClosed
 			}
 		case <-queryCtx.Done():
-			if search {
+			if search || feature == wire.FeatureSessionGit {
 				// Send is enqueue-only. Keep the query ordering key even if its
 				// HTTP context was canceled before the first frame was written.
 				_ = p.link.Send(context.WithoutCancel(ctx), &circusv1.DaemonDownlink{Payload: &circusv1.DaemonDownlink_CancelDeviceQuery{CancelDeviceQuery: &circusv1.CancelDeviceQuery{RequestId: requestID}}})
@@ -264,6 +265,8 @@ func (r queryReply) unpack() (*circusv1.DeviceQueryResult, error) {
 
 func queryResultFeature(r *circusv1.DeviceQueryResult) string {
 	switch {
+	case r.GetSessionGitStatus() != nil || r.GetSessionGitDiff() != nil:
+		return wire.FeatureSessionGit
 	case r.GetListDirectory() != nil:
 		return wire.FeatureListDirectory
 	case r.GetGitRemote() != nil:
@@ -281,7 +284,7 @@ func queryResultFeature(r *circusv1.DeviceQueryResult) string {
 	}
 }
 
-// The only nonfinal reply is a full preview chunk. This also bounds the
+// Each nonfinal preview reply is a full chunk. This also bounds the
 // number of retained slices, even for a peer sending malformed results.
 func (q *pendingQuery) accept(p *circusv1.SessionFilePreview) bool {
 	offset := len(q.chunks) * wire.SessionFileChunkBytes
@@ -312,6 +315,16 @@ func (h *handler) resolveQuery(p *peer, result *circusv1.DeviceQueryResult) {
 			reply = queryReply{err: errQueryResult}
 		case feature != pending.feature:
 			reply = queryReply{err: errQueryResultKind}
+		case feature == wire.FeatureSessionGit:
+			if !pending.git.Append(result) {
+				reply = queryReply{err: errQueryResultKind}
+			} else if result.GitMore {
+				p.queries[id] = pending
+				h.mu.Unlock()
+				return
+			} else {
+				reply.result = pending.git.Result
+			}
 		case feature == wire.FeaturePreviewSessionFile:
 			chunk := result.GetPreviewSessionFile()
 			if !pending.accept(chunk) {

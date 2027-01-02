@@ -1,0 +1,378 @@
+syntax = "proto3";
+
+package circus.v1;
+
+option go_package = "github.com/EricWvi/circus/gen/go/circus/v1;circusv1";
+
+// The Git repository that holds the working directory of the caller's main
+// session (a draft too), on its device: what changed there, and the few
+// operations the Changes tab offers. The device's daemon runs git, as the
+// device's user, with that user's configuration, identity and credentials,
+// and never prompts.
+//
+// The repository is the one the device finds from the session's working
+// directory, which may be a subdirectory of it. No request names a
+// repository or carries a git argument. Paths are relative to the
+// repository's root, slash-separated, under the rules of a session file's
+// path (no empty, "." or ".." component, no NUL, at most 4096 bytes).
+//
+// Nothing watches the device: every answer is what was there when it was
+// read. Reading takes no lock of the repository, and runs neither a file
+// system monitor nor an external diff or text conversion program.
+// Reads run the content filters named by the repository's attributes as
+// Git normally does. A filter may itself write files.
+//
+// Writing (every call but GetSessionGitStatus and GetSessionGitDiff) is
+// refused with GIT_IN_PROGRESS while a merge, rebase, cherry-pick, revert
+// or bisect is under way or a file is in conflict: those are for a terminal
+// or the agent. The device runs one write of a repository at a time, in the
+// order they arrive. A write is never repeated: when the device's link
+// closes before its answer, the call fails with GIT_OUTCOME_UNKNOWN and the
+// client reads the status again. Each write answers with the status read
+// after it.
+//
+// Errors carry google.rpc.ErrorInfo. Every call:
+// NOT_FOUND: NOT_FOUND (session).
+// INVALID_ARGUMENT: GIT_MAIN_SESSION_ONLY, GIT_INVALID_PATH.
+// FAILED_PRECONDITION: GIT_SESSION_ARCHIVED, GIT_FOLDER_NOT_READY,
+// GIT_UNSAFE_REPOSITORY (Git refuses the repository's ownership),
+// GIT_UNAVAILABLE (the device has no git), GIT_NOT_REPOSITORY (writes and
+// diffs; the status says so in its answer instead).
+// RESOURCE_EXHAUSTED: GIT_BUSY (the device's slots are taken).
+// UNAVAILABLE: GIT_DEVICE_OFFLINE, GIT_TIMEOUT.
+// INTERNAL: INTERNAL (unexpected read errors, including a special file or
+// a file the daemon cannot read).
+// Every write, also:
+// FAILED_PRECONDITION: GIT_IN_PROGRESS.
+// ABORTED: GIT_LOCKED (another git process holds the repository's lock; try
+// again), GIT_OUTCOME_UNKNOWN.
+// UNKNOWN: GIT_FAILED (anything else; the message is the end of git's own
+// output, with credentials removed, meant for the user).
+//
+// Until the Changes tab's later steps are built, every write answers
+// UNIMPLEMENTED.
+service SessionGitService {
+  // The repository's head and what changed. Up to five seconds on the device.
+  rpc GetSessionGitStatus(GetSessionGitStatusRequest) returns (GetSessionGitStatusResponse);
+  // One changed file's two sides and the hunks between them.
+  // NOT_FOUND: GIT_PATH_NOT_CHANGED (the file has no change on that side
+  // now).
+  rpc GetSessionGitDiff(GetSessionGitDiffRequest) returns (GetSessionGitDiffResponse);
+
+  // Puts the whole change of these files into the index: what `git add`
+  // does for each, a deletion included. Up to 30 seconds.
+  // NOT_FOUND: GIT_PATH_NOT_CHANGED.
+  rpc StageSessionGitChanges(StageSessionGitChangesRequest) returns (StageSessionGitChangesResponse);
+  // Takes the staged change of these files out of the index, leaving the
+  // working tree as it is. Up to 30 seconds.
+  rpc UnstageSessionGitChanges(UnstageSessionGitChangesRequest) returns (UnstageSessionGitChangesResponse);
+  // Stages one hunk of a file's unstaged change, or unstages one hunk of
+  // its staged change. Up to 30 seconds.
+  // ABORTED: GIT_CHANGED (either side isn't what the version was read
+  // from; read the diff again).
+  rpc ApplySessionGitHunk(ApplySessionGitHunkRequest) returns (ApplySessionGitHunkResponse);
+  // Throws away the unstaged change of these files: a tracked file goes
+  // back to what the index holds, an untracked file is deleted. It cannot be
+  // undone. Up to 30 seconds.
+  rpc DiscardSessionGitChanges(DiscardSessionGitChangesRequest) returns (DiscardSessionGitChangesResponse);
+  // Commits what is staged, or every change when `all` is set. The
+  // repository's hooks run. Up to two minutes.
+  // FAILED_PRECONDITION: GIT_NOTHING_TO_COMMIT, GIT_NO_IDENTITY (the device
+  // has no user.name or user.email), GIT_HOOK_FAILED (the message is the
+  // end of the hook's output, meant for the user).
+  rpc CommitSessionGit(CommitSessionGitRequest) returns (CommitSessionGitResponse);
+  // Creates a branch at the head's commit and makes it the head. No file
+  // of the working tree changes. Up to 30 seconds.
+  // INVALID_ARGUMENT: GIT_INVALID_BRANCH_NAME. ALREADY_EXISTS:
+  // GIT_BRANCH_EXISTS.
+  rpc CreateSessionGitBranch(CreateSessionGitBranchRequest) returns (CreateSessionGitBranchResponse);
+  // Fetches from the head's upstream remote (or the only remote, or
+  // "origin"). Up to five minutes, as Pull and Push.
+  // FAILED_PRECONDITION: GIT_NO_REMOTE, GIT_AUTH_FAILED (no credentials the
+  // device can use without asking).
+  rpc FetchSessionGit(FetchSessionGitRequest) returns (FetchSessionGitResponse);
+  // Fetches and moves the head's branch forward to its upstream, only when
+  // that is a fast-forward and no local change would be overwritten.
+  // FAILED_PRECONDITION: as Fetch, and GIT_DETACHED, GIT_NO_UPSTREAM,
+  // GIT_NOT_FAST_FORWARD (the branch and its upstream have diverged),
+  // GIT_WOULD_OVERWRITE (local changes are in the way; the message names
+  // the files).
+  rpc PullSessionGit(PullSessionGitRequest) returns (PullSessionGitResponse);
+  // Pushes the head's branch to its upstream, never forced. Without an
+  // upstream, pushes it to the remote under its own name and sets that as
+  // its upstream.
+  // FAILED_PRECONDITION: as Fetch, and GIT_DETACHED, GIT_PUSH_REJECTED (the
+  // remote has commits the branch lacks, or refused; the message is the
+  // remote's words).
+  rpc PushSessionGit(PushSessionGitRequest) returns (PushSessionGitResponse);
+}
+
+message GetSessionGitStatusRequest {
+  string session_id = 1;
+  // Only the head, the operation and the counts: no file is listed.
+  bool summary_only = 2;
+}
+
+message GetSessionGitStatusResponse {
+  SessionGitStatus status = 1;
+}
+
+message SessionGitStatus {
+  // False when the working directory is in no Git repository: every other
+  // field is then empty.
+  bool repository = 1;
+  // The repository's root on the device, absolute, for display.
+  string root = 2;
+  // The session's working directory relative to the root, empty at the root.
+  string working_directory = 3;
+  SessionGitHead head = 4;
+  // What is under way in the repository. While it isn't OPERATION_NONE, or
+  // conflict_count isn't zero, every write is refused.
+  SessionGitOperation operation = 5;
+  // The three groups, each sorted by path in byte order. Together at most
+  // 5000 files, conflicts first, then staged, then unstaged.
+  // Files in conflict (unmerged in the index).
+  repeated SessionGitChange conflicts = 6;
+  // The index against the head's commit.
+  repeated SessionGitChange staged = 7;
+  // The working tree against the index, untracked files included (each
+  // file of an untracked directory; ignored files never).
+  repeated SessionGitChange unstaged = 8;
+  // How many there are in all, also when the lists are cut or left out.
+  uint32 conflict_count = 9;
+  uint32 staged_count = 10;
+  uint32 unstaged_count = 11;
+  // The lists hold fewer files than the counts say.
+  bool truncated = 12;
+}
+
+message SessionGitHead {
+  // The branch's short name ("main"); empty when the head is detached.
+  string branch = 1;
+  // The head's commit, as its full hexadecimal name; empty in a repository
+  // without a commit yet.
+  string commit = 2;
+  // The upstream branch's short name ("origin/main"); empty without one.
+  string upstream = 3;
+  // Commits the branch has that its upstream lacks, and the reverse, as of
+  // the last fetch. Absent without an upstream, or when the upstream's
+  // branch is gone.
+  optional uint32 ahead = 4;
+  optional uint32 behind = 5;
+}
+
+enum SessionGitOperation {
+  SESSION_GIT_OPERATION_UNSPECIFIED = 0;
+  SESSION_GIT_OPERATION_NONE = 1;
+  SESSION_GIT_OPERATION_MERGE = 2;
+  SESSION_GIT_OPERATION_REBASE = 3;
+  SESSION_GIT_OPERATION_CHERRY_PICK = 4;
+  SESSION_GIT_OPERATION_REVERT = 5;
+  SESSION_GIT_OPERATION_BISECT = 6;
+  // Applying a mailbox of patches (`git am`).
+  SESSION_GIT_OPERATION_APPLY = 7;
+}
+
+message SessionGitChange {
+  enum Kind {
+    KIND_UNSPECIFIED = 0;
+    KIND_MODIFIED = 1;
+    KIND_ADDED = 2;
+    KIND_DELETED = 3;
+    // original_path is set when representable.
+    KIND_RENAMED = 4;
+    // original_path is set when representable.
+    KIND_COPIED = 5;
+    // A file became a link, or the reverse.
+    KIND_TYPE_CHANGED = 6;
+    // Unstaged only: a file git doesn't track.
+    KIND_UNTRACKED = 7;
+    // Conflicts only; conflict says which.
+    KIND_CONFLICT = 8;
+  }
+  enum Conflict {
+    CONFLICT_UNSPECIFIED = 0;
+    CONFLICT_BOTH_MODIFIED = 1;
+    CONFLICT_BOTH_ADDED = 2;
+    CONFLICT_BOTH_DELETED = 3;
+    CONFLICT_ADDED_BY_US = 4;
+    CONFLICT_ADDED_BY_THEM = 5;
+    CONFLICT_DELETED_BY_US = 6;
+    CONFLICT_DELETED_BY_THEM = 7;
+  }
+  // Relative to the repository's root.
+  string path = 1;
+  Kind kind = 2;
+  // Where a renamed or copied file came from. Empty for an unrepresentable source path.
+  string original_path = 3;
+  Conflict conflict = 4;
+  // The path is a submodule: it has no diff to show.
+  bool submodule = 5;
+}
+
+// Which two sides of a file are compared.
+enum SessionGitSide {
+  SESSION_GIT_SIDE_UNSPECIFIED = 0;
+  // The head's commit (old) against the index (new).
+  SESSION_GIT_SIDE_STAGED = 1;
+  // The index (old) against the working tree (new). For a file in
+  // conflict: the head's commit against the working tree, markers and all.
+  SESSION_GIT_SIDE_UNSTAGED = 2;
+}
+
+message GetSessionGitDiffRequest {
+  string session_id = 1;
+  string path = 2;
+  SessionGitSide side = 3;
+}
+
+message GetSessionGitDiffResponse {
+  // The file's change on this side, as the status lists it.
+  SessionGitChange change = 1;
+  // For a renamed or copied file, old is the file it came from.
+  SessionGitContent old = 2;
+  SessionGitContent new = 3;
+  // The hunks between the two texts, in order, as git cuts them with three
+  // lines of context. Empty unless both sides are TEXT or ABSENT. Also
+  // empty when Git treats the file as binary or compared different texts
+  // (apart from line endings). The client then has no hunk to act on.
+  repeated SessionGitHunk hunks = 4;
+  // What the device read both sides as, opaque. ApplySessionGitHunk takes
+  // it back and is refused when either side has changed since.
+  string version = 5;
+}
+
+message SessionGitContent {
+  enum State {
+    STATE_UNSPECIFIED = 0;
+    // text holds the whole file.
+    STATE_TEXT = 1;
+    // The file isn't there on this side (added, deleted, untracked).
+    STATE_ABSENT = 2;
+    // Not valid UTF-8, or holds a NUL.
+    STATE_BINARY = 3;
+    // Over 1 MiB.
+    STATE_TOO_LARGE = 4;
+    // A submodule's commit or a symbolic link: text holds the commit's
+    // name or the link's target. An untracked repository without a commit
+    // has an empty reference.
+    STATE_REFERENCE = 5;
+  }
+  State state = 1;
+  string text = 2;
+  // The file's size on this side; zero when absent.
+  int64 size_bytes = 3;
+}
+
+message SessionGitHunk {
+  // 1-based first line and number of lines on each side, as in a hunk's
+  // "@@ -a,b +c,d @@" header; a side with no lines has its start at the
+  // line before.
+  uint32 old_start = 1;
+  uint32 old_lines = 2;
+  uint32 new_start = 3;
+  uint32 new_lines = 4;
+}
+
+message StageSessionGitChangesRequest {
+  string session_id = 1;
+  // 1 to 1000 files of the status's unstaged group. Ignored when all is set.
+  repeated string paths = 2;
+  // Every unstaged change, untracked files included.
+  bool all = 3;
+}
+
+message UnstageSessionGitChangesRequest {
+  string session_id = 1;
+  // 1 to 1000 files of the status's staged group. Ignored when all is set.
+  repeated string paths = 2;
+  bool all = 3;
+}
+
+message ApplySessionGitHunkRequest {
+  string session_id = 1;
+  string path = 2;
+  // UNSTAGED stages the hunk; STAGED unstages it.
+  SessionGitSide side = 3;
+  // As GetSessionGitDiff answered for this path and side.
+  string version = 4;
+  // The hunk's place in that answer's hunks, from zero.
+  uint32 hunk = 5;
+}
+
+message DiscardSessionGitChangesRequest {
+  string session_id = 1;
+  // 1 to 1000 files of the status's unstaged group. Ignored when all is set.
+  repeated string paths = 2;
+  // Every unstaged change; every untracked file is deleted.
+  bool all = 3;
+}
+
+message CommitSessionGitRequest {
+  string session_id = 1;
+  // 1 byte to 64 KiB of UTF-8 without NUL, not only white space. Passed to
+  // git as it is: git strips trailing white space and comment lines by its
+  // own rules.
+  string message = 2;
+  // Stage every change first, untracked files included. Unset, only what
+  // is staged is committed, and nothing staged is GIT_NOTHING_TO_COMMIT.
+  bool all = 3;
+}
+
+message CommitSessionGitResponse {
+  // The new commit's full hexadecimal name.
+  string commit = 1;
+  SessionGitStatus status = 2;
+}
+
+message CreateSessionGitBranchRequest {
+  string session_id = 1;
+  // A branch name git accepts (`git check-ref-format --branch`), at most
+  // 255 bytes.
+  string name = 2;
+}
+
+message FetchSessionGitRequest {
+  string session_id = 1;
+}
+
+message PullSessionGitRequest {
+  string session_id = 1;
+}
+
+message PushSessionGitRequest {
+  string session_id = 1;
+}
+
+// Every write but a commit answers with the status read after it.
+message StageSessionGitChangesResponse {
+  SessionGitStatus status = 1;
+}
+
+message UnstageSessionGitChangesResponse {
+  SessionGitStatus status = 1;
+}
+
+message ApplySessionGitHunkResponse {
+  SessionGitStatus status = 1;
+}
+
+message DiscardSessionGitChangesResponse {
+  SessionGitStatus status = 1;
+}
+
+message CreateSessionGitBranchResponse {
+  SessionGitStatus status = 1;
+}
+
+message FetchSessionGitResponse {
+  SessionGitStatus status = 1;
+}
+
+message PullSessionGitResponse {
+  SessionGitStatus status = 1;
+}
+
+message PushSessionGitResponse {
+  SessionGitStatus status = 1;
+}
