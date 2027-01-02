@@ -742,7 +742,7 @@ export function TabPanelLayout({
         onHide={hidePanel}
       />
       {/* With the conversation selected the page shows under the row, and this holds nothing. */}
-      <div className={cn("relative min-h-0 flex-1 border-t", pinned && "hidden")}>
+      <div className={cn("relative min-h-0 flex-1 border-t", pinned && "hidden")} data-tab-contents>
         {row.map((tab) => {
           const kept = kindOf(tab).keepMounted
           const isSelected = tab.id === selectedId

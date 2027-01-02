@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react"
 import { useTranslation } from "react-i18next"
 
 import type { Ledger } from "@/api/types"
-import { usePlaceFilter, usePlaceNavigate } from "@/components/project-pages/place"
+import { useInTab, usePlaceFilter, usePlaceNavigate } from "@/components/project-pages/place"
 import { PlaceLink } from "@/components/project-pages/place-link"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -73,6 +73,8 @@ export function LedgerTree({
 }) {
   const { t } = useTranslation()
   const navigate = usePlaceNavigate()
+  const inTab = useInTab()
+  const summary = t("ledger.summary", { count: ledger.entries.length, next: ledger.nextNumber })
   const root = useMemo(() => buildLedgerTree(ledger.entries), [ledger.entries])
   const [filter, setFilter] = usePlaceFilter()
   const [view, setView] = useState(readView)
@@ -306,10 +308,18 @@ export function LedgerTree({
             </PlaceLink>
           )
         })}
+        {/* In a tab the count is the tree's last line and scrolls with it: a floating composer may lie over the tab's bottom. */}
+        {inTab && (
+          <p role="presentation" className="shrink-0 px-2 py-2 text-xs text-muted-foreground tabular-nums" data-ledger-summary>
+            {summary}
+          </p>
+        )}
       </div>
-      <p className="shrink-0 border-t px-4 py-2 text-xs text-muted-foreground tabular-nums">
-        {t("ledger.summary", { count: ledger.entries.length, next: ledger.nextNumber })}
-      </p>
+      {!inTab && (
+        <p className="shrink-0 border-t px-4 py-2 text-xs text-muted-foreground tabular-nums" data-ledger-summary>
+          {summary}
+        </p>
+      )}
     </div>
   )
 }

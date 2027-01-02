@@ -644,3 +644,17 @@ html[data-sidebar-resizing] * {
   -webkit-user-select: none;
   user-select: none;
 }
+
+/*
+ * A project's page in a tab (Ledger, issues, memory) under the floating
+ * composer: each of its scrolling boxes ends with room as high as the
+ * composer's line and its margin (58px at the Medium size, and a little
+ * air), so its last lines scroll clear of it. None while the composer is
+ * put away, and none on the whole pages, which have no floating composer.
+ */
+[data-tab-contents]:has([data-floating-composer]:not([data-floating-composer="away"])) [data-place-scroll]::after {
+  content: "";
+  display: block;
+  flex: none;
+  height: 4rem;
+}

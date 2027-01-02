@@ -181,7 +181,13 @@ editor from the card.
   in the card. Putting it away and folding it forget that it was pointed at,
   so the row doesn't stay shown after the pointer left meanwhile.
 - The line covers the last rows of a terminal at the centre: that is
-  accepted (it can be put away), and tabs aren't resized for it.
+  accepted (it can be put away), and tabs aren't resized for it. A
+  project's page in a tab (Ledger, issues, memory) ends each of its
+  scrolling boxes with room as high as the line and its margin (4rem,
+  `[data-place-scroll]::after` in `src/index.css`), so its last lines
+  scroll clear of it; there is none while the composer is put away. The
+  Ledger's count ("16 decisions · next D16") is the last line of the tree
+  in a tab, scrolling with it, and stands under the tree on the whole page.
 
 ### Layering
 

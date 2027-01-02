@@ -156,7 +156,8 @@ describe("the ledger page", () => {
     expect(item(/^architecture/).getAttribute("aria-level")).toBe("1")
     expect(item(/^D13/).getAttribute("aria-level")).toBe("3")
     expect(item(/^D0/).getAttribute("href")).toBe("/p/circus/ledger/D0")
-    expect(screen.getByText("16 decisions · next D16")).toBeTruthy()
+    // On the whole page the count stands under the tree, not in what scrolls.
+    expect(screen.getByText("16 decisions · next D16").closest("[data-place-scroll]")).toBeNull()
     expect(screen.getByText("Choose a decision to read it.")).toBeTruthy()
   })
 

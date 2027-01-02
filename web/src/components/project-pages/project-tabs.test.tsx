@@ -131,6 +131,17 @@ describe("a project page's tab", () => {
     expect(screen.getByRole("tab", { name: "Memory" }).getAttribute("aria-selected")).toBe("true")
   })
 
+  it("has the Ledger's count as the last line of its tree, scrolling with it", async () => {
+    await renderSession()
+    await showTabs()
+    await newTabCard("Ledger")
+    const summary = document.querySelector<HTMLElement>("[data-ledger-summary]")!
+    expect(summary.textContent).toBe("16 decisions · next D16")
+    const tree = document.querySelector<HTMLElement>('[data-place-scroll="tree"]')!
+    expect(summary.parentElement).toBe(tree)
+    expect(tree.lastElementChild).toBe(summary)
+  })
+
   it("moves inside the tab, not the address: a decision, the way back to the list, kept with the session's layout", async () => {
     const { router } = await renderSession()
     await showTabs()
