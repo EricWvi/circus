@@ -2,7 +2,7 @@
 // session's working directory, modelled on VS Code's source control
 // panel, read only. From the top: the branch line (the branch, or the
 // detached commit, with the commits ahead of and behind its upstream, and
-// the "List | Tree" switch and Refresh at its end, where a later step's buttons go); the state line
+// the "List | Tree" switch and Refresh at its end); the state line
 // while a merge, rebase, cherry-pick, revert, bisect or patches are under
 // way or files are in conflict; then the groups, "Merge Changes", "Staged
 // Changes" and "Changes", each collapsible with its count, as a flat list
@@ -400,7 +400,7 @@ function ChangesList({ sessionId, tab, setChangesView, openDiff, openFile, refre
         {status?.repository && <BranchLine head={status.head} narrow={line !== null} />}
         {line && <UnavailableLine cause={line} text={gitLineText(line)} />}
         {!line && !status?.repository && <span className="flex-1" />}
-        {/* Where a later step's buttons go (fetch, pull, push, a new branch); now Refresh alone. */}
+        {/* The line's own controls. Fetch, pull, push and a new branch are the History tab's, not this line's. */}
         <div className="flex shrink-0 items-center gap-2" data-changes-actions>
           {/* List or tree, while there are rows to lay out. */}
           {line !== "unsafe" && status?.repository && changedCount(status) > 0 && (

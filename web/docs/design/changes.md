@@ -74,8 +74,8 @@ From the top:
   for zero, said in words with the upstream's name in the tooltip. While the
   status is first read its icon is a spinner. At its end, the "List | Tree"
   switch (`SegmentedSwitch`), there while files are listed, its choice kept
-  with the tab, and then Refresh (where the later buttons go): the switch
-  has no row of its own. When the repository can't be read, the Files tab's
+  with the tab, and then Refresh: the switch has no row of its own. Fetch,
+  pull, push and a new branch aren't here: they are the History tab's. When the repository can't be read, the Files tab's
   line takes the room after the branch (see [When it can't be read](#when-it-cant-be-read)).
 - **The state line**, only while a merge, rebase, cherry-pick, revert,
   bisect or patches are under way, or files are in conflict: one plain
@@ -328,8 +328,8 @@ tabs.
 
 The later step adds, without a rewrite: a row's actions (`data-row-actions`
 before the letter) and items of its menu, a group header's actions
-(`data-group-actions`), a commit box above the groups, buttons on the
-branch line before Refresh, and a hunk's action in the diff (the
+(`data-group-actions`), a commit box above the groups, and a hunk's
+action in the diff (the
 `DiffHandle` the view gives its tab knows the editors and the hunks).
 
 ## Checking it
