@@ -147,6 +147,7 @@ describe("download bounds", () => {
     expect(leftovers()).toEqual([]);
   });
 
+  // The idle bound is far above the deadline: a busy machine pausing between two writes must not end it first.
   test("a trickle that never idles still ends at the deadline", async () => {
     const base = await serve((_req, res) => {
       res.writeHead(200, { "content-length": data.length });
@@ -154,7 +155,7 @@ describe("download bounds", () => {
       const timer = setInterval(() => res.write(data.subarray(at, ++at)), 20);
       res.on("close", () => clearInterval(timer));
     });
-    await expect(install(request(base + "/p.tgz", { idleMs: 200, deadlineMs: 500 }))).rejects.toThrow("download took longer than 500 ms");
+    await expect(install(request(base + "/p.tgz", { idleMs: 5000, deadlineMs: 500 }))).rejects.toThrow("download took longer than 500 ms");
     expect(leftovers()).toEqual([]);
   });
 
