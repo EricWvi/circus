@@ -18,8 +18,8 @@ The project's new session page has the full view too, in a "new session"
 form (see [The new session page](new-session.md)): its pinned tab is the
 page itself, "New session"; its row shows only while it has tabs, and it
 has no way out (no ">", no "Exit full view", no "Full view", Ctrl+` does
-nothing), the room ">" takes kept, unseen, so the tabs don't move when the
-first message makes it the session's full view; its floating composer
+nothing), a vertical line standing where ">" does, so the tabs don't move
+when the first message makes it the session's full view; its floating composer
 says "New session" and stays one line until the first message. The rest of
 this page holds for it too.
 

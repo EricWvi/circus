@@ -140,9 +140,11 @@ The full view's row, in the "new session" form:
   at its width (10rem), with no close button and no menu, part of the
   tablist as the conversation's is.
 - **No way out**: no ">", no "Exit full view", no "Full view", and Ctrl+`
-  does nothing. The room ">" takes is kept, unseen, after the pinned tab,
-  so the tabs don't move when the first message makes the row the
-  session's full view, where ">" stands.
+  does nothing. Where ">" stands in a session's full view, after the
+  pinned tab, a vertical line parts it from the tabs (16px tall, the
+  border's color, midway between the two tabs, in room as wide as ">"), so
+  the tabs don't move when the first message makes the row the session's
+  full view. No room is left empty there.
 - The tabs, "+", as always; there is no hide button.
 
 Under it, the pinned tab shows the page; another tab fills the page with

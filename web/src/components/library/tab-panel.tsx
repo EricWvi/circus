@@ -1105,9 +1105,15 @@ function TabRow({
               <span className="min-w-0 flex-1 truncate text-left">{pinned.title}</span>
             </button>
           </div>
-          {/* The new session page's row has none, but keeps its room: the tabs after it
-              don't move when the first message makes the page its session's full view. */}
-          {!onRestore && <span className="size-7 shrink-0" aria-hidden data-restore-room />}
+          {/* The new session page's row has none: a line stands in its room, parting the
+              pinned tab from the others, so the tabs after it don't move when the first
+              message makes the page its session's full view. */}
+          {!onRestore && (
+            <span className="flex size-7 shrink-0 items-center" aria-hidden data-restore-room>
+              {/* Midway between the two tabs, on a whole pixel. */}
+              <span className="ml-3.5 h-4 w-px bg-border" />
+            </span>
+          )}
           {onRestore && (
             <Tooltip>
               <TooltipTrigger asChild>
