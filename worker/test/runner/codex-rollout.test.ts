@@ -43,6 +43,9 @@ test("the follower polls complete, unmodified lines in order and batches bounded
     await waitFor(() => fake.ops("appendTranscript").length === 1, "poll uploaded complete metadata");
     await follower.flush();
     expect(fake.transcripts.get(CODEX_ROLLOUT)?.entries.map(({ json }) => json)).toEqual([metadata]);
+    // The batches below are counted: a poll reading the append half written would upload its first lines as a batch of their own.
+    follower.pause();
+    await follower.flush();
     await appendFile(file, Buffer.concat([partial.subarray(split), Buffer.from(`\n${large}\n${large}\n${large}\n`)]));
     await follower.flush();
     const batches = fake.ops("appendTranscript");
