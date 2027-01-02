@@ -1,13 +1,17 @@
 import { BookOpenIcon } from "lucide-react"
+import { useEffect, useState } from "react"
 import { useTranslation } from "react-i18next"
-import { Link, Navigate, useLocation, useParams, useSearchParams } from "react-router"
+import { Link, Navigate, useParams } from "react-router"
 
 import { useLedger, useProjects } from "@/api/hooks"
 import type { Ledger, Project } from "@/api/types"
 import { DecisionMessage, DecisionView, type BackState } from "@/components/ledger/decision-view"
 import { LedgerProjectContext } from "@/components/ledger/ledger-context"
+import { useLedgerSteps } from "@/components/ledger/ledger-steps"
 import { LedgerTree } from "@/components/ledger/ledger-tree"
 import { PageHeader } from "@/components/page-header"
+import { useInTab, usePlace, usePlaceNavigate, usePlaceParams, usePlaceSearch } from "@/components/project-pages/place"
+import { PlaceLink, PlaceRedirect } from "@/components/project-pages/place-link"
 import { Button } from "@/components/ui/button"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -31,11 +35,31 @@ export function LedgerPage() {
   if (!projects.data) return <BarePage />
   const project = projects.data.find((p) => p.projectId === projectId)
   if (!project) return <Navigate to="/" replace />
-  if (!project.ledgerAndIssues) return <LedgerOff project={project} />
   return (
-    <LedgerProjectContext.Provider value={project.projectId}>
-      <LedgerHome key={project.projectId} project={project} />
-    </LedgerProjectContext.Provider>
+    <div className="flex h-full min-h-0 flex-col">
+      <LedgerHeader project={project} />
+      <LedgerPlace project={project} />
+    </div>
+  )
+}
+
+/**
+ * What the Ledger's page shows under its header, where its place says (the
+ * page's address, or a tab's place): the tree and a decision, or where to
+ * turn the Ledger on. In a tab, its two steps follow the tab's width.
+ */
+export function LedgerPlace({ project }: { project: Project }) {
+  const inTab = useInTab()
+  return (
+    <div className={cn("flex min-h-0 flex-1 flex-col", inTab && "@container")}>
+      {project.ledgerAndIssues ? (
+        <LedgerProjectContext.Provider value={project.projectId}>
+          <LedgerHome key={project.projectId} project={project} />
+        </LedgerProjectContext.Provider>
+      ) : (
+        <LedgerOff project={project} />
+      )}
+    </div>
   )
 }
 
@@ -62,44 +86,52 @@ function LedgerHeader({ project }: { project: Project }) {
 function LedgerOff({ project }: { project: Project }) {
   const { t } = useTranslation()
   return (
-    <div className="flex h-full min-h-0 flex-col">
-      <LedgerHeader project={project} />
-      <Empty>
-        <EmptyHeader>
-          <EmptyMedia variant="icon">
-            <BookOpenIcon />
-          </EmptyMedia>
-          <EmptyTitle>{t("ledger.offTitle")}</EmptyTitle>
-          <EmptyDescription>{t("ledger.offDescription")}</EmptyDescription>
-        </EmptyHeader>
-        <EmptyContent>
-          <Button variant="outline" asChild>
-            <Link to={projectSettingsPath(project.projectId)}>{t("projects.projectSettings")}</Link>
-          </Button>
-        </EmptyContent>
-      </Empty>
-    </div>
+    <Empty>
+      <EmptyHeader>
+        <EmptyMedia variant="icon">
+          <BookOpenIcon />
+        </EmptyMedia>
+        <EmptyTitle>{t("ledger.offTitle")}</EmptyTitle>
+        <EmptyDescription>{t("ledger.offDescription")}</EmptyDescription>
+      </EmptyHeader>
+      <EmptyContent>
+        <Button variant="outline" asChild>
+          <PlaceLink to={projectSettingsPath(project.projectId)}>{t("projects.projectSettings")}</PlaceLink>
+        </Button>
+      </EmptyContent>
+    </Empty>
   )
 }
 
 function LedgerHome({ project }: { project: Project }) {
   const { t } = useTranslation()
-  const { decision: segment } = useParams()
-  const [search] = useSearchParams()
-  const location = useLocation()
+  const segment = usePlaceParams("/p/:projectId/ledger/:decision")?.decision
+  const search = usePlaceSearch()
+  const place = usePlace()
+  const steps = useLedgerSteps()
   const ledger = useLedger(project.projectId)
+  const inTab = useInTab()
+  const navigate = usePlaceNavigate()
+  // Back from a decision on a narrow screen: it stays selected and focused.
+  const back = (place.state as BackState | null)?.focusDecision
+  // In a tab that place is kept: the decision acts once. Once the tree has it (and
+  // focused it), it leaves the tab's place, and stays selected while the list shows.
+  const [shownBack, setShownBack] = useState<number | null>(null)
+  const keptBack = inTab && segment === undefined ? (typeof back === "number" ? back : shownBack) : null
+  if (keptBack !== shownBack) setShownBack(keptBack)
+  const used = inTab && typeof back === "number" && ledger.data !== undefined
+  const here = `${place.pathname}${place.search}`
+  useEffect(() => {
+    if (used) navigate(here, { replace: true })
+  }, [used, here, navigate])
 
   const number = segment === undefined ? null : parseDecisionSegment(segment)
   // "D012", "d12" and "D12 " are D12: move to the canonical path.
   if (number !== null && segment !== `D${number}`) {
-    return <Navigate to={`${decisionPath(project.projectId, number)}${location.search}`} replace />
+    return <PlaceRedirect to={`${decisionPath(project.projectId, number)}${place.search}`} />
   }
   const selecting = segment !== undefined
-  // Back from a decision on a narrow screen: it stays selected and focused.
-  const back = (location.state as BackState | null)?.focusDecision
-  const highlighted = number ?? (typeof back === "number" ? back : null)
-
-  const header = <LedgerHeader project={project} />
+  const highlighted = number ?? (typeof back === "number" ? back : shownBack)
 
   let content
   if (ledger.isError && !ledger.data) {
@@ -133,10 +165,10 @@ function LedgerHome({ project }: { project: Project }) {
           ledger={ledger.data}
           selected={highlighted}
           focusSelected={!selecting && highlighted !== null}
-          className={cn("w-full md:w-72 md:shrink-0 md:border-r lg:w-80", selecting && "max-md:hidden")}
+          className={cn(steps.tree, selecting && steps.narrowHidden)}
         />
         {/* Only the body's own boxes (tables, code, deep lists) scroll sideways, never the pane. */}
-        <div className={cn("min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto", !selecting && "max-md:hidden")}>
+        <div className={cn("min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto", !selecting && steps.narrowHidden)} data-place-scroll="detail">
           <Detail
             projectId={project.projectId}
             ledger={ledger.data}
@@ -150,12 +182,7 @@ function LedgerHome({ project }: { project: Project }) {
     )
   }
 
-  return (
-    <div className="flex h-full min-h-0 flex-col">
-      {header}
-      {content}
-    </div>
-  )
+  return content
 }
 
 function Detail({
@@ -196,15 +223,16 @@ function Detail({
 
 function LedgerSkeleton() {
   const { t } = useTranslation()
+  const steps = useLedgerSteps()
   return (
     <div className="flex min-h-0 flex-1" role="status" aria-label={t("common.loading")}>
-      <div className="flex w-full flex-col gap-2 p-3 md:w-72 md:border-r lg:w-80">
+      <div className={cn("flex flex-col gap-2 p-3", steps.tree)}>
         <Skeleton className="h-8 w-full" />
         {Array.from({ length: 6 }, (_, i) => (
           <Skeleton key={i} className="h-6" style={{ width: `${85 - (i % 3) * 15}%` }} />
         ))}
       </div>
-      <div className="hidden flex-1 md:block" />
+      <div className={steps.wideShown} />
     </div>
   )
 }

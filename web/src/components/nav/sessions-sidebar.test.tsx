@@ -116,14 +116,11 @@ describe("a project's row", () => {
     expect(menu.parentElement!.className).toContain("md:has-data-[state=open]:opacity-100")
   })
 
-  it("opens a menu of the project's sessions, Ledger, issues, memory and settings", async () => {
+  it("opens a menu of the project's sessions and settings (its Ledger, issues and memory are tabs)", async () => {
     const { router } = await renderSidebar()
     const menu = await openProjectMenu("circus")
     expect(menuItems(menu)).toEqual([
       ["Manage sessions", "/p/circus/sessions"],
-      ["Ledger", "/p/circus/ledger"],
-      ["Issues", "/p/circus/issues"],
-      ["Project memory", "/p/circus/memory"],
       ["Project settings", "/p/circus/settings"],
     ])
     fireEvent.click(within(menu).getByRole("menuitem", { name: /^Manage sessions/ }))
@@ -132,22 +129,19 @@ describe("a project's row", () => {
     expect(screen.queryByRole("menu")).toBeNull()
   })
 
-  it("counts the sessions that want the user and the open issues, leaving out zeros", async () => {
+  it("counts the sessions that want the user, leaving out zeros, and reads no issues", async () => {
     const { client } = await renderSidebar(seedState(), undefined, undefined, undefined, false, teamIssues(Date.now()))
     const sessions = await settle(client.sessions.listSessions({ projectId: "circus" }))
     const wanting = sessions.filter((s) => s.unread || s.state === "awaiting_approval" || s.state === "awaiting_answer")
-    const open = await settle(client.issues.listIssues({ projectId: "circus", state: "open", pageSize: 50, pageToken: "" }))
     expect(wanting.length).toBeGreaterThan(0)
-    expect(open.issues.length).toBeGreaterThan(0)
+    const listIssues = vi.spyOn(client.issues, "listIssues")
     const menu = await openProjectMenu("circus")
     await advance(50)
     expect(menuCounts(menu)).toEqual({
       "Manage sessions": String(wanting.length),
-      Ledger: null,
-      Issues: `${open.issues.length}${open.nextPageToken ? "+" : ""}`,
-      "Project memory": null,
       "Project settings": null,
     })
+    expect(listIssues).not.toHaveBeenCalled()
   })
 
   it("shows no counts at zero", async () => {
@@ -167,13 +161,12 @@ describe("a project's row", () => {
     expect(Object.values(menuCounts(menu)).every((c) => c === null)).toBe(true)
   })
 
-  it("leaves the Ledger and issues out of the menu while the project keeps none", async () => {
+  it("has the same two items while the project keeps no Ledger and issues", async () => {
     const state = seedState()
     state.projects.find((p) => p.projectId === "circus")!.ledgerAndIssues = false
     await renderSidebar(state)
     expect(menuItems(await openProjectMenu("circus"))).toEqual([
       ["Manage sessions", "/p/circus/sessions"],
-      ["Project memory", "/p/circus/memory"],
       ["Project settings", "/p/circus/settings"],
     ])
   })
@@ -212,9 +205,6 @@ describe("a project's row", () => {
     await advance(10)
     expect(menuItems(screen.getByRole("menu")).map(([label]) => label)).toEqual([
       "管理会话",
-      "Ledger",
-      "Issues",
-      "项目记忆",
       "项目设置",
     ])
   })

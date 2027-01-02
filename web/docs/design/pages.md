@@ -50,6 +50,18 @@ project's draft session, which becomes the session when the first message
 is sent, the page becoming its full view without anything moving. It has
 a page of its own: [The new session page](new-session.md).
 
+## The sidebar's project menu
+
+The ellipsis at the end of a project's row in the sidebar opens the
+project's menu: "Manage sessions" (its sessions page, with how many of
+them want the user beside it, none at zero) and "Project settings", on a
+phone too. The project's Ledger, issues and memory aren't in it: they open
+as tabs, from a new tab's cards (see [Kinds of
+tab](tab-panel.md#kinds-of-tab)); their whole pages keep their addresses,
+reached from links elsewhere (the session's Ledger, notifications, an
+issue named in a conversation). The menu is `ProjectMenu` in
+[sessions-sidebar.tsx](../../src/components/nav/sessions-sidebar.tsx).
+
 ## Notices
 
 A notice tells of something that happened where the page the user is on now

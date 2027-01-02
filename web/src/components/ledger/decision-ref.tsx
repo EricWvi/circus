@@ -18,10 +18,10 @@ import {
 } from "react"
 import { createPortal } from "react-dom"
 import { useTranslation } from "react-i18next"
-import { useNavigate } from "react-router"
 
 import { useDecision } from "@/api/hooks"
 import { IssuePreview } from "@/components/issues/issue-preview"
+import { usePlaceNavigate } from "@/components/project-pages/place"
 import { Skeleton } from "@/components/ui/skeleton"
 import { lastInputWasTouch } from "@/lib/input-modality"
 import { bodyPreview } from "@/lib/ledger-preview"
@@ -104,7 +104,7 @@ function targetOf(anchor: HTMLAnchorElement): Target | null {
  * get the reference's text and can follow the link.
  */
 export function RefPreviewLayer({ children, className }: { children: ReactNode; className?: string }) {
-  const navigate = useNavigate()
+  const navigate = usePlaceNavigate()
   const [target, setTarget] = useState<Target | null>(null)
   const timer = useRef<number | undefined>(undefined)
   const pending = useRef<HTMLAnchorElement | null>(null)
@@ -162,7 +162,7 @@ export function RefPreviewLayer({ children, className }: { children: ReactNode; 
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
     event.preventDefault()
     closeNow()
-    void navigate(anchor.getAttribute("href") ?? "")
+    navigate(anchor.getAttribute("href") ?? "")
   }
   const onPointerOver = (event: PointerEvent) => {
     if (event.pointerType === "touch") return

@@ -6,6 +6,7 @@ import {
   asNewForm,
   chooseAttachments,
   chooseFiles,
+  chooseProjectTab,
   chooseTerminal,
   closeTab,
   closeTabs,
@@ -22,11 +23,14 @@ import {
   MAX_STORED_PANELS,
   MAX_TREE_PATH,
   mergePanels,
+  MAX_PLACE,
   navigate,
+  needsDraft,
   openAttachments,
   openFiles,
   openNewTab,
   openPreview,
+  openProjectTab,
   openSessionFile,
   openTerminalTab,
   promoteNewForm,
@@ -38,6 +42,9 @@ import {
   selectedOf,
   setComposerAway,
   setFileTimedOut,
+  setProjectPlace,
+  setProjectView,
+  withoutDraft,
   setTree,
   show,
   showInFiles,
@@ -380,18 +387,19 @@ describe("the session's files", () => {
             { id: "g", kind: "file", path: "../etc/passwd" },
             { id: "h", kind: "file", path: "" },
             { id: "i", kind: "file", path: "a.md", sizeBytes: -1 },
-            { id: "j", kind: "files" },
           ],
-          order: ["f", "g", "h", "i", "j"],
+          order: ["f", "g", "h", "i"],
           selected: "i",
         },
+        // A panel has one Files tab at most: this one reads alone.
+        s2: { shown: true, tabs: [{ id: "j", kind: "files" }], order: ["j"], selected: "j" },
       }),
     )
     expect(loadPanel("s1").tabs).toEqual([
       { id: "f", kind: "files", tree: { expanded: ["ok"], links: [{ path: "l", kind: "file" }], scrollTop: 0 } },
       { id: "i", kind: "file", path: "a.md" },
-      { id: "j", kind: "files", tree: { expanded: [], scrollTop: 0 } },
     ])
+    expect(loadPanel("s2").tabs).toEqual([{ id: "j", kind: "files", tree: { expanded: [], scrollTop: 0 } }])
   })
 })
 
@@ -764,5 +772,132 @@ describe("the new session page's panel", () => {
     expect(loadPanel("draft-1").tabs).toHaveLength(1)
     forgetPanel("draft-1")
     expect(loadPanel("draft-1")).toEqual(EMPTY_PANEL)
+  })
+})
+
+describe("the project's pages' tabs", () => {
+  it("are one per kind: opening selects the one there, moved when a place is given", () => {
+    const opened = openProjectTab(EMPTY_PANEL, "ledger")
+    const ledger = opened.tabs[0]!
+    expect(ledger).toMatchObject({ kind: "ledger", place: { path: "" } })
+    expect(opened.selected).toBe(ledger.id)
+    const moved = setProjectPlace(opened, ledger.id, { path: "/D3?view=history" })
+    const other = openNewTab(moved)
+    expect(openProjectTab(other, "ledger")).toMatchObject({ selected: ledger.id, tabs: [{ place: { path: "/D3?view=history" } }, { kind: "new" }] })
+    expect(openProjectTab(other, "ledger", { path: "/D4" }).tabs[0]).toMatchObject({ place: { path: "/D4" } })
+    expect(openProjectTab(other, "memory").tabs.map((tab) => tab.kind)).toEqual(["ledger", "new", "memory"])
+  })
+
+  it("come from a new tab, which goes when the kind has a tab already", () => {
+    const panel = openNewTab(EMPTY_PANEL)
+    const newId = panel.tabs[0]!.id
+    const issues = chooseProjectTab(panel, newId, "issues")
+    expect(issues.tabs).toEqual([{ id: newId, kind: "issues", place: { path: "" } }])
+    const again = openNewTab(issues)
+    const second = again.tabs[1]!.id
+    expect(chooseProjectTab(again, second, "issues")).toMatchObject({ tabs: [{ id: newId }], order: [newId], selected: newId })
+  })
+
+  it("keep a place of their page's only, and the state the pages know", () => {
+    const panel = openProjectTab(EMPTY_PANEL, "issues")
+    const id = panel.tabs[0]!.id
+    const at = (place: Parameters<typeof setProjectPlace>[2]) => setProjectPlace(panel, id, place).tabs[0]
+    expect(at({ path: "?state=closed", state: { issueListSearch: "?type=bug" } })).toMatchObject({ place: { path: "?state=closed", state: { issueListSearch: "?type=bug" } } })
+    expect(at({ path: "//evil.example/x" })).toMatchObject({ place: { path: "" } })
+    expect(at({ path: "D3" })).toMatchObject({ place: { path: "" } })
+    expect(at({ path: `/${"x".repeat(MAX_PLACE)}` })).toMatchObject({ place: { path: "" } })
+    expect(at({ path: "/12", state: { focusDecision: -1, issueListSearch: "state=closed" } })!).toEqual({ id, kind: "issues", place: { path: "/12" } })
+  })
+
+  it("are kept with the panel and read back as far as they read", () => {
+    const panel = openProjectTab(EMPTY_PANEL, "memory")
+    const id = panel.tabs[0]!.id
+    savePanel("s1", setProjectPlace(panel, id, { path: "/MEMORY.md?at=abc" }))
+    expect(loadPanel("s1").tabs).toEqual([{ id, kind: "memory", place: { path: "/MEMORY.md?at=abc" } }])
+    window.localStorage.setItem(
+      "circus.tabPanel",
+      JSON.stringify({ s2: { shown: true, tabs: [{ id: "l", kind: "ledger", place: { path: 7 } }, { id: "i", kind: "issues" }], order: ["l", "i"], selected: "l" } }),
+    )
+    expect(loadPanel("s2").tabs).toEqual([])
+  })
+
+  it("need no draft, and stay when it goes: the selection with them, or the last of them", () => {
+    let panel = openProjectTab(EMPTY_PANEL, "ledger")
+    panel = openFiles(panel)
+    panel = openProjectTab(panel, "memory")
+    panel = openAttachments(panel)
+    expect(panel.tabs.map(needsDraft)).toEqual([false, true, false, true])
+    const gone = withoutDraft(panel)
+    expect(gone.tabs.map((tab) => tab.kind)).toEqual(["ledger", "memory"])
+    expect(gone.selected).toBe(gone.tabs[1]!.id)
+    expect(withoutDraft(select(panel, panel.tabs[0]!.id)).selected).toBe(panel.tabs[0]!.id)
+    expect(withoutDraft(openFiles(EMPTY_PANEL))).toBe(EMPTY_PANEL)
+  })
+
+  it("keep how they were left: the scrolls they know and a filter, within bounds, across a change of place", () => {
+    const panel = openProjectTab(EMPTY_PANEL, "ledger")
+    const id = panel.tabs[0]!.id
+    let next = setProjectView(panel, id, { scroll: { tree: 120.6 } })
+    next = setProjectView(next, id, { filter: "SQLite", scroll: { detail: 40 } })
+    next = setProjectPlace(next, id, { path: "/D3" })
+    expect(next.tabs[0]).toMatchObject({ place: { path: "/D3" }, view: { scroll: { tree: 121, detail: 40 }, filter: "SQLite" } })
+    const odd = setProjectView(panel, id, { scroll: { tree: -5, page: Number.NaN, elsewhere: 9 } as never, filter: "x\ny".padEnd(2000, "z") })
+    expect(odd.tabs[0]!).toMatchObject({ view: { filter: expect.stringMatching(/^x y/) } })
+    expect((odd.tabs[0] as { view: { filter: string; scroll?: unknown } }).view.filter).toHaveLength(1024)
+    expect((odd.tabs[0] as { view: { scroll?: unknown } }).view.scroll).toBeUndefined()
+    // Empty, it isn't kept.
+    expect(setProjectView(next, id, { filter: "", scroll: { tree: 0, detail: 0 } }).tabs[0]).not.toHaveProperty("view")
+  })
+
+  it("stay one per kind when the page's panel joins a draft's: the draft's tab stays, selected in the other's place", () => {
+    const kept: TabPanelState = {
+      ...EMPTY_PANEL,
+      tabs: [
+        { id: "ledger-a", kind: "ledger", place: { path: "/D3" } },
+        { id: "files-a", kind: "files", tree: { expanded: [], scrollTop: 0 } },
+      ],
+      order: ["ledger-a", "files-a"],
+      selected: "files-a",
+    }
+    const shown: TabPanelState = {
+      ...EMPTY_PANEL,
+      shown: true,
+      tabs: [
+        { id: "ledger-b", kind: "ledger", place: { path: "" } },
+        { id: "memory-b", kind: "memory", place: { path: "" } },
+        { id: "files-b", kind: "files", tree: { expanded: [], scrollTop: 0 } },
+      ],
+      order: ["ledger-b", "memory-b", "files-b"],
+      selected: "ledger-b",
+    }
+    const merged = mergePanels(kept, shown)
+    expect(merged.tabs.map((tab) => tab.id)).toEqual(["ledger-a", "files-a", "memory-b"])
+    expect(merged.order).toEqual(["ledger-a", "files-a", "memory-b"])
+    expect(merged.selected).toBe("ledger-a")
+  })
+
+  it("read back one per kind: the first of each kind that has one at most", () => {
+    window.localStorage.setItem(
+      "circus.tabPanel",
+      JSON.stringify({
+        s3: {
+          shown: true,
+          tabs: [
+            { id: "l1", kind: "ledger", place: { path: "/D1" } },
+            { id: "a1", kind: "attachments", place: "attachments" },
+            { id: "l2", kind: "ledger", place: { path: "/D2" } },
+            { id: "a2", kind: "attachments", place: "attachments" },
+            { id: "p1", kind: "preview", origin: { itemId: "lib_1", name: "a.md" }, view: { ref: { itemId: "lib_1", name: "a.md" } } },
+            { id: "p2", kind: "preview", origin: { itemId: "lib_2", name: "b.md" }, view: { ref: { itemId: "lib_2", name: "b.md" } } },
+          ],
+          order: ["l1", "a1", "l2", "a2", "p1", "p2"],
+          selected: "l2",
+        },
+      }),
+    )
+    const panel = loadPanel("s3")
+    expect(panel.tabs.map((tab) => tab.id)).toEqual(["l1", "a1", "p1", "p2"])
+    expect(panel.order).toEqual(["l1", "a1", "p1", "p2"])
+    expect(panel.selected).toBe("l1")
   })
 })

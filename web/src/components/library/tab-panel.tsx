@@ -49,6 +49,7 @@ import {
   asNewForm,
   chooseAttachments,
   chooseFiles,
+  chooseProjectTab,
   chooseTerminal,
   openAttachments,
   openTerminalTab,
@@ -66,6 +67,8 @@ import {
   mergePanels,
   MIN_PANEL_SHARE,
   navigate,
+  needsDraft,
+  openProjectTab,
   openFiles,
   openNewTab,
   openPreview,
@@ -80,21 +83,27 @@ import {
   selectedOf,
   setComposerAway,
   setFileTimedOut,
+  setProjectPlace,
+  setProjectView,
   setLineHandled,
   setTree,
   showInFiles,
   setWrap,
   show,
+  withoutDraft,
   wrapOf,
   type FilesTreeState,
   type PanelForm,
   type PanelPlace,
+  type ProjectPlace,
+  type ProjectTabKind,
+  type ProjectView,
   type TabPanelState,
 } from "@/lib/tab-panel"
 import { cn } from "@/lib/utils"
 
 import { kindOf, usesLocation, useSuppliedTabs, type PanelTab, type TabKind } from "./tab-kinds"
-import { publishPanelSidebar, setSidebarKeeper } from "./panel-sidebar"
+import { draftlessPanelKey, publishPanelSidebar, setSidebarKeeper } from "./panel-sidebar"
 import { PreviewWrapContext } from "./preview-wrap"
 import { keepAttachmentsOpener, TabPanelContext, useTabPanel, type TabPanelControl } from "./tab-panel-context"
 
@@ -155,8 +164,12 @@ function initialPanel(sessionId: string | null, form: PanelForm): TabPanelState 
  * The page's content with the panel beside it, and the control that opens
  * it for what is inside. `sessionId` names the session whose panel it is
  * (null: the new session page before it has a draft, whose panel nothing
- * keeps). Another session's id gives its own panel as this browser keeps
- * it; the first id after none keeps what was opened meanwhile.
+ * keeps: it holds only tabs that need no draft, or a phone's new tab).
+ * Another session's id gives its own panel as this browser keeps it. On
+ * the new session page of the same project, the first id after none (the
+ * draft made) keeps what was opened meanwhile, and none after an id (the
+ * draft gone) keeps the tabs that need no draft. `projectId`: the
+ * project the page is of.
  * `form` says which page it is on: a session's, or the new session page
  * (the full view's row with the page as its pinned tab, shown only while
  * there are tabs, and no way out). In the full view, `conversation` is what
@@ -169,6 +182,7 @@ function initialPanel(sessionId: string | null, form: PanelForm): TabPanelState 
  */
 export function TabPanelLayout({
   sessionId,
+  projectId = "",
   form = "session",
   conversation,
   floating,
@@ -177,6 +191,7 @@ export function TabPanelLayout({
   children,
 }: {
   sessionId: string | null
+  projectId?: string
   form?: PanelForm
   conversation?: { title: string }
   floating?: ReactNode
@@ -216,22 +231,29 @@ export function TabPanelLayout({
     setState((s) => forgetSupplied(s, rowOf(s, [...supplied.tabs, ...absent]), gone))
   }
   const row: PanelTab[] = useMemo(() => rowOf(state, suppliedTabs), [state, suppliedTabs])
-  // Another session's panel, as this browser keeps it; the first after none (the new
-  // session page's draft, once made) keeps what was opened, with what is kept for it.
-  // The same session going from the new session page to its own (its first message
-  // made the draft this session): its full view as it was.
-  const [stateOf, setStateOf] = useState({ sessionId, form })
-  if (stateOf.sessionId !== sessionId || stateOf.form !== form) {
-    setStateOf({ sessionId, form })
-    if (stateOf.sessionId !== sessionId) {
-      const carried = stateOf.sessionId === null && state.tabs.length > 0
+  // Another session's panel, as this browser keeps it. On the same project's new
+  // session page, the first after none (its draft, once made) keeps what was opened,
+  // with what is kept for it; none after one (the draft gone) keeps the tabs that need
+  // no draft, in the page's memory. The same session going from the new session page
+  // to its own (its first message made the draft this session): its full view as it
+  // was; without a draft, the session starts without the page's tabs.
+  const [stateOf, setStateOf] = useState({ sessionId, form, projectId })
+  if (stateOf.sessionId !== sessionId || stateOf.form !== form || stateOf.projectId !== projectId) {
+    setStateOf({ sessionId, form, projectId })
+    const samePage = stateOf.form === "new" && form === "new" && stateOf.projectId === projectId
+    if (stateOf.sessionId !== sessionId || stateOf.projectId !== projectId) {
       const next = initialPanel(sessionId, form)
-      const merged = carried ? mergePanels(next, state) : next
-      setState(form === "new" ? asNewForm(merged) : merged)
+      const kept =
+        samePage && stateOf.sessionId === null && state.tabs.length > 0
+          ? mergePanels(next, state)
+          : samePage && sessionId === null
+            ? withoutDraft(state)
+            : next
+      setState(form === "new" ? asNewForm(kept) : kept)
       setAwaitingList(false)
       setRefreshes({})
     } else if (form === "new") setState(asNewForm)
-    else if (stateOf.form === "new") setState(promoteNewForm(state, row))
+    else if (stateOf.form === "new") setState(sessionId === null ? EMPTY_PANEL : promoteNewForm(state, row))
   }
   // Not on a phone: a stored full view shows the sheet there. The new
   // session page's row shows while it has tabs.
@@ -259,16 +281,18 @@ export function TabPanelLayout({
 
   // The sidebar beside the page collapses while the panel shows, unless the
   // session keeps it (see `panel-sidebar.ts`): told before the frame is drawn.
+  // The new session page without a draft goes by a key of its project's.
   const keepSidebar = state.keepSidebar === true
+  const sidebarKey = sessionId ?? (newForm && projectId !== "" ? draftlessPanelKey(projectId) : null)
   useLayoutEffect(() => {
-    if (sessionId !== null) publishPanelSidebar(sessionId, { shown, keepSidebar })
-  }, [sessionId, shown, keepSidebar])
+    if (sidebarKey !== null) publishPanelSidebar(sidebarKey, { shown, keepSidebar })
+  }, [sidebarKey, shown, keepSidebar])
   useEffect(
     () =>
-      sessionId === null
+      sidebarKey === null
         ? undefined
-        : setSidebarKeeper(sessionId, (keep) => setState((s) => ((s.keepSidebar === true) === keep ? s : { ...s, keepSidebar: keep }))),
-    [sessionId],
+        : setSidebarKeeper(sidebarKey, (keep) => setState((s) => ((s.keepSidebar === true) === keep ? s : { ...s, keepSidebar: keep }))),
+    [sidebarKey],
   )
 
   const [share, setShare] = useState(loadShare)
@@ -364,12 +388,14 @@ export function TabPanelLayout({
       // Focus goes to the tab selected next; closing the last hides the
       // panel, or in the full view selects the pinned conversation. The new
       // session page's row goes with its last tab: focus goes back to the page.
-      const last = latestRow.current.every((other) => other.id === tab.id)
+      const rest = latestRow.current.filter((other) => other.id !== tab.id)
+      const last = rest.length === 0
       update((s) => closeTab(s, rowOf(s, suppliedTabs), tab.id), !last || (fullView && !newForm) ? "tab" : "back")
       // In the same render as the change above: the source drops it.
       if (!state.tabs.some((kept) => kept.id === tab.id)) supplied.close(tab as never)
       kind.closed?.(tab)
-      if (last && newForm) lastClosed.current?.()
+      // The new session page's draft goes with its last tab that needs it.
+      if (newForm && !rest.some(needsDraft)) lastClosed.current?.()
     },
     [state.tabs, supplied, suppliedTabs, update, fullView, newForm],
   )
@@ -409,7 +435,8 @@ export function TabPanelLayout({
       }
       if (closingIds.length === 0) return
       // Focus goes to the tab selected next; closing every tab hides the panel.
-      const rest = latestRow.current.some((tab) => !closingIds.includes(tab.id))
+      const remaining = latestRow.current.filter((tab) => !closingIds.includes(tab.id))
+      const rest = remaining.length > 0
       const left = (fullView && !newForm) || rest
       // Canceled, the selection goes as closing those tabs alone would send it.
       update((s) => closeTabs(s, rowOf(s, suppliedTabs), closingIds, proceed ? options : {}), left ? "tab" : "back")
@@ -418,7 +445,7 @@ export function TabPanelLayout({
         if (!state.tabs.some((kept) => kept.id === tab.id)) supplied.close(tab as never)
         kindOf(tab).closed?.(tab)
       }
-      if (!rest && newForm) lastClosed.current?.()
+      if (newForm && !remaining.some(needsDraft)) lastClosed.current?.()
     },
     [state.tabs, supplied, suppliedTabs, update, fullView, newForm],
   )
@@ -480,12 +507,14 @@ export function TabPanelLayout({
       openTerminal: (request: string, directory: string) => update((s) => openTerminalTab(s, request, directory)),
       openAttachments: () => update((s) => openAttachments(s)),
       openFiles: () => update((s) => openFiles(s)),
+      openProject: (kind: ProjectTabKind, place?: ProjectPlace) => update((s) => openProjectTab(s, kind, place)),
       tabs: row.map((tab) => ({
         id: tab.id,
         kind: tab.kind,
         title: kindOf(tab).title(tab, t),
         ...(tab.kind === "terminal" ? { terminalId: tab.terminal.terminalId } : {}),
         usesLocation: usesLocation(tab),
+        needsDraft: needsDraft(tab),
       })),
       dropTabs: (dropIds: readonly string[]) => {
         const dropping = latestRow.current.filter((tab) => dropIds.includes(tab.id))
@@ -499,6 +528,7 @@ export function TabPanelLayout({
       },
       current: shown && selected?.kind === "preview" ? selected.origin : null,
       sessionId: sessionId ?? "",
+      projectId,
       form,
       shown,
       fullView,
@@ -518,7 +548,7 @@ export function TabPanelLayout({
       toggle,
       takeToggle,
     }),
-    [update, shown, fullView, pageShown, conversationShown, floatingSlot, form, state.composerAway, state.tabs, selected, sessionId, toggle, takeToggle, row, t, supplied, suppliedTabs],
+    [update, shown, fullView, pageShown, conversationShown, floatingSlot, form, state.composerAway, state.tabs, selected, sessionId, projectId, toggle, takeToggle, row, t, supplied, suppliedTabs],
   )
 
   // Focus after a change: what the newly selected tab shows (the control
@@ -603,10 +633,23 @@ export function TabPanelLayout({
   const contentProps = (tab: PanelTab) => ({
     tab,
     sessionId: sessionId ?? "",
+    projectId,
     navigate: (place: PanelPlace) => update((s) => navigate(s, tab.id, place)),
     chooseAttachments: () => update((s) => chooseAttachments(s, tab.id)),
     chooseTerminal: (request: string) => update((s) => chooseTerminal(s, tab.id, request)),
     chooseFiles: () => update((s) => chooseFiles(s, tab.id)),
+    chooseProject: (kind: ProjectTabKind) => {
+      update((s) => chooseProjectTab(s, tab.id, kind))
+      // A new tab needs the draft; as when a tab closes, the new session page's draft goes
+      // with the last that does (the project's pages' tabs stay in the page's memory).
+      if (newForm && !latestRow.current.some((other) => other.id !== tab.id && needsDraft(other))) lastClosed.current?.()
+    },
+    // The page's own navigation: not through `update`, which would take over where focus
+    // goes next (the page keeps it where its own links leave it, a decision's row of its tree).
+    goPlace: (place: ProjectPlace) => setState((s) => setProjectPlace(s, tab.id, place)),
+    openProject: (kind: ProjectTabKind, place: ProjectPlace) => update((s) => openProjectTab(s, kind, place)),
+    // How a project page's tab was left: not through `update` either.
+    setView: (view: ProjectView) => setState((s) => setProjectView(s, tab.id, view)),
     openFile: (path: string, sizeBytes?: number, line?: number) => update((s) => openSessionFile(s, path, sizeBytes, line)),
     showInFiles: (path: string) => update((s) => showInFiles(s, path)),
     // What the tree shows: not through `update`, which would take over where

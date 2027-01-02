@@ -1,7 +1,6 @@
 import { CircleDotIcon } from "lucide-react"
-import type { ReactNode } from "react"
 import { useTranslation } from "react-i18next"
-import { Link, Navigate, useLocation, useParams, useSearchParams } from "react-router"
+import { Link, Navigate, useParams } from "react-router"
 
 import { useProjects } from "@/api/hooks"
 import { useIssueList, type IssueFilter } from "@/api/issue-hooks"
@@ -10,6 +9,8 @@ import { IssueView, type IssueListState } from "@/components/issues/issue-view"
 import { ChildrenProgress, IssuePriorityBadge, IssueStateIcon, IssueTypeBadge } from "@/components/issues/issue-labels"
 import { IssueOwner } from "@/components/issues/issue-owner"
 import { PageHeader } from "@/components/page-header"
+import { useInTab, usePlace, usePlaceNavigate, usePlaceParams, usePlaceSearch } from "@/components/project-pages/place"
+import { PlaceLink, PlaceRedirect } from "@/components/project-pages/place-link"
 import { Button } from "@/components/ui/button"
 import { ButtonGroup } from "@/components/ui/button-group"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
@@ -31,79 +32,84 @@ import { BarePage, LoadError } from "./page-states"
  * says where to turn them on.
  */
 export function IssuesPage() {
-  const { projectId, issue: segment } = useParams()
+  const { projectId } = useParams()
   const projects = useProjects()
-  const location = useLocation()
 
   if (projects.isError && !projects.data) return <LoadError onRetry={() => void projects.refetch()} />
   if (!projects.data) return <BarePage />
   const project = projects.data.find((p) => p.projectId === projectId)
   if (!project) return <Navigate to="/" replace />
-  if (!project.ledgerAndIssues) return <IssuesOff project={project} />
+  return (
+    <div className="flex h-full min-h-0 flex-col">
+      <IssuesHeader project={project} />
+      <IssuesPlace project={project} />
+    </div>
+  )
+}
 
-  if (segment !== undefined) {
+/**
+ * What the issues' page shows under its header, where its place says (the
+ * page's address, or a tab's place): the list, one issue, or where to turn
+ * the issues on. In a tab, an issue's columns follow the tab's width.
+ */
+export function IssuesPlace({ project }: { project: Project }) {
+  const inTab = useInTab()
+  const segment = usePlaceParams("/p/:projectId/issues/:issue")?.issue
+  const place = usePlace()
+  let content
+  if (!project.ledgerAndIssues) content = <IssuesOff project={project} />
+  else if (segment !== undefined) {
     const number = parseIssueSegment(segment)
     // "012" and "12 " are 12: move to the canonical path.
     if (number !== null && segment !== String(number)) {
-      return <Navigate to={`${issuePath(project.projectId, number)}${location.search}`} replace />
+      return <PlaceRedirect to={`${issuePath(project.projectId, number)}${place.search}`} />
     }
-    return (
-      <IssuesFrame project={project}>
-        <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto">
-          <IssueView key={number ?? segment} projectId={project.projectId} number={number} />
-        </div>
-      </IssuesFrame>
+    content = (
+      <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto" data-place-scroll="page">
+        <IssueView key={number ?? segment} projectId={project.projectId} number={number} />
+      </div>
     )
-  }
-  return (
-    <IssuesFrame project={project}>
-      <IssueList key={project.projectId} project={project} />
-    </IssuesFrame>
-  )
+  } else content = <IssueList key={project.projectId} project={project} />
+  return <div className={cn("flex min-h-0 flex-1 flex-col", inTab && "@container")}>{content}</div>
 }
 
 /** In place of the issues while they are off: where to turn them on. */
 function IssuesOff({ project }: { project: Project }) {
   const { t } = useTranslation()
   return (
-    <IssuesFrame project={project}>
-      <Empty>
-        <EmptyHeader>
-          <EmptyMedia variant="icon">
-            <CircleDotIcon />
-          </EmptyMedia>
-          <EmptyTitle>{t("issues.offTitle")}</EmptyTitle>
-          <EmptyDescription>{t("issues.offDescription")}</EmptyDescription>
-        </EmptyHeader>
-        <EmptyContent>
-          <Button variant="outline" asChild>
-            <Link to={projectSettingsPath(project.projectId)}>{t("projects.projectSettings")}</Link>
-          </Button>
-        </EmptyContent>
-      </Empty>
-    </IssuesFrame>
+    <Empty>
+      <EmptyHeader>
+        <EmptyMedia variant="icon">
+          <CircleDotIcon />
+        </EmptyMedia>
+        <EmptyTitle>{t("issues.offTitle")}</EmptyTitle>
+        <EmptyDescription>{t("issues.offDescription")}</EmptyDescription>
+      </EmptyHeader>
+      <EmptyContent>
+        <Button variant="outline" asChild>
+          <PlaceLink to={projectSettingsPath(project.projectId)}>{t("projects.projectSettings")}</PlaceLink>
+        </Button>
+      </EmptyContent>
+    </Empty>
   )
 }
 
-/** The page's header (the project, then "Issues") above its content. */
-function IssuesFrame({ project, children }: { project: Project; children: ReactNode }) {
+/** The page's header: the project, then "Issues". */
+function IssuesHeader({ project }: { project: Project }) {
   const { t } = useTranslation()
   return (
-    <div className="flex h-full min-h-0 flex-col">
-      <PageHeader>
-        <Link
-          to={newSessionPath(project.projectId)}
-          className="min-w-0 truncate rounded-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
-        >
-          {project.name}
-        </Link>
-        <span className="text-muted-foreground" aria-hidden>
-          /
-        </span>
-        <h1 className="shrink-0 font-medium">{t("issues.title")}</h1>
-      </PageHeader>
-      {children}
-    </div>
+    <PageHeader>
+      <Link
+        to={newSessionPath(project.projectId)}
+        className="min-w-0 truncate rounded-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
+      >
+        {project.name}
+      </Link>
+      <span className="text-muted-foreground" aria-hidden>
+        /
+      </span>
+      <h1 className="shrink-0 font-medium">{t("issues.title")}</h1>
+    </PageHeader>
   )
 }
 
@@ -132,13 +138,15 @@ function searchOf(filter: IssueFilter): string {
 
 function IssueList({ project }: { project: Project }) {
   const { t } = useTranslation()
-  const [search, setSearch] = useSearchParams()
+  const search = usePlaceSearch()
+  const { pathname } = usePlace()
+  const navigate = usePlaceNavigate()
   const filter = filterOf(search)
   const issues = useIssueList(project.projectId, filter)
   // Relative times follow the server's clock once it is known.
   useServerClock()
 
-  const change = (next: IssueFilter) => setSearch(new URLSearchParams(searchOf(next)), { replace: true })
+  const change = (next: IssueFilter) => navigate(`${pathname}${searchOf(next)}`, { replace: true })
   const filtered = filter.type !== undefined || filter.priority !== undefined
   const list = issues.data?.pages.flatMap((p) => p.issues)
 
@@ -209,7 +217,7 @@ function IssueList({ project }: { project: Project }) {
   }
 
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto">
+    <div className="min-h-0 flex-1 overflow-y-auto" data-place-scroll="page">
       <div className="mx-auto flex w-full max-w-3xl flex-col gap-4 px-4 py-6">
         <Filters filter={filter} onChange={change} />
         {content}
@@ -302,7 +310,7 @@ function IssueRow({ issue, showClosed, listSearch }: { issue: Issue; showClosed:
       <IssueStateIcon open={open} className="mt-0.5" />
       <span className="flex min-w-0 flex-1 flex-col gap-1">
         <span className="min-w-0 text-sm font-medium [overflow-wrap:anywhere]">
-          <Link
+          <PlaceLink
             to={issuePath(issue.projectId, issue.number)}
             // Back from the issue, the list keeps its filters.
             state={{ issueListSearch: listSearch } satisfies IssueListState}
@@ -311,7 +319,7 @@ function IssueRow({ issue, showClosed, listSearch }: { issue: Issue; showClosed:
           >
             {issue.title}{" "}
             <span className="font-mono text-xs font-normal whitespace-nowrap text-muted-foreground">#{issue.number}</span>
-          </Link>
+          </PlaceLink>
         </span>
         <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
           <IssueTypeBadge type={issue.type} />

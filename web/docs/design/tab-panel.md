@@ -8,7 +8,8 @@ A session's page has a panel of tabs on its right, beside the conversation.
 A tab shows a file from the Library or an attachment that the user opened
 from a message or the composer, the session's attachments, a terminal (see
 [Terminals](terminal.md)), the session's files on its device or a file of
-the device (see [Files](files.md)), or a new tab that offers what to open. The panel is in
+the device (see [Files](files.md)), one of the project's pages (its
+Ledger, its issues, its memory), or a new tab that offers what to open. The panel is in
 [src/components/library/tab-panel.tsx](../../src/components/library/tab-panel.tsx),
 its state in [src/lib/tab-panel.ts](../../src/lib/tab-panel.ts), and the
 kinds of tab in
@@ -174,11 +175,54 @@ with one tab, "Close tabs to the right" on the last tab).
   file off the device (see [Files](files.md#taking-a-file)); Show in Files
   at the header's end shows its row in the Files tab (see
   [Files](files.md#show-in-files)).
+- **Ledger, Issues, Memory**: one of the project's pages, with what its
+  whole page shows (`/p/<project>/ledger`, `…/issues`, `…/memory`) under
+  no header, titled by the page ("Ledger", "Issues", "Memory", whatever it
+  shows). There is at most one of each. It needs no session: the new
+  session page keeps it without a draft (see [The new session
+  page](new-session.md#the-projects-pages)). The page's own navigation
+  stays inside the tab and never changes the browser's address: a
+  decision, its history or an old version, an issue, the list's filters, a
+  memory file or the memory's history, and the way back to the list. Where
+  the tab is (what the page's address would say) is kept with it, and how
+  it was left: how far each of its parts is scrolled (the Ledger's tree
+  and decision, the issues' and memory's page) and what the Ledger's tree
+  is filtered by, so selecting another tab (the conversation in the full
+  view too) and coming back finds it as it was. The decision a narrow
+  Ledger shows again on its list ("All decisions") takes focus once: the
+  tab's place lets go of it then, so a reload or coming back leaves focus
+  alone. Its columns follow the tab's width,
+  not the window's: the Ledger's tree and decision are two steps in a
+  narrow tab, with "All decisions" back, and an issue's relations go
+  beside its body only in a wide one. Links out of the page:
+  - to another of the project's pages (an issue named in a decision, a
+    decision named in an issue) open that page's tab there, or move the
+    tab it has and select it;
+  - to anything else (a session, an agent's dialog, the project's
+    settings, another project's decision) navigate the page, as a link
+    elsewhere in the panel does (the preview's "Show in Library").
+
+  A link opened in a new window (Ctrl or ⌘ held, the middle button) opens
+  the whole page at its address. The page's title row (the project's name
+  linking to its new session page, and the page's name) isn't in the
+  tab. The whole pages stay as they were, at their addresses; the page
+  and the tab share one content, which reads and changes where it is
+  through `components/project-pages/place.ts` (the router's location on
+  the page, the tab's place in a tab).
 - **New tab**: opened by "+", titled "New tab". It shows a group titled
-  "Open" with cards: "Terminal", "Files" and "Attachments". There is no
+  "Open" with cards: "Terminal", "Files" and "Attachments", then the
+  project's "Ledger", "Issues" and "Memory" (the icons the sidebar's
+  project menu had for them). The Ledger's and the issues' cards are
+  there only while the project's "Ledger and Issues" setting is on (not
+  disabled: absent); memory's always is. The issues' card shows how many
+  issues are open, read while the card is on screen, as the header's
+  entries draw a count (a number on a round patch, "50+" when there are
+  more than a page, nothing at zero), at its top right: it takes no room
+  of the card's, so nothing moves when it comes. The project's cards are
+  never disabled. There is no
   search box. Choosing a card turns that same tab into what it opens; where
-  the attachments or the files already have a tab, that tab is selected and
-  the new tab goes. The terminal's card first shows the terminal starting
+  the attachments, the files or that page already have a tab, that tab is
+  selected as it is and the new tab goes. The terminal's card first shows the terminal starting
   in the tab, titled "Terminal", and the tab gives its place to the
   terminal once it is there. When a card can't be used, it is disabled and
   one line under the cards says why; the group (its heading and
@@ -196,8 +240,10 @@ with one tab, "Close tabs to the right" on the last tab).
   The same group stands above the new session page's composer (its pinned
   tab's content); there, and in the new tabs of its row, the cards first
   make the project's draft, and two reasons come before the others, for
-  every card: the project has no usable location, or no model is offered
-  (see [The new session page](new-session.md#the-page-without-tabs)).
+  every card of the session's: the project has no usable location, or no
+  model is offered (see [The new session
+  page](new-session.md#the-page-without-tabs)). The project's cards make
+  no draft there and nothing blocks them.
 
 The panes have no close buttons of their own: a tab closes by its close
 button. Their titles and other controls stay.
@@ -365,7 +411,18 @@ query of at most 1024 characters, the mode and the three options; not
 the results, see [Search](files.md#search)); a file's tab keeps its path
 (relative, or absolute for a file outside the working directory) and the
 size the tree listed (shown until the file is read), but not a line asked
-for (see [Opening at a line](files.md#opening-at-a-line)).
+for (see [Opening at a line](files.md#opening-at-a-line)). A project page's
+tab keeps where it is: what its page's address has after the page's own
+(`/D12?view=history`, `?state=closed`, `/MEMORY.md?at=…`, at most 2048
+characters), the issue list's filters to go back to, and until it has
+taken focus the decision a narrow Ledger shows again; and how it was left
+(`view`): its parts' scrolls (by `data-place-scroll`, kept a moment after
+the last scroll and as they were when the tab goes, scrolled back once the
+content is tall enough unless the user scrolls or presses a key first) and
+the Ledger tree's filter (at most 1024 characters). A panel has at most
+one tab of each kind that has one (attachments, Files, the project's
+pages): reading a kept panel keeps the first of each, and the new session
+page's tabs joining its draft's keep the draft's.
 
 The mock (a scenario of the states panel, or `?mock=reset`) clears the kept
 panels when it rebuilds its data, and the tests clear them after each test.
@@ -466,6 +523,11 @@ confirm-before-closing paths with a made-up kind.
   timed out included, and focus after it, each way to close with kept and supplied tabs, asked once,
   confirmed and canceled),
   `tab-panel-kinds.test.tsx` (the room for new kinds),
+  `src/components/project-pages/project-tabs.test.tsx` (the project's
+  pages: the cards by the setting, the issues' count, one tab per kind,
+  their navigation inside the tab leaving the address, a link to another
+  page opening its tab, links that leave the panel, the scroll and the
+  Ledger's filter kept away and back, a kept decision focused once),
   `src/lib/tab-panel.test.ts` (the state and its storage), for
   terminals `src/components/terminal/terminal-tabs.test.tsx`, and for
   files `src/components/files/files-tab.test.tsx` (a file's text found in,
@@ -477,7 +539,11 @@ confirm-before-closing paths with a made-up kind.
   and a phone (open it 390px wide); terminals have the entry
   `tabs.terminal` (closing several while a program runs: `busySeveral`),
   the new session page's tabs `tabs.newSession` (see [The new session
-  page](new-session.md#checking-it)), files `tabs.files` (a Files tab's menu with Refresh: `menu`; a file's
+  page](new-session.md#checking-it)), the project's pages
+  `tabs.projectPages` (six cards, four with the setting off: `off`, the
+  issues' count: `issueCount`, each page on its list and a detail in a
+  session's panel and on the new session page, and the new session page's
+  draft with them, see [The new session page](new-session.md#checking-it)), files `tabs.files` (a Files tab's menu with Refresh: `menu`; a file's
   text with the find box open and its matches marked: `find`; Show in
   Files: `showInFiles`), and `library.preview` a Library file with the
   find box open (`find`).
@@ -491,5 +557,5 @@ confirm-before-closing paths with a made-up kind.
   content before and after the file loads (with the slow network switch),
   and before and after the find box opens and closes, with the first line
   of the text. The new tab's cards and the line under them with each reason
-  and with none. The tab row's tabs before and after a tab's menu opens
+  and with none, and before and after the issues' count comes. The tab row's tabs before and after a tab's menu opens
 (a Files tab's too, with Refresh in it).

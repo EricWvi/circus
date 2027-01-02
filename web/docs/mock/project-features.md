@@ -84,7 +84,7 @@ moved it and gave it a new title, so it says where it moved to and that
 it was retitled until the next page brings the version before; one
 version has neither an author nor a session ("not from a session").
 `?mock=ledgeroff` turns `toolbox`'s Ledger and issues off, as its settings
-would: its Ledger and issue entries are gone and both pages say they are off.
+would: a new tab's Ledger and Issues cards are gone and both pages say they are off.
 
 A session's Ledger diff sends each side whole up to 256 KiB, and cuts a
 longer one one byte past it, marked truncated, as the server does.

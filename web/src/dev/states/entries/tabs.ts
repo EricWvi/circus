@@ -4,6 +4,7 @@
 import { MAX_LISTED, setMockFilesOffline, setMockFilesRefusing } from "@/api/mock/session-files"
 import { DEEP_PATH, ETC_FILE, LINKS_OUT, LONG_DIRECTORY, LONG_FILE_NAME, SEARCH_DEMO, SHARED_LINK } from "@/api/mock/session-files-demo"
 import { LONG_TERMINAL_TITLE } from "@/api/mock/terminals-demo"
+import { DRAFTS_INSPECT_GLOBAL } from "@/api/mock/backend"
 import { isMacPlatform } from "@/lib/terminal-keys"
 
 import type { Play } from "../play"
@@ -374,6 +375,76 @@ async function switchTo(p: Play, device: string) {
   await p.find("dialog", p.t("projects.switchLocation.title"))
 }
 
+
+/** The mock's drafts of circus now, and how many were made on this page load. */
+function mockDrafts() {
+  const inspect = (window as unknown as Record<string, { drafts: (projectId: string) => string[]; made: () => number } | undefined>)[DRAFTS_INSPECT_GLOBAL]
+  return { drafts: inspect?.drafts("circus") ?? [], made: inspect?.made() ?? 0 }
+}
+
+/** Checks through the mock that the new session page made no draft. */
+async function noDraft(p: Play) {
+  await p.step("the mock made no draft", async () => {
+    const { drafts, made } = mockDrafts()
+    if (drafts.length > 0 || made > 0) throw new Error(`a draft was made: ${drafts.join(", ")} (${made} made)`)
+  })
+}
+
+/** The name of a project page's card (the issues' may have its count after it). */
+const projectCardName = (p: Play, kind: "ledger" | "issues" | "memory") => new RegExp(`^${p.t(`${kind}.title`)}`)
+
+/** A project page's tab's content, once it shows. */
+async function projectContent(p: Play, kind: ProjectKind) {
+  const selector = `[data-project-tab=${kind}]`
+  await p.until(`the ${kind} tab's content`, () => document.querySelector(selector) !== null)
+  return document.querySelector<HTMLElement>(selector)!
+}
+
+/** Where each project page's tab waits, in its content: its list, and a detail of it (the demo's, `?mock=team` for issues). */
+const PROJECT_PLACES = {
+  ledger: {
+    list: (p: Play, within: HTMLElement) => p.find("tree", p.t("ledger.tree"), { within }),
+    detail: async (p: Play, within: HTMLElement) => {
+      await p.click("treeitem", p.part("SQLite as the only database"), { within })
+      await p.find("heading", p.part("SQLite as the only database"), { within })
+    },
+  },
+  issues: {
+    list: (p: Play, within: HTMLElement) => p.find("list", p.t("issues.title"), { within }),
+    detail: async (p: Play, within: HTMLElement) => {
+      await p.click("link", p.part("Review the worker protocol before v0.3"), { within })
+      await p.find("heading", p.part("Review the worker protocol before v0.3"), { within })
+    },
+  },
+  memory: {
+    list: (p: Play, within: HTMLElement) => p.find("list", p.t("memory.files"), { within }),
+    detail: async (p: Play, within: HTMLElement) => {
+      await p.click("link", "MEMORY.md", { within })
+      await p.find("heading", p.part("MEMORY.md"), { within })
+    },
+  },
+} as const
+
+type ProjectKind = "ledger" | "issues" | "memory"
+
+/** A session's new tab, turned into a project page's tab: at its list, or `detail`. */
+async function sessionProjectTab(p: Play, kind: ProjectKind, detail = false) {
+  await p.click("button", projectCardName(p, kind), { within: await newTab(p) })
+  await p.find("tab", p.t(`${kind}.title`))
+  const content = await projectContent(p, kind)
+  await PROJECT_PLACES[kind].list(p, content)
+  if (detail) await PROJECT_PLACES[kind].detail(p, content)
+}
+
+/** The new session page's card of a project page: its tab, at its list, or `detail`. */
+async function pageProjectTab(p: Play, kind: ProjectKind, detail = false) {
+  await p.click("button", projectCardName(p, kind), { within: await pageCards(p) })
+  await p.find("tab", p.t(`${kind}.title`))
+  const content = await projectContent(p, kind)
+  await PROJECT_PLACES[kind].list(p, content)
+  if (detail) await PROJECT_PLACES[kind].detail(p, content)
+}
+
 export const tabsEntries: Entry[] = [
   {
     id: "tabs.panel",
@@ -698,6 +769,157 @@ export const tabsEntries: Entry[] = [
             await showTabs(p)
             await p.find("region", p.t("tabPanel.open"))
           }
+        },
+      },
+    ],
+  },
+  {
+    id: "tabs.projectPages",
+    category: "tabs",
+    title: { en: "The project's pages as tabs", zh: "项目页面作为标签页" },
+    narrow: true,
+    route: ROUTE,
+    // A session's new tab: six cards, the project's Ledger, issues and memory after the session's.
+    play: async (p) => {
+      const cards = await newTab(p)
+      await p.find("button", projectCardName(p, "memory"), { within: cards })
+    },
+    keys: ["ledger.title", "issues.title", "memory.title", "tabPanel.openIssues", "tabPanel.open"],
+    subStates: [
+      {
+        id: "issueCount",
+        title: { en: "The issues' card with its count", zh: "Issue 卡片带数量" },
+        presets: ["team"],
+        play: async (p) => {
+          const cards = await newTab(p)
+          await p.until("the open issues counted", () => cards.querySelector("[data-project-card=issues] [data-header-entry-count]") !== null)
+        },
+      },
+      {
+        id: "off",
+        title: { en: "Ledger and issues off: four cards", zh: "关闭 Ledger 与 Issue：四张卡片" },
+        presets: ["ledgeroff"],
+        route: "/p/toolbox/new",
+        play: async (p) => {
+          const cards = await pageCards(p)
+          await p.find("button", projectCardName(p, "memory"), { within: cards })
+          await p.until("no Ledger or issues card", () => !cards.querySelector("[data-project-card=ledger], [data-project-card=issues]"))
+        },
+      },
+      { id: "ledger", title: { en: "Ledger: the tree", zh: "Ledger：目录树" }, play: (p) => sessionProjectTab(p, "ledger") },
+      { id: "ledgerDecision", title: { en: "Ledger: a decision", zh: "Ledger：一个决策" }, play: (p) => sessionProjectTab(p, "ledger", true) },
+      { id: "issues", title: { en: "Issues: the list", zh: "Issue：列表" }, presets: ["team"], play: (p) => sessionProjectTab(p, "issues") },
+      { id: "issue", title: { en: "Issues: an issue", zh: "Issue：一个 Issue" }, presets: ["team"], play: (p) => sessionProjectTab(p, "issues", true) },
+      { id: "memory", title: { en: "Memory: its files", zh: "记忆：文件列表" }, play: (p) => sessionProjectTab(p, "memory") },
+      { id: "memoryFile", title: { en: "Memory: a file", zh: "记忆：一个文件" }, play: (p) => sessionProjectTab(p, "memory", true) },
+      {
+        id: "newLedger",
+        title: { en: "New session page, no draft: the Ledger's tree", zh: "新会话页，没有草稿：Ledger 目录树" },
+        route: NEW_SESSION,
+        play: async (p) => {
+          await pageProjectTab(p, "ledger")
+          await noDraft(p)
+        },
+      },
+      {
+        id: "newLedgerDecision",
+        title: { en: "New session page, no draft: a decision", zh: "新会话页，没有草稿：一个决策" },
+        route: NEW_SESSION,
+        play: async (p) => {
+          await pageProjectTab(p, "ledger", true)
+          await noDraft(p)
+        },
+      },
+      {
+        id: "newIssues",
+        title: { en: "New session page, no draft: the issues", zh: "新会话页，没有草稿：Issue 列表" },
+        presets: ["team"],
+        route: NEW_SESSION,
+        play: async (p) => {
+          await pageProjectTab(p, "issues")
+          await noDraft(p)
+        },
+      },
+      {
+        id: "newIssue",
+        title: { en: "New session page, no draft: an issue", zh: "新会话页，没有草稿：一个 Issue" },
+        presets: ["team"],
+        route: NEW_SESSION,
+        play: async (p) => {
+          await pageProjectTab(p, "issues", true)
+          await noDraft(p)
+        },
+      },
+      {
+        id: "newMemory",
+        title: { en: "New session page, no draft: memory's files", zh: "新会话页，没有草稿：记忆文件列表" },
+        route: NEW_SESSION,
+        play: async (p) => {
+          await pageProjectTab(p, "memory")
+          await noDraft(p)
+        },
+      },
+      {
+        id: "newMemoryFile",
+        title: { en: "New session page, no draft: a memory file", zh: "新会话页，没有草稿：一个记忆文件" },
+        route: NEW_SESSION,
+        play: async (p) => {
+          await pageProjectTab(p, "memory", true)
+          await noDraft(p)
+        },
+      },
+      {
+        id: "newOnly",
+        title: { en: "New session page with only these tabs: no draft", zh: "新会话页只有这些标签页：没有草稿" },
+        route: NEW_SESSION,
+        play: async (p) => {
+          await pageProjectTab(p, "ledger")
+          await pinnedTab(p)
+          await pageProjectTab(p, "memory")
+          await noDraft(p)
+        },
+      },
+      {
+        id: "newWithDraft",
+        title: { en: "New session page with a draft and these tabs", zh: "新会话页有草稿和这些标签页" },
+        route: NEW_SESSION,
+        play: async (p) => {
+          await pageProjectTab(p, "ledger")
+          await pinnedTab(p)
+          await p.click("button", p.t("attachments.title"), { within: await pageCards(p) })
+          await p.find("tab", p.t("attachments.title"))
+          await p.until("the draft made", () => mockDrafts().drafts.length === 1)
+          await p.find("tab", p.t("ledger.title"))
+        },
+      },
+      {
+        id: "newSentWithout",
+        title: { en: "After the first message without a draft: the session without them", zh: "没有草稿时发出首条消息：会话不带这些标签页" },
+        route: NEW_SESSION,
+        play: async (p) => {
+          await pageProjectTab(p, "ledger")
+          await pinnedTab(p)
+          await p.submit("Look at the repository's layout")
+          await p.until("the session's page", () => location.pathname.includes("/s/"))
+          await p.until("no tab taken along", () => !document.querySelector("[data-tab=ledger], [data-tab-content=ledger]"))
+          await noDraft(p)
+        },
+      },
+      {
+        id: "newSentWith",
+        title: { en: "After the first message with a draft: the session with them", zh: "有草稿时发出首条消息：会话带着这些标签页" },
+        route: NEW_SESSION,
+        play: async (p) => {
+          await pageProjectTab(p, "memory")
+          await pinnedTab(p)
+          await p.click("button", p.t("attachments.title"), { within: await pageCards(p) })
+          await p.find("tab", p.t("attachments.title"))
+          await pinnedTab(p)
+          await p.submit("Look at the repository's layout")
+          await p.until("the session's page", () => location.pathname.includes("/s/"))
+          // On a phone the sheet stays as it was left: hidden.
+          if (phone()) await sheetShown(p)
+          await p.find("tab", p.t("memory.title"))
         },
       },
     ],

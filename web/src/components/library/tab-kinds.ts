@@ -26,6 +26,8 @@ import { FileTabContent } from "@/components/files/file-tab"
 import { markFilesChanged } from "@/components/files/files-freshness"
 import { FilesTabContent } from "@/components/files/files-tab"
 import { dropSearch } from "@/components/files/search-kept"
+import { ProjectTabContent, ProjectTabIcon } from "@/components/project-pages/project-tab"
+import { PROJECT_TAB_TITLES } from "@/components/project-pages/project-tab-kinds"
 
 import {
   AttachmentsTabContent,
@@ -150,6 +152,25 @@ const TAB_KINDS: Kinds = {
     keepMounted: false,
     refresh: ({ timedOut: _held, ...tab }) => tab,
     refreshUnshown: markFilesChanged,
+  },
+  // The project's pages: the same content as the page's, where the tab's place says.
+  ledger: {
+    Icon: ProjectTabIcon,
+    title: (tab, t) => t(PROJECT_TAB_TITLES[tab.kind]),
+    Content: ProjectTabContent,
+    keepMounted: false,
+  },
+  issues: {
+    Icon: ProjectTabIcon,
+    title: (tab, t) => t(PROJECT_TAB_TITLES[tab.kind]),
+    Content: ProjectTabContent,
+    keepMounted: false,
+  },
+  memory: {
+    Icon: ProjectTabIcon,
+    title: (tab, t) => t(PROJECT_TAB_TITLES[tab.kind]),
+    Content: ProjectTabContent,
+    keepMounted: false,
   },
   pending: {
     Icon: PendingTabIcon,

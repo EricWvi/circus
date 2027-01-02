@@ -8,6 +8,7 @@
 // and the kinds of tab (`components/library/tab-kinds.ts`) show it.
 
 import type { LibraryRef, LibraryTarget } from "./library-refs"
+import type { ProjectPageKind } from "./tree"
 import { randomUuid } from "./uuid"
 
 /** Where the panel's width is kept, as a share of the page: one for every session. */
@@ -143,6 +144,88 @@ export type StoredTab =
    * for it again moves there again; not kept across a reload.
    */
   | { id: string; kind: "file"; path: string; sizeBytes?: number; wrap?: boolean; timedOut?: boolean; goTo?: FileLineRequest }
+  /**
+   * One of the project's pages (its Ledger, its issues, its memory), shown
+   * in the tab: where it is (`place`), as the page keeps it in its address.
+   * One of each kind at most. Needs no session: the new session page keeps
+   * it without a draft (see `needsDraft`).
+   */
+  | ProjectStoredTab
+
+/** A tab of one of the project's pages, one member per kind. */
+type ProjectStoredTab = { [K in ProjectTabKind]: { id: string; kind: K; place: ProjectPlace; view?: ProjectView } }[ProjectTabKind]
+
+/** The kinds of tab that show one of the project's pages. */
+export const PROJECT_TAB_KINDS = ["ledger", "issues", "memory"] as const satisfies readonly ProjectPageKind[]
+export type ProjectTabKind = ProjectPageKind
+
+export const isProjectTabKind = (kind: string): kind is ProjectTabKind => (PROJECT_TAB_KINDS as readonly string[]).includes(kind)
+
+/**
+ * Where a project page's tab is: what its page's address has after the
+ * kind's own (`/p/<project>/ledger`), its path and query (`/D12?view=history`,
+ * `?state=closed`, `""` for the list), and what the page keeps in the
+ * history entry that is used going back (`state`).
+ */
+export interface ProjectPlace {
+  path: string
+  state?: ProjectPlaceState
+}
+
+/** What a project page keeps in its history entry: the decision a list shows again, the issue list's query. */
+export interface ProjectPlaceState {
+  focusDecision?: number
+  issueListSearch?: string
+}
+
+/**
+ * What a project page's tab keeps of how it was left, as a Files tab keeps
+ * its scroll: how far each part that scrolls is scrolled (`scroll`, by
+ * `PROJECT_SCROLLERS`), and what the Ledger's tree is filtered by.
+ */
+export interface ProjectView {
+  scroll?: Partial<Record<ProjectScroller, number>>
+  filter?: string
+}
+
+/** The parts of a project page that scroll: the Ledger's tree and its decision, the page itself (issues, memory). */
+export const PROJECT_SCROLLERS = ["tree", "detail", "page"] as const
+export type ProjectScroller = (typeof PROJECT_SCROLLERS)[number]
+
+/** The longest filter a project page's tab keeps, in characters (as a Files tab's query). */
+export const MAX_VIEW_FILTER = 1024
+
+/** The kinds of tab a panel has one of at most. */
+const ONE_PER_PANEL: readonly string[] = ["ledger", "issues", "memory", "attachments", "files"]
+
+/**
+ * The tabs with at most one of each kind that has one at most (the first
+ * of it stays), and which of them took the place of each left out.
+ */
+function onePerKind(tabs: readonly StoredTab[]): { tabs: StoredTab[]; replaced: Map<string, string> } {
+  const first = new Map<string, string>()
+  const replaced = new Map<string, string>()
+  const kept: StoredTab[] = []
+  for (const tab of tabs) {
+    const there = ONE_PER_PANEL.includes(tab.kind) ? first.get(tab.kind) : undefined
+    if (there !== undefined) {
+      replaced.set(tab.id, there)
+      continue
+    }
+    if (ONE_PER_PANEL.includes(tab.kind)) first.set(tab.kind, tab.id)
+    kept.push(tab)
+  }
+  return { tabs: kept, replaced }
+}
+
+/** The longest place a project page's tab keeps, in UTF-16 code units. */
+export const MAX_PLACE = 2048
+
+/**
+ * Whether a tab needs the session (on the new session page, its draft): a
+ * project page's tab doesn't, every other kind does.
+ */
+export const needsDraft = (tab: RowTab) => !isProjectTabKind(tab.kind)
 
 /** A line of a file's tab asked for: 1-based, and how many times a line was asked for in the tab. */
 export interface FileLineRequest {
@@ -450,6 +533,106 @@ export function chooseAttachments(state: TabPanelState, id: string): TabPanelSta
 }
 
 /**
+ * Shows one of the project's pages in its tab: selects the tab (`place`:
+ * moved there), or opens one at the end (at `place`, else the page's list).
+ */
+export function openProjectTab(state: TabPanelState, kind: ProjectTabKind, place?: ProjectPlace): TabPanelState {
+  const existing = state.tabs.find((tab) => tab.kind === kind)
+  if (existing) {
+    const moved = place === undefined ? state : setProjectPlace(state, existing.id, place)
+    return { ...moved, shown: true, selected: existing.id }
+  }
+  return append(state, { id: newId(kind), kind, place: boundPlace(place ?? { path: "" }) })
+}
+
+/**
+ * Turns a new tab into one of the project's pages; where that page has a
+ * tab already, that one is selected as it is and the new tab goes.
+ */
+export function chooseProjectTab(state: TabPanelState, id: string, kind: ProjectTabKind): TabPanelState {
+  const existing = state.tabs.find((tab) => tab.kind === kind)
+  if (existing) return { ...withoutTab(state, id), shown: true, selected: existing.id }
+  return {
+    ...state,
+    shown: true,
+    tabs: state.tabs.map((tab) => (tab.id === id ? { id, kind, place: { path: "" } } : tab)),
+    selected: id,
+  }
+}
+
+/** Where a project page's tab is now (its page's own navigation, inside the tab). */
+export function setProjectPlace(state: TabPanelState, id: string, place: ProjectPlace): TabPanelState {
+  const bound = boundPlace(place)
+  return {
+    ...state,
+    tabs: state.tabs.map((tab) => (tab.id === id && (tab.kind === "ledger" || tab.kind === "issues" || tab.kind === "memory") ? { ...tab, place: bound } : tab)),
+  }
+}
+
+/** Keeps how a project page's tab was left (`view`: what changed of it). */
+export function setProjectView(state: TabPanelState, id: string, view: ProjectView): TabPanelState {
+  return {
+    ...state,
+    tabs: state.tabs.map((tab) => {
+      if (tab.id !== id || !(tab.kind === "ledger" || tab.kind === "issues" || tab.kind === "memory")) return tab
+      const next = boundView({ ...tab.view, ...view, scroll: { ...tab.view?.scroll, ...view.scroll } })
+      const { view: _was, ...rest } = tab
+      return next === undefined ? rest : { ...rest, view: next }
+    }),
+  }
+}
+
+/** A view as a tab keeps it: the scrolls it knows, whole and past the top, and a filter on one line, not too long; none when empty. */
+export function boundView(view: ProjectView | undefined): ProjectView | undefined {
+  const scroll: Partial<Record<ProjectScroller, number>> = {}
+  for (const key of PROJECT_SCROLLERS) {
+    const top = view?.scroll?.[key]
+    if (typeof top === "number" && Number.isFinite(top) && top > 0) scroll[key] = Math.round(top)
+  }
+  const filter = typeof view?.filter === "string" ? [...view.filter.replace(/[\r\n\0]/g, " ")].slice(0, MAX_VIEW_FILTER).join("") : ""
+  const bound: ProjectView = { ...(Object.keys(scroll).length > 0 ? { scroll } : {}), ...(filter !== "" ? { filter } : {}) }
+  return Object.keys(bound).length > 0 ? bound : undefined
+}
+
+/** A place as a tab keeps it: a path of the page's own (or none, past `MAX_PLACE`), and only the state it knows. */
+export function boundPlace(place: ProjectPlace): ProjectPlace {
+  const path = isPlacePath(place.path) ? place.path : ""
+  const focus = place.state?.focusDecision
+  const search = place.state?.issueListSearch
+  const state: ProjectPlaceState = {
+    ...(typeof focus === "number" && Number.isSafeInteger(focus) && focus >= 0 ? { focusDecision: focus } : {}),
+    ...(typeof search === "string" && search.length <= MAX_PLACE && (search === "" || search.startsWith("?")) ? { issueListSearch: search } : {}),
+  }
+  return Object.keys(state).length > 0 ? { path, state } : { path }
+}
+
+/** A path after a page's own: empty, or a path or a query of it, not too long. */
+const isPlacePath = (value: unknown): value is string =>
+  typeof value === "string" && value.length <= MAX_PLACE && (value === "" || value.startsWith("/") || value.startsWith("?")) && !value.startsWith("//")
+
+/**
+ * The new session page's panel once its draft is gone (its last tab that
+ * needed it closed, or it was deleted elsewhere): only the tabs that need
+ * no draft stay, in the page's memory; the selection stays when its tab
+ * does, else the last of them (or the page itself).
+ */
+export function withoutDraft(state: TabPanelState): TabPanelState {
+  const tabs = state.tabs.filter((tab) => !needsDraft(tab))
+  if (tabs.length === 0) return EMPTY_PANEL
+  const order = state.order.filter((id) => tabs.some((tab) => tab.id === id))
+  const selected =
+    state.selected === CONVERSATION_TAB || tabs.some((tab) => tab.id === state.selected) ? state.selected : (order.at(-1) ?? null)
+  const { lastTab, ...rest } = state
+  return {
+    ...rest,
+    tabs,
+    order,
+    selected,
+    ...(selected === CONVERSATION_TAB && lastTab !== undefined && tabs.some((tab) => tab.id === lastTab) ? { lastTab } : {}),
+  }
+}
+
+/**
  * Turns a new tab into the session's files; where they already have a tab,
  * that one is selected and the new tab goes.
  */
@@ -569,9 +752,19 @@ export function promoteNewForm(state: TabPanelState, row: readonly RowTab[]): Ta
  * selection is `shown`'s.
  */
 export function mergePanels(kept: TabPanelState, shown: TabPanelState): TabPanelState {
-  const tabs = [...kept.tabs, ...shown.tabs.filter((tab) => !kept.tabs.some((other) => other.id === tab.id))]
-  const order = [...kept.order, ...shown.order.filter((id) => !kept.order.includes(id))]
-  return { ...kept, shown: kept.shown || shown.shown, tabs, order, selected: shown.selected ?? kept.selected }
+  // A kind that has one tab at most keeps the kept one: the one shown goes (its selection to the kept one).
+  const { tabs, replaced } = onePerKind([...kept.tabs, ...shown.tabs.filter((tab) => !kept.tabs.some((other) => other.id === tab.id))])
+  const order = [...kept.order, ...shown.order.filter((id) => !kept.order.includes(id) && !replaced.has(id))]
+  const selected = shown.selected === null ? kept.selected : (replaced.get(shown.selected) ?? shown.selected)
+  return {
+    ...kept,
+    shown: kept.shown || shown.shown,
+    tabs,
+    order,
+    selected,
+    // The sidebar kept open beside the page before the draft stays so with it.
+    ...(kept.keepSidebar || shown.keepSidebar ? { keepSidebar: true } : {}),
+  }
 }
 
 /** Puts the full view's floating composer away into the page's corner, or takes it back out. */
@@ -778,6 +971,19 @@ function parseTab(value: unknown): StoredTab | null {
         ? { id, kind: "file", path: value.path, sizeBytes: size, ...wrapped, ...timedOut }
         : { id, kind: "file", path: value.path, ...wrapped, ...timedOut }
     }
+    case "ledger":
+    case "issues":
+    case "memory": {
+      const place = isObject(value.place) ? value.place : {}
+      if (!isPlacePath(place.path)) return null
+      const view = boundView(isObject(value.view) ? (value.view as ProjectView) : undefined)
+      return {
+        id,
+        kind: value.kind,
+        place: boundPlace({ path: place.path, state: isObject(place.state) ? (place.state as ProjectPlaceState) : undefined }),
+        ...(view === undefined ? {} : { view }),
+      }
+    }
     default:
       return null
   }
@@ -786,17 +992,19 @@ function parseTab(value: unknown): StoredTab | null {
 /** A stored panel, as far as it reads; whatever doesn't is left out. */
 function parsePanel(value: unknown): StoredPanel | null {
   if (!isObject(value) || !Array.isArray(value.tabs) || !Array.isArray(value.order)) return null
-  const tabs = value.tabs.map(parseTab).filter((tab): tab is StoredTab => tab !== null)
+  // A kind that has one tab at most keeps the first.
+  const { tabs, replaced } = onePerKind(value.tabs.map(parseTab).filter((tab): tab is StoredTab => tab !== null))
   const fullView = value.fullView === true
-  const lastTab = typeof value.lastTab === "string" ? value.lastTab : undefined
+  const kept = (id: unknown) => (typeof id === "string" ? (replaced.get(id) ?? id) : undefined)
+  const lastTab = kept(value.lastTab)
   // The conversation is selected only in the full view; out of it, the tab selected before it.
   const selected =
-    typeof value.selected !== "string" ? null : value.selected === CONVERSATION_TAB && !fullView ? (lastTab ?? null) : value.selected
+    typeof value.selected !== "string" ? null : value.selected === CONVERSATION_TAB && !fullView ? (lastTab ?? null) : kept(value.selected)!
   return {
     shown: value.shown === true,
     fullView,
     tabs,
-    order: value.order.filter((id): id is string => typeof id === "string"),
+    order: value.order.filter((id): id is string => typeof id === "string" && !replaced.has(id)),
     selected,
     ...(selected === CONVERSATION_TAB && lastTab !== undefined ? { lastTab } : {}),
     ...(value.keepSidebar === true ? { keepSidebar: true } : {}),

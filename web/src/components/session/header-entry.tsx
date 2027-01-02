@@ -19,8 +19,9 @@ export function HeaderEntryLabel({ children }: { children: ReactNode }) {
 /**
  * The number after the word, on a round patch: the same on every entry.
  * Absent at zero, and in a very narrow header (it outlasts the word).
+ * `more`: there are more than it counted ("50+").
  */
-export function HeaderEntryCount({ count, className }: { count: number; className?: string }) {
+export function HeaderEntryCount({ count, more = false, className }: { count: number; more?: boolean; className?: string }) {
   if (count <= 0) return null
   return (
     <span
@@ -32,6 +33,7 @@ export function HeaderEntryCount({ count, className }: { count: number; classNam
       data-header-entry-count
     >
       {count}
+      {more && "+"}
     </span>
   )
 }

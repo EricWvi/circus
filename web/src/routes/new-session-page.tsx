@@ -309,9 +309,12 @@ function NewSession({ project }: { project: Project }) {
       if (mounted.current) setMoving(false)
     }
   }
-  /** The draft goes with every tab (none would be left at the new location), and the location changes. */
+  /**
+   * The draft goes with every tab that needs it (none would be left at the new
+   * location), and the location changes; the project's pages' tabs stay.
+   */
   const dropDraft = (to: number) => {
-    panel?.dropTabs((panel.tabs ?? []).map((tab) => tab.id))
+    panel?.dropTabs((panel.tabs ?? []).filter((tab) => tab.needsDraft).map((tab) => tab.id))
     // Failed, the draft is read again where it was, the location follows it back, and the page says so, as for a failed move.
     void frame?.deleteDraft().then((done) => {
       if (!done && mounted.current) setError(new SwitchError(null))
@@ -323,7 +326,8 @@ function NewSession({ project }: { project: Project }) {
     const sessionId = currentDraft()
     // No draft: nothing to move.
     if (!sessionId) return setChosen(project.locations[to] ?? null)
-    const all = panel?.tabs ?? []
+    // The project's pages' tabs need no draft and no location: they stay, unnamed.
+    const all = (panel?.tabs ?? []).filter((tab) => tab.needsDraft)
     const using = all.filter((tab) => tab.usesLocation)
     // Nothing would be left: nothing to ask about when nothing closes, else asked as a move is.
     if (all.length === 0) return dropDraft(to)
@@ -486,9 +490,13 @@ function NewSession({ project }: { project: Project }) {
             <div className="grid min-h-0 flex-1 grid-rows-[2fr_auto_3fr] justify-items-center px-4" data-new-session-cards>
               <OpenCards
                 className="row-start-2"
+                projectId={project.projectId}
+                // Under another tab the page stays mounted, out of sight.
+                visible={panel?.pageShown ?? true}
                 chooseTerminal={(request) => panel?.openTerminal(request, "")}
                 chooseFiles={() => panel?.openFiles()}
                 chooseAttachments={() => panel?.openAttachments()}
+                chooseProject={(kind) => panel?.openProject(kind)}
               />
             </div>
           )}

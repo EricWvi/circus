@@ -302,6 +302,9 @@ function checkSessionIds(sessionIds: readonly string[]) {
   if (sessionIds.some((id) => id === "")) throw invalid("A session id is empty.", "session_ids")
 }
 
+/** Where scripts read the drafts: `drafts(projectId)` (their ids now) and `made()` (how many were made). */
+export const DRAFTS_INSPECT_GLOBAL = "__circus_mock_drafts__"
+
 /** An in-memory control plane with the server's validation and error semantics. */
 export function createMockBackend({
   state,
@@ -1058,6 +1061,16 @@ export function createMockBackend({
     return state.sessions.find((s) => s.projectId === projectId && s.draft === true)
   }
 
+  // What scripts (the states panel's plays) read of the drafts: those there now, and how
+  // many were made on this page load (the mock only).
+  let draftsMade = 0
+  if (typeof window !== "undefined") {
+    ;(window as unknown as Record<string, unknown>)[DRAFTS_INSPECT_GLOBAL] = {
+      drafts: (projectId: string) => state.sessions.filter((s) => s.projectId === projectId && s.draft === true).map((s) => s.sessionId),
+      made: () => draftsMade,
+    }
+  }
+
   /** Where a session's location is, as the project's locations name theirs: a default location's path is empty. */
   const locationOfSession = (s: MockSession) => ({ device: s.device, path: s.workspace ? "" : s.cwd })
 
@@ -1582,6 +1595,7 @@ export function createMockBackend({
         const stored = ownedProject(owner, req.projectId)
         const index = req.locationIndex ?? stored.lastUsedLocation
         const at = now()
+        draftsMade++
         const session: MockSession = {
           sessionId: nanoid(12),
           projectId: req.projectId,

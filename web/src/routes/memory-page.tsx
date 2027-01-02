@@ -1,7 +1,7 @@
 import { ArrowLeftIcon, BrainIcon, CircleCheckIcon, FileTextIcon, HistoryIcon, ListTreeIcon } from "lucide-react"
 import { useEffect, useRef, useState, type ReactNode } from "react"
 import { useTranslation } from "react-i18next"
-import { Link, Navigate, useParams, useSearchParams } from "react-router"
+import { Link, Navigate, useParams } from "react-router"
 
 import { isApiError } from "@/api/errors"
 import { useProjects } from "@/api/hooks"
@@ -12,6 +12,8 @@ import { MemoryImport } from "@/components/memory/memory-import"
 import { MemorySession } from "@/components/memory/memory-session"
 import { OpenChangesets } from "@/components/memory/open-changesets"
 import { PageHeader } from "@/components/page-header"
+import { useInTab, usePlaceParams, usePlaceSearch } from "@/components/project-pages/place"
+import { PlaceLink } from "@/components/project-pages/place-link"
 import { Button } from "@/components/ui/button"
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -35,8 +37,7 @@ const textLink = cn("text-foreground underline underline-offset-4 hover:text-pri
  * `?at=<commit>` for it as of a commit).
  */
 export function MemoryPage() {
-  const { projectId, file } = useParams()
-  const [search] = useSearchParams()
+  const { projectId } = useParams()
   const projects = useProjects()
 
   if (projects.isError && !projects.data) return <LoadError onRetry={() => void projects.refetch()} />
@@ -47,14 +48,27 @@ export function MemoryPage() {
   return (
     <div className="flex h-full min-h-0 flex-col">
       <MemoryHeader project={project} />
-      {/* Only the content's own boxes (tables, code) scroll sideways, never the page. */}
-      <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto">
-        {file !== undefined ? (
-          <FileView key={`${file}:${search.get("at") ?? ""}`} projectId={project.projectId} path={file} at={search.get("at")} />
-        ) : (
-          <MemoryHome key={project.projectId} project={project} history={search.get("view") === "history"} />
-        )}
-      </div>
+      <MemoryPlace project={project} />
+    </div>
+  )
+}
+
+/**
+ * What the memory's page shows under its header, where its place says (the
+ * page's address, or a tab's place): its files or commits, or one file.
+ */
+export function MemoryPlace({ project }: { project: Project }) {
+  const inTab = useInTab()
+  const file = usePlaceParams("/p/:projectId/memory/:file")?.file
+  const search = usePlaceSearch()
+  return (
+    // Only the content's own boxes (tables, code) scroll sideways, never the page.
+    <div className={cn("min-h-0 flex-1 overflow-x-hidden overflow-y-auto", inTab && "@container")} data-place-scroll="page">
+      {file !== undefined ? (
+        <FileView key={`${file}:${search.get("at") ?? ""}`} projectId={project.projectId} path={file} at={search.get("at")} />
+      ) : (
+        <MemoryHome key={project.projectId} project={project} history={search.get("view") === "history"} />
+      )}
     </div>
   )
 }
@@ -90,14 +104,14 @@ function MemoryHome({ project, history }: { project: Project; history: boolean }
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-4 px-4 py-6">
       <nav className="flex gap-4 border-b" aria-label={t("memory.views")}>
-        <Link to={memoryPath(project.projectId)} aria-current={history ? undefined : "page"} className={tab(!history)}>
+        <PlaceLink to={memoryPath(project.projectId)} aria-current={history ? undefined : "page"} className={tab(!history)}>
           <ListTreeIcon aria-hidden />
           {t("memory.tabFiles")}
-        </Link>
-        <Link to={memoryPath(project.projectId, { history: true })} aria-current={history ? "page" : undefined} className={tab(history)}>
+        </PlaceLink>
+        <PlaceLink to={memoryPath(project.projectId, { history: true })} aria-current={history ? "page" : undefined} className={tab(history)}>
           <HistoryIcon aria-hidden />
           {t("memory.tabHistory")}
-        </Link>
+        </PlaceLink>
       </nav>
       {history ? <MemoryHistory projectId={project.projectId} /> : <MemoryFileList project={project} />}
       <p className="text-center text-xs text-muted-foreground">{t("memory.readOnly")}</p>
@@ -250,12 +264,12 @@ function FileRow({ projectId, file }: { projectId: string; file: MemoryFile }) {
       <Icon className="line-icon-4 text-sm text-muted-foreground" aria-hidden />
       <span className="flex min-w-0 flex-1 flex-col gap-1">
         <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-          <Link
+          <PlaceLink
             to={memoryFilePath(projectId, file.path)}
             className="min-w-0 font-mono text-sm font-medium [overflow-wrap:anywhere] outline-none after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-ring/50 focus-visible:after:ring-inset"
           >
             {file.path}
-          </Link>
+          </PlaceLink>
           {index && <IndexBadge />}
           {file.type !== undefined && <TypeBadge type={file.type} />}
         </span>
@@ -299,13 +313,13 @@ function MemoryHistory({ projectId }: { projectId: string }) {
             <ul className="flex min-w-0 flex-wrap gap-x-3 gap-y-1" aria-label={t("memory.changedFiles")}>
               {c.changedPaths.map((path) => (
                 <li key={path} className="min-w-0">
-                  <Link
+                  <PlaceLink
                     to={memoryFilePath(projectId, path, { at: c.commit })}
                     className={cn("font-mono text-sm [overflow-wrap:anywhere]", textLink)}
                     data-memory-path={path}
                   >
                     {path}
-                  </Link>
+                  </PlaceLink>
                 </li>
               ))}
             </ul>
@@ -336,10 +350,10 @@ function MemoryHistory({ projectId }: { projectId: string }) {
 function BackToList({ projectId }: { projectId: string }) {
   const { t } = useTranslation()
   return (
-    <Link to={memoryPath(projectId)} className={cn("flex w-fit items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground", focusRing)}>
+    <PlaceLink to={memoryPath(projectId)} className={cn("flex w-fit items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground", focusRing)}>
       <ArrowLeftIcon className="size-4" aria-hidden />
       {t("memory.backToList")}
-    </Link>
+    </PlaceLink>
   )
 }
 
@@ -396,9 +410,9 @@ function FileView({ projectId, path, at }: { projectId: string; path: string; at
         <InlineMessage title={t("memory.versionNotFound", { path })}>
           <p className="max-w-sm text-sm text-muted-foreground">{t("memory.versionNotFoundDescription")}</p>
           {current && (
-            <Link to={memoryFilePath(projectId, path)} className={cn("text-sm", textLink)}>
+            <PlaceLink to={memoryFilePath(projectId, path)} className={cn("text-sm", textLink)}>
               {t("memory.viewCurrent")}
-            </Link>
+            </PlaceLink>
           )}
         </InlineMessage>
       )
@@ -448,9 +462,9 @@ function FileView({ projectId, path, at }: { projectId: string; path: string; at
             <span className="min-w-0">{t("memory.oldVersion", { path, commit: shortCommit(file.data.commit) })}</span>
           </span>
           {current && (
-            <Link to={memoryFilePath(projectId, path)} className={cn("shrink-0 self-start text-sm font-medium sm:self-auto", textLink)}>
+            <PlaceLink to={memoryFilePath(projectId, path)} className={cn("shrink-0 self-start text-sm font-medium sm:self-auto", textLink)}>
               {t("memory.viewCurrent")}
-            </Link>
+            </PlaceLink>
           )}
         </div>
       )}

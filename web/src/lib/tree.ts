@@ -60,8 +60,33 @@ export const projectSessionsPath = (projectId: string) => `${projectRoot(project
 
 export const projectSettingsPath = (projectId: string) => `${projectRoot(projectId)}/settings`
 
+/** The project's pages that a tab of the panel shows too. */
+export type ProjectPageKind = "ledger" | "issues" | "memory"
+
+/** The address of a project's page of `kind` with nothing chosen: its Ledger's, its issues', its memory's. */
+export const projectPageRoot = (projectId: string, kind: ProjectPageKind) => `${projectRoot(projectId)}/${kind}`
+
+/**
+ * Which of `projectId`'s pages an address of the app is, and what follows
+ * the page's own address (`/D12?view=history`); null for any other address.
+ */
+export function projectPageOf(projectId: string, to: string): { kind: ProjectPageKind; rest: string } | null {
+  let url: URL
+  try {
+    url = new URL(to, "http://app.invalid")
+  } catch {
+    return null
+  }
+  if (url.origin !== "http://app.invalid") return null
+  for (const kind of ["ledger", "issues", "memory"] as const) {
+    const root = projectPageRoot(projectId, kind)
+    if (url.pathname === root || url.pathname.startsWith(`${root}/`)) return { kind, rest: `${url.pathname.slice(root.length)}${url.search}` }
+  }
+  return null
+}
+
 /** A project's ledger page, with no decision selected. */
-export const ledgerPath = (projectId: string) => `${projectRoot(projectId)}/ledger`
+export const ledgerPath = (projectId: string) => projectPageRoot(projectId, "ledger")
 
 /**
  * A decision's page; `at` shows it as of that commit, `history` its

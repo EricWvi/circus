@@ -26,7 +26,7 @@ import { SessionFiles } from "@/components/files/files-context"
 import { SessionFilesContext } from "@/components/files/files-info"
 import { TabPanelLayout } from "@/components/library/tab-panel"
 import { TabPanelContext } from "@/components/library/tab-panel-context"
-import { publishNewSessionPanel } from "@/components/library/panel-sidebar"
+import { draftlessPanelKey, publishNewSessionPanel } from "@/components/library/panel-sidebar"
 import { TerminalSessionContext } from "@/components/terminal/terminal-context"
 import { TerminalSession } from "@/components/terminal/terminal-session"
 import { draftHint } from "@/lib/draft-hint"
@@ -130,10 +130,10 @@ export function SessionFrame({ children }: { children: ReactNode }) {
           ? "offline"
           : null
 
-  // The new session page's panel, for the sidebar beside it.
+  // The new session page's panel, for the sidebar beside it (without a draft, the page's own).
   useLayoutEffect(() => {
     if (form !== "new" || projectId === "") return
-    publishNewSessionPanel(projectId, panelId)
+    publishNewSessionPanel(projectId, panelId ?? draftlessPanelKey(projectId))
     return () => publishNewSessionPanel(projectId, null)
   }, [form, projectId, panelId])
 
@@ -200,6 +200,7 @@ export function SessionFrame({ children }: { children: ReactNode }) {
             <NewSessionGateContext.Provider value={form === "new" ? gate : null}>
               <TabPanelLayout
                 sessionId={panelId}
+                projectId={projectId}
                 form={form}
                 // The full view's pinned tab: the session's title, or the new session page.
                 conversation={{ title: form === "new" ? t("projects.newSession") : sessionTitle(details?.title ?? "") }}

@@ -3,18 +3,22 @@
 // whether it stays mounted) are in `tab-kinds.ts`.
 
 import { FolderTreeIcon, LayoutGridIcon, PaperclipIcon, SquareTerminalIcon } from "lucide-react"
-import { useId, useRef } from "react"
+import { useId, useRef, type ReactNode } from "react"
 import { useTranslation } from "react-i18next"
 
+import { useLedgerAndIssues } from "@/api/hooks"
+import { useOpenIssueCount } from "@/api/issue-hooks"
 import { useAttachment, useLibraryItem } from "@/api/library-hooks"
 import { fileName } from "@/api/session-files"
 import { useSessionFilesInfo } from "@/components/files/files-info"
+import { PROJECT_TAB_ICONS, PROJECT_TAB_TITLES } from "@/components/project-pages/project-tab-kinds"
 import { isAttachment } from "@/lib/library-refs"
-import type { FilesTreeState, PanelPlace, StoredTab } from "@/lib/tab-panel"
+import type { FilesTreeState, PanelPlace, ProjectPlace, ProjectTabKind, ProjectView, StoredTab } from "@/lib/tab-panel"
 import { MAX_TERMINALS_PER_SESSION } from "@/api/terminals"
 import { blockerText } from "@/lib/terminal-availability"
 import { cn } from "@/lib/utils"
 
+import { HeaderEntryCount } from "@/components/session/header-entry"
 import { useNewSessionGate } from "@/components/session/new-session-gate"
 import { useTerminalBlocker } from "@/components/terminal/terminal-blocker"
 import { TerminalCard, TerminalStarting } from "@/components/terminal/terminal-new"
@@ -29,6 +33,8 @@ export interface TabContentProps<T> {
   tab: T
   /** The session whose attachments the page has. */
   sessionId: string
+  /** The project the page is of (its Ledger, issues and memory). */
+  projectId: string
   /** Shows another place in a kept tab (a preview's folder, a file opened from the attachments). */
   navigate: (place: PanelPlace) => void
   /** Turns a new tab into the attachments. */
@@ -37,6 +43,14 @@ export interface TabContentProps<T> {
   chooseTerminal: (request: string) => void
   /** Turns a new tab into the session's files (or selects their tab). */
   chooseFiles: () => void
+  /** Turns a new tab into one of the project's pages (or selects its tab). */
+  chooseProject: (kind: ProjectTabKind) => void
+  /** Moves a project page's tab to another place of its page (the page's own links, inside the tab). */
+  goPlace: (place: ProjectPlace) => void
+  /** Shows another of the project's pages in its tab, at `place` (a link from one page to another). */
+  openProject: (kind: ProjectTabKind, place: ProjectPlace) => void
+  /** Keeps how a project page's tab was left (what changed of it: its scrolls, its filter). */
+  setView: (view: ProjectView) => void
   /**
    * Opens a file of the session's working directory in a tab of its own
    * (or selects its tab); `line`: a 1-based line to show and mark.
@@ -130,7 +144,7 @@ export function AttachmentsTabContent({ tab, sessionId, navigate }: TabContentPr
  * A new tab: what can be opened in it, as cards. Choosing one turns this
  * tab into it; a terminal's card first shows the terminal starting.
  */
-export function NewTabContent({ tab, chooseAttachments, chooseTerminal, chooseFiles }: TabContentProps<NewTab>) {
+export function NewTabContent({ tab, projectId, visible, chooseAttachments, chooseTerminal, chooseFiles, chooseProject }: TabContentProps<NewTab>) {
   if (tab.terminalRequest) return <TerminalStarting request={tab.terminalRequest} directory={tab.terminalDirectory} />
   return (
     // In the middle of the tab sideways, and a little above the middle
@@ -139,34 +153,53 @@ export function NewTabContent({ tab, chooseAttachments, chooseTerminal, chooseFi
     // below the group without taking room, so the group is placed by its
     // heading and cards and the line moves nothing.
     <div className="grid h-full min-h-0 grid-rows-[2fr_auto_3fr] justify-items-center overflow-auto p-4">
-      <OpenCards single className="row-start-2" chooseTerminal={chooseTerminal} chooseFiles={chooseFiles} chooseAttachments={chooseAttachments} />
+      <OpenCards
+        single
+        className="row-start-2"
+        projectId={projectId}
+        visible={visible}
+        chooseTerminal={chooseTerminal}
+        chooseFiles={chooseFiles}
+        chooseAttachments={chooseAttachments}
+        chooseProject={chooseProject}
+      />
     </div>
   )
 }
 
 /**
  * The group of cards that open a tab: "Terminal", "Files" and
- * "Attachments", under the heading "Open", and the line under them that
- * says why one is disabled (it hangs below the group, taking no room). A
- * new tab's, and the new session page's above its composer: there the
- * cards first make the project's draft (`NewSessionGate`), and the
- * terminal's card asks for a terminal the tab it opens starts. While the
- * draft is being made, a card pressed again does nothing and another card
- * waits for the same draft, so each press opens one tab; `single` (a new
- * tab, which turns into what it opens): the first press alone counts.
+ * "Attachments", then the project's "Ledger", "Issues" (both while the
+ * project keeps them) and "Memory", under the heading "Open", and the line
+ * under them that says why one is disabled (it hangs below the group,
+ * taking no room). A new tab's, and the new session page's above its
+ * composer: there the session's cards first make the project's draft
+ * (`NewSessionGate`), and the terminal's card asks for a terminal the tab
+ * it opens starts. While the draft is being made, a card pressed again
+ * does nothing and another card waits for the same draft, so each press
+ * opens one tab; `single` (a new tab, which turns into what it opens): the
+ * first press alone counts. The project's cards need no draft and are
+ * never disabled. `visible`: the cards are on screen (the issues' count is
+ * read only then).
  */
 export function OpenCards({
   className,
   single = false,
+  projectId,
+  visible = true,
   chooseTerminal,
   chooseFiles,
   chooseAttachments,
+  chooseProject,
 }: {
   className?: string
   single?: boolean
+  projectId: string
+  visible?: boolean
   chooseTerminal: (request: string) => void
   chooseFiles: () => void
   chooseAttachments: () => void
+  chooseProject: (kind: ProjectTabKind) => void
 }) {
   const { t } = useTranslation()
   const headingId = useId()
@@ -188,6 +221,8 @@ export function OpenCards({
       .finally(() => waiting.current.delete(name))
   }
   const attachmentsEnabled = !gate?.blocker
+  // Without the Ledger and issues, their cards aren't there at all.
+  const ledgerAndIssues = useLedgerAndIssues(projectId) === true
   return (
     <section aria-labelledby={headingId} className={cn("relative flex w-full max-w-md flex-col gap-2", className)} data-new-tab>
       <h2 id={headingId} className="text-xs font-medium text-muted-foreground">
@@ -207,9 +242,69 @@ export function OpenCards({
           <PaperclipIcon className={cn("size-4", attachmentsEnabled && "text-muted-foreground")} aria-hidden />
           <span className="truncate">{t("attachments.title")}</span>
         </button>
+        {ledgerAndIssues && <ProjectCard className={card} kind="ledger" onChoose={() => chooseProject("ledger")} />}
+        {ledgerAndIssues && (
+          <IssuesCard className={card} projectId={projectId} enabled={visible} onChoose={() => chooseProject("issues")} />
+        )}
+        <ProjectCard className={card} kind="memory" onChoose={() => chooseProject("memory")} />
       </div>
       <BlockedLine />
     </section>
+  )
+}
+
+/**
+ * A card that opens one of the project's pages in a tab: never disabled (it
+ * needs no session). `count`: beside its icon, for the eye; `countLabel`:
+ * the same after its name, for screen readers.
+ */
+function ProjectCard({
+  className,
+  kind,
+  onChoose,
+  count,
+  countLabel,
+}: {
+  className: string
+  kind: ProjectTabKind
+  onChoose: () => void
+  count?: ReactNode
+  countLabel?: string | null
+}) {
+  const { t } = useTranslation()
+  const Icon = PROJECT_TAB_ICONS[kind]
+  return (
+    <button type="button" className={cn(className, "cursor-pointer hover:bg-muted")} onClick={onChoose} data-project-card={kind}>
+      <span className="flex w-full items-center justify-between gap-2">
+        <Icon className="size-4 text-muted-foreground" aria-hidden />
+        {count}
+      </span>
+      <span className="truncate">
+        {t(PROJECT_TAB_TITLES[kind])}
+        {countLabel && <span className="sr-only">{` ${countLabel}`}</span>}
+      </span>
+    </button>
+  )
+}
+
+/**
+ * The issues' card, with how many of the project's issues are open (read
+ * while the card is on screen): the round count of the session header's
+ * entries, "+" when there are more than a page, nothing at zero. It takes
+ * no room of the card's line, so nothing moves when it comes.
+ */
+function IssuesCard({ className, projectId, enabled, onChoose }: { className: string; projectId: string; enabled: boolean; onChoose: () => void }) {
+  const { t } = useTranslation()
+  const open = useOpenIssueCount(projectId, { enabled }).data
+  const shown = open !== undefined && open.count > 0 ? open : null
+  return (
+    <ProjectCard
+      className={className}
+      kind="issues"
+      onChoose={onChoose}
+      count={shown && <HeaderEntryCount count={shown.count} more={shown.more} className="inline" />}
+      countLabel={shown && t("tabPanel.openIssues", { number: `${shown.count}${shown.more ? "+" : ""}` })}
+    />
   )
 }
 

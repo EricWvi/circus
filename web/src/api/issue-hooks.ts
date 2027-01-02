@@ -35,7 +35,7 @@ export function useIssueList(projectId: string, filter: IssueFilter) {
 /**
  * How many of a project's issues are open, counted from the first page: at
  * most `ISSUE_PAGE_SIZE`, with `more` when there are others after it. Read
- * only while `enabled` (the project's menu is open).
+ * only while `enabled` (the new tab's Issues card is on screen).
  */
 export function useOpenIssueCount(projectId: string, { enabled }: { enabled: boolean }) {
   const client = useClient()

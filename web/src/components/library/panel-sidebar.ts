@@ -75,6 +75,12 @@ export function usePanelSidebar(sessionId: string | undefined): PanelSidebar {
   return useSyncExternalStore(subscribe, () => (sessionId === undefined ? NONE : read(sessionId)))
 }
 
+/**
+ * What the sidebar beside the new session page goes by while it has no
+ * draft (its tabs, then, need none): one key per project, kept nowhere.
+ */
+export const draftlessPanelKey = (projectId: string) => `new-session:${projectId}`
+
 /** The panel each project's new session page shows now: its draft's (none before it has one). */
 const newSessionPanels = new Map<string, string | null>()
 

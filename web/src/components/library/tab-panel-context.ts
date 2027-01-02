@@ -1,7 +1,7 @@
 import { createContext, useContext } from "react"
 
 import type { LibraryRef, LibraryTarget } from "@/lib/library-refs"
-import type { PanelForm } from "@/lib/tab-panel"
+import type { PanelForm, ProjectPlace, ProjectTabKind } from "@/lib/tab-panel"
 
 /**
  * The session page's tab panel, as the references in its messages and
@@ -26,6 +26,8 @@ export interface TabPanelControl {
   openAttachments: () => void
   /** Shows the session's Files tab (opened at the end when there is none). */
   openFiles: () => void
+  /** Shows one of the project's pages in its tab (opened at the end when there is none), moved to `place` when given. */
+  openProject: (kind: ProjectTabKind, place?: ProjectPlace) => void
   /** The row's tabs, in order, as the new session page names them before moving its draft. */
   tabs: readonly PanelTabInfo[]
   /** Closes these tabs at once, without asking (what they showed is gone already: the draft moved). */
@@ -34,6 +36,8 @@ export interface TabPanelControl {
   current: LibraryTarget | null
   /** The session whose attachments the page's references name; empty on the new session page before its draft. */
   sessionId: string
+  /** The project the page is of. */
+  projectId: string
   /** Which page it is on: a session's, or the new session page (see `PanelForm`). */
   form: PanelForm
   /** The panel is shown. */
@@ -76,6 +80,8 @@ export interface PanelTabInfo {
   terminalId?: string
   /** What it shows is of the session's location (see `usesLocation` in `tab-kinds.ts`). */
   usesLocation: boolean
+  /** It needs the session: on the new session page, its draft (see `needsDraft` in `lib/tab-panel.ts`). */
+  needsDraft: boolean
 }
 
 export const TabPanelContext = createContext<TabPanelControl | null>(null)

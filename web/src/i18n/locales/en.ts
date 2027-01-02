@@ -245,9 +245,6 @@ export const en = {
     newSessionIn: "New session in {{name}}",
     projectMenu: {
       manageSessions: "Manage sessions",
-      ledger: "Ledger",
-      issues: "Issues",
-      memory: "Project memory",
       settings: "Project settings",
     },
     resize: "Resize sidebar",
@@ -2161,6 +2158,8 @@ export const en = {
     open: "Open",
     terminal: "Terminal",
     files: "Files",
+    // On the Issues card, for screen readers: how many issues are open ("50+" past a page).
+    openIssues: "{{number}} open",
     // Under the new tab's cards, when the Terminal and the Files cards are both disabled for one reason.
     blocked: {
       archived: "This session is archived, so it can't open a terminal or its files.",

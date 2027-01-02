@@ -3,12 +3,9 @@ import { Slot } from "radix-ui"
 import { Link, useNavigate } from "react-router"
 import {
   ChevronRightIcon,
-  CircleDotIcon,
   EllipsisIcon,
-  LightbulbIcon,
   ListChecksIcon,
   PlusIcon,
-  ScrollTextIcon,
   Settings2Icon,
   SquarePenIcon,
 } from "lucide-react"
@@ -23,7 +20,6 @@ import {
   useSetSessionsArchived,
   useSetSessionsRead,
 } from "@/api/hooks"
-import { useOpenIssueCount } from "@/api/issue-hooks"
 import type { Project, SessionSummary } from "@/api/types"
 import { useShowNotice } from "@/components/notice-context"
 import { useOpenNewProject } from "@/components/projects/new-project-context"
@@ -59,9 +55,6 @@ import { listStateLabel } from "@/lib/session-state"
 import { sessionTitle } from "@/lib/title"
 import {
   buildTree,
-  issuesPath,
-  ledgerPath,
-  memoryPath,
   newSessionPath,
   projectSessionsPath,
   projectSettingsPath,
@@ -275,10 +268,9 @@ function ProjectGroup({
 
 /**
  * The project's menu, from the ellipsis at the end of its row: its sessions
- * page, its Ledger and issues (while it keeps them), its memory and its
- * settings. Beside its sessions, how many of them want the user (unread,
- * or waiting on an approval or an answer); beside its issues, how many are
- * open, read while the menu is open. Neither is shown at zero.
+ * page and its settings. Beside its sessions, how many of them want the
+ * user (unread, or waiting on an approval or an answer), not shown at
+ * zero. Its Ledger, issues and memory open as tabs, from a new tab's cards.
  */
 function ProjectMenu({ project, sessions }: { project: Project; sessions: SessionSummary[] }) {
   const { t } = useTranslation()
@@ -286,7 +278,6 @@ function ProjectMenu({ project, sessions }: { project: Project; sessions: Sessio
   const [open, setOpen] = useState(false)
   const id = project.projectId
   const wanting = sessions.filter((s) => s.unread || listStateLabel(s.state) === "needsYou").length
-  const openIssues = useOpenIssueCount(id, { enabled: open && project.ledgerAndIssues }).data
   const items: { to: string; icon: ReactNode; label: string; count?: string }[] = [
     {
       to: projectSessionsPath(id),
@@ -294,18 +285,6 @@ function ProjectMenu({ project, sessions }: { project: Project; sessions: Sessio
       label: t("sidebar.projectMenu.manageSessions"),
       count: wanting > 0 ? String(wanting) : undefined,
     },
-    ...(project.ledgerAndIssues
-      ? [
-          { to: ledgerPath(id), icon: <ScrollTextIcon />, label: t("sidebar.projectMenu.ledger") },
-          {
-            to: issuesPath(id),
-            icon: <CircleDotIcon />,
-            label: t("sidebar.projectMenu.issues"),
-            count: openIssues && openIssues.count > 0 ? `${openIssues.count}${openIssues.more ? "+" : ""}` : undefined,
-          },
-        ]
-      : []),
-    { to: memoryPath(id), icon: <LightbulbIcon />, label: t("sidebar.projectMenu.memory") },
     { to: projectSettingsPath(id), icon: <Settings2Icon />, label: t("sidebar.projectMenu.settings") },
   ]
   return (

@@ -236,9 +236,6 @@ export const zhCN = {
     newSessionIn: "在 {{name}} 中新建会话",
     projectMenu: {
       manageSessions: "管理会话",
-      ledger: "Ledger",
-      issues: "Issues",
-      memory: "项目记忆",
       settings: "项目设置",
     },
     resize: "调整侧栏宽度",
@@ -1989,6 +1986,7 @@ export const zhCN = {
     open: "打开",
     terminal: "终端",
     files: "文件",
+    openIssues: "{{number}} 个未关闭",
     blocked: {
       archived: "这个会话已归档，不能打开终端或文件。",
       folder: "会话的工作目录还没有准备好。",

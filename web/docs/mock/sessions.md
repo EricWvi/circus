@@ -434,6 +434,10 @@ with a terminal, so the new session page finds it as it opens;
 the location names it; `?mock=draftfull` adds it with eight terminals,
 the most a session may have; `?mock=draftoffline` adds toolbox's draft at
 eric-win, offline, with a terminal whose program can't be checked.
+Scripts (the states panel's plays) read the drafts from
+`window.__circus_mock_drafts__`: `drafts(projectId)` gives the ids of a
+project's drafts now, `made()` how many `CreateDraftSession` made on this
+page load, so a play can say the new session page made none.
 
 ### Default folders demo
 

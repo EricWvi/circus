@@ -94,9 +94,6 @@ export const shellEntries: Entry[] = [
       "sidebar.projects",
       "sidebar.projectActions",
       "sidebar.projectMenu.manageSessions",
-      "sidebar.projectMenu.ledger",
-      "sidebar.projectMenu.issues",
-      "sidebar.projectMenu.memory",
       "sidebar.projectMenu.settings",
       "projects.newSession",
       "sidebar.resize",
@@ -126,16 +123,7 @@ export const shellEntries: Entry[] = [
         title: { en: "Project menu", zh: "项目菜单" },
         play: async (p) => {
           await p.click("button", p.t("sidebar.projectActions", { name: "circus" }))
-          await p.find("menuitem", p.t("sidebar.projectMenu.ledger"))
-        },
-      },
-      {
-        id: "projectMenuNoLedger",
-        title: { en: "Project menu without a Ledger", zh: "没开 Ledger 的项目菜单" },
-        presets: ["ledgeroff"],
-        play: async (p) => {
-          await p.click("button", p.t("sidebar.projectActions", { name: "toolbox" }))
-          await p.find("menuitem", p.t("sidebar.projectMenu.manageSessions"))
+          await p.find("menuitem", p.t("sidebar.projectMenu.settings"))
         },
       },
       {

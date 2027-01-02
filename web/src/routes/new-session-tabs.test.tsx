@@ -16,10 +16,11 @@ import { seedState, type MockState } from "@/api/mock/state"
 import type { MockTerminalSeed } from "@/api/mock/terminals"
 import type { TerminalInfo } from "@/api/terminals"
 import type { CircusClient } from "@/api/types"
+import { draftlessPanelKey, keepSidebarFor } from "@/components/library/panel-sidebar"
 import { SessionFrameRoute } from "@/components/session/session-frame"
 import { SidebarProvider } from "@/components/ui/sidebar"
 import { rememberDraft } from "@/lib/draft-hint"
-import { CONVERSATION_TAB, EMPTY_PANEL, savePanel } from "@/lib/tab-panel"
+import { CONVERSATION_TAB, EMPTY_PANEL, loadPanel, savePanel } from "@/lib/tab-panel"
 import type { TerminalViewHooks } from "@/state/terminals"
 import { advance, renderWithBackend } from "@/test/render"
 
@@ -660,5 +661,176 @@ describe("a switch of location that would close every tab", () => {
     expect(calls.move).toEqual([])
     expect(screen.getByRole("alert").textContent).toBe("Couldn't switch the location, so it stays as it was.")
     expect(picker().textContent).toContain("devbox:")
+  })
+})
+
+/** What this browser keeps of the panels, by session. */
+const keptPanels = () => Object.keys(JSON.parse(localStorage.getItem("circus.tabPanel") ?? "{}") as Record<string, unknown>)
+/** The project page's tabs' content. */
+const projectTab = (kind: string) => document.querySelector<HTMLElement>(`[data-project-tab=${kind}]`)
+
+describe("the project's pages' tabs", () => {
+  it("are three more cards, never disabled (no model here), the Ledger and issues' only while they are on", async () => {
+    const state = seedState()
+    state.providers = []
+    await renderNew({ state })
+    for (const name of ["Ledger", "Issues", "Memory"]) expect((card(name) as HTMLButtonElement).disabled).toBe(false)
+    expect((card("Attachments") as HTMLButtonElement).disabled).toBe(true)
+    cleanup()
+    const off = seedState()
+    off.projects.find((p) => p.projectId === "circus")!.ledgerAndIssues = false
+    await renderNew({ state: off })
+    expect(within(cards()).queryByRole("button", { name: "Ledger" })).toBeNull()
+    expect(within(cards()).queryByRole("button", { name: /^Issues/ })).toBeNull()
+    expect(card("Memory")).toBeTruthy()
+  })
+
+  it("alone make no draft and keep nothing; one tab per kind; moving inside it leaves the address", async () => {
+    const { router, calls } = await renderNew()
+    await choose("Ledger")
+    expect(rowTabs()).toEqual(["ledger"])
+    expect(calls.createDraft).toBe(0)
+    fireEvent.click(within(projectTab("ledger")!).getByRole("treeitem", { name: /SQLite as the only database/ }))
+    await advance(300)
+    expect(router.state.location.pathname).toBe("/p/circus/new")
+    expect(within(projectTab("ledger")!).getByRole("heading", { name: /SQLite as the only database/ })).toBeTruthy()
+    await pinned()
+    await choose("Memory")
+    await pinned()
+    await choose("Ledger")
+    expect(rowTabs()).toEqual(["ledger", "memory"])
+    expect(screen.getByRole("tab", { name: "Ledger" }).getAttribute("aria-selected")).toBe("true")
+    // Still at the decision: selected as it is.
+    expect(within(projectTab("ledger")!).getByRole("heading", { name: /SQLite as the only database/ })).toBeTruthy()
+    expect(calls.createDraft).toBe(0)
+    expect(keptPanels()).toEqual([])
+  })
+
+  it("join the draft when a tab that needs one makes it, and go with the session at the first message", async () => {
+    const { router, calls } = await renderNew()
+    await choose("Memory")
+    await pinned()
+    await choose("Attachments")
+    expect(calls.createDraft).toBe(1)
+    expect(rowTabs()).toEqual(["memory", "attachments"])
+    const [draft] = keptPanels()
+    expect(draft).toBeTruthy()
+    expect(loadPanel(draft!).tabs.map((tab) => tab.kind)).toEqual(["memory", "attachments"])
+    await pinned()
+    await send(pageComposer(), "Hello")
+    expect(calls.created).toEqual([{ draftSessionId: draft }])
+    expect(router.state.location.pathname).toBe(`/p/circus/s/${draft}`)
+    expect(rowTabs()).toEqual(["memory", "attachments"])
+  })
+
+  it("stay when the last tab that needs the draft closes: the draft is deleted, nothing is kept, the row stays", async () => {
+    const { calls } = await renderNew()
+    await choose("Ledger")
+    await pinned()
+    await choose("Files")
+    expect(calls.createDraft).toBe(1)
+    const [draft] = keptPanels()
+    fireEvent.click(screen.getByRole("button", { name: "Close Files" }))
+    await advance(500)
+    expect(calls.deleted).toEqual([{ sessionId: draft, draftOnly: true }])
+    expect(rowTabs()).toEqual(["ledger"])
+    expect(row()).not.toBeNull()
+    expect(keptPanels()).toEqual([])
+    // Closing it too: the page is at its default, and nothing more is deleted.
+    fireEvent.click(screen.getByRole("button", { name: "Close Ledger" }))
+    await advance(500)
+    expect(row()).toBeNull()
+    expect(calls.deleted).toHaveLength(1)
+  })
+
+  it("aren't named by a switch of location, and stay when it deletes the draft with every other tab", async () => {
+    const { calls } = await renderNew({ state: withDraft(), seeds: draftTerminal() })
+    await pinned()
+    await choose("Issues")
+    await pinned()
+    await pickLocation(/^eric-mbp/)
+    const dialog = screen.getByRole("dialog", { name: "Switch the location?" })
+    expect([...dialog.querySelectorAll<HTMLElement>("[data-switch-tab]")].map((li) => li.dataset.switchTab)).toEqual(["terminal"])
+    fireEvent.click(within(dialog).getByRole("button", { name: "Switch and close" }))
+    await advance(800)
+    expect(calls.move).toEqual([])
+    expect(calls.deleted).toEqual([{ sessionId: DRAFT_DEMO_ID, draftOnly: true }])
+    expect(rowTabs()).toEqual(["issues"])
+    expect(picker().textContent).toContain("eric-mbp:")
+    expect(keptPanels()).toEqual([])
+  })
+
+  it("alone don't go with the first message: the session starts without them, the page at its default", async () => {
+    const { router, calls } = await renderNew()
+    await choose("Ledger")
+    await pinned()
+    await send(pageComposer(), "Hello")
+    expect(calls.created).toEqual([{}])
+    expect(calls.createDraft).toBe(0)
+    expect(router.state.location.pathname).toMatch(/^\/p\/circus\/s\//)
+    expect(rowTabs()).toEqual([])
+    await act(() => router.navigate("/p/circus/new"))
+    await advance(500)
+    expect(row()).toBeNull()
+  })
+
+  it("carry the sidebar kept open beside them into the draft when it is made", async () => {
+    await renderNew()
+    await choose("Ledger")
+    act(() => keepSidebarFor(draftlessPanelKey("circus")))
+    await advance(100)
+    await pinned()
+    await choose("Attachments")
+    const [draft] = keptPanels()
+    expect(loadPanel(draft!).keepSidebar).toBe(true)
+  })
+
+  it("leave the draft behind when a new tab turned into one was the last tab that needed it: it is deleted", async () => {
+    const { calls } = await renderNew()
+    await choose("Ledger")
+    await pinned()
+    await choose("Attachments")
+    const [draft] = keptPanels()
+    fireEvent.click(screen.getByRole("button", { name: "New tab" }))
+    await advance(200)
+    fireEvent.click(screen.getByRole("button", { name: "Close Attachments" }))
+    await advance(500)
+    // The new tab still needs it.
+    expect(calls.deleted).toEqual([])
+    const newTab = document.querySelector<HTMLElement>("[data-tab-content=new]")!
+    fireEvent.click(within(newTab).getByRole("button", { name: "Memory" }))
+    await advance(500)
+    expect(calls.deleted).toEqual([{ sessionId: draft, draftOnly: true }])
+    expect(rowTabs()).toEqual(["ledger", "memory"])
+    expect(keptPanels()).toEqual([])
+  })
+
+  it("stay when a tab's menu closes every tab that needed the draft: it is deleted", async () => {
+    const { calls } = await renderNew()
+    await choose("Ledger")
+    await pinned()
+    await choose("Files")
+    await pinned()
+    await choose("Attachments")
+    const [draft] = keptPanels()
+    fireEvent.contextMenu(screen.getByRole("tab", { name: "Ledger" }).closest<HTMLElement>("[data-tab]")!, { clientX: 40, clientY: 40 })
+    await advance(50)
+    fireEvent.click(within(screen.getByRole("menu")).getByRole("menuitem", { name: "Close other tabs" }))
+    await advance(500)
+    expect(calls.deleted).toEqual([{ sessionId: draft, draftOnly: true }])
+    expect(rowTabs()).toEqual(["ledger"])
+    expect(keptPanels()).toEqual([])
+  })
+
+  it("of one project don't show on another project's new session page", async () => {
+    const { router } = await renderNew()
+    await choose("Ledger")
+    await pinned()
+    await choose("Memory")
+    expect(rowTabs()).toEqual(["ledger", "memory"])
+    await act(() => router.navigate("/p/palace/new"))
+    await advance(500)
+    expect(rowTabs()).toEqual([])
+    expect(row()).toBeNull()
   })
 })

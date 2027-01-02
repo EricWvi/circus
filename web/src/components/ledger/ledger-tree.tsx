@@ -1,9 +1,10 @@
 import { ChevronRightIcon, FolderIcon, FolderTreeIcon, ListIcon, SearchIcon, type LucideIcon } from "lucide-react"
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react"
 import { useTranslation } from "react-i18next"
-import { Link, useNavigate } from "react-router"
 
 import type { Ledger } from "@/api/types"
+import { usePlaceFilter, usePlaceNavigate } from "@/components/project-pages/place"
+import { PlaceLink } from "@/components/project-pages/place-link"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
@@ -71,9 +72,9 @@ export function LedgerTree({
   className?: string
 }) {
   const { t } = useTranslation()
-  const navigate = useNavigate()
+  const navigate = usePlaceNavigate()
   const root = useMemo(() => buildLedgerTree(ledger.entries), [ledger.entries])
-  const [filter, setFilter] = useState("")
+  const [filter, setFilter] = usePlaceFilter()
   const [view, setView] = useState(readView)
   const flat = view === "newest"
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set())
@@ -164,7 +165,7 @@ export function LedgerTree({
       case "Enter":
       case " ":
         if (row.kind === "dir") toggle(row.dir.path)
-        else void navigate(decisionPath(projectId, row.entry.number))
+        else navigate(decisionPath(projectId, row.entry.number))
         break
       default:
         return
@@ -227,6 +228,8 @@ export function LedgerTree({
         ref={listRef}
         role={flat ? "listbox" : "tree"}
         aria-label={t("ledger.tree")} className="flex min-h-0 flex-1 flex-col overflow-y-auto px-2 pb-2"
+        // A tab of the panel keeps how far it is scrolled.
+        data-place-scroll="tree"
       >
         {rows.map((row, index) => {
           const key = rowKey(row)
@@ -273,7 +276,7 @@ export function LedgerTree({
           }
           const active = row.entry.number === selected
           return (
-            <Link
+            <PlaceLink
               key={key}
               role={flat ? "option" : "treeitem"}
               {...common}
@@ -300,7 +303,7 @@ export function LedgerTree({
                   {row.entry.dir.slice(row.entry.dir.lastIndexOf("/") + 1)}
                 </span>
               )}
-            </Link>
+            </PlaceLink>
           )
         })}
       </div>

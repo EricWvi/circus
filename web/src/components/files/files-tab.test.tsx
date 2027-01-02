@@ -191,7 +191,8 @@ describe("the Files card", () => {
     fireEvent.click(screen.getByRole("button", { name: "Show tabs" }))
     await advance(50)
     const cards = [...panel().querySelectorAll("[data-new-tab] .grid > button")].map((card) => card.textContent)
-    expect(cards).toEqual(["Terminal", "Files", "Attachments"])
+    // Then the project's pages (this project keeps no Ledger and issues: memory alone).
+    expect(cards).toEqual(["Terminal", "Files", "Attachments", "Memory"])
     fireEvent.click(within(panel()).getByRole("button", { name: "Files" }))
     await advance(50)
     expect(tabTitles()).toEqual(["Files"])

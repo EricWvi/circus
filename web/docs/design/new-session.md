@@ -11,7 +11,8 @@ tabs as a session's page has: the [full view](full-view.md)'s row, in a
 "new session" form whose pinned tab is the page itself, titled "New
 session". The tabs belong to the project's **draft session** (the draft, below:
 not the composer's unsent text), a session that holds them until the
-first message; sending it turns the draft into that session
+first message (the project's pages' tabs need none, see [The project's
+pages](#the-projects-pages)); sending it turns the draft into that session
 in place, and the page becomes the session's full view with everything
 where it was. The page is
 [src/routes/new-session-page.tsx](../../src/routes/new-session-page.tsx);
@@ -26,7 +27,8 @@ terminals, the session's files and its attachments work on it through the
 same calls, by its session id. It is in no list and takes no message; a
 project has at most one.
 
-- **Made by the first tab**: choosing a card makes it
+- **Made by the first tab that needs it**: choosing a card of the
+  session's (Terminal, Files, Attachments) makes it
   (`CreateDraftSession`, with the composer's location and model; one that
   is there already is used), then opens the tab on it. Only looking at the
   page makes nothing. While it is being made, the card pressed again does
@@ -41,9 +43,10 @@ project has at most one.
   move), the composer's location follows it. Until the answer comes, the page shows the
   draft this browser last knew (`lib/draft-hint.ts`), so the row doesn't
   come in a beat late; the answer decides.
-- **Gone with the last tab**: closing the last tab (its close button, a
-  tab's menu, Delete) deletes the draft and hides the row, only while it
-  is still a draft (`DeleteSession` with `draft_only`): when another
+- **Gone with the last tab that needs it**: closing the last tab that
+  isn't one of the project's pages (its close button, a tab's menu,
+  Delete) deletes the draft, and hides the row when no tab is left, only
+  while it is still a draft (`DeleteSession` with `draft_only`): when another
   window has sent its first message meanwhile (`failed_precondition`) or
   it is gone (`not_found`), nothing is deleted, no error shows, and the
   page is at its default. The project has no draft from the moment the
@@ -63,6 +66,30 @@ project has at most one.
   composer holds are pending attachments, as before: the first message
   takes them.
 
+## The project's pages
+
+The project's Ledger, issues and memory open as tabs from their cards (see
+[Kinds of tab](tab-panel.md#kinds-of-tab)). They need no session:
+
+- **Without a draft**: with only these tabs open, no draft is made and
+  nothing is stored. The tabs live in the page's memory: a reload, leaving
+  the page or going to another project's loses them, and the first message
+  doesn't take them along (the session starts without them, and the
+  project's new session page is at its default after it). The row and the
+  floating composer are as with any tab, and the sidebar follows the full
+  view's rule as with a draft; kept open there, it stays so once the draft
+  is made.
+- **With a draft**: once a tab that needs it made the draft, these tabs
+  are stored with the draft's layout like the others, and go with the
+  session at the first message. Those open before the draft was made join
+  it when it is made.
+- **The draft gone**: when the last tab that needs the draft closes, a new
+  tab that was the last is turned into one of these, a switch of location
+  closes every other tab, or another window deletes the draft, it is deleted (or forgotten) as when the last tab closes, and
+  these tabs stay in the page's memory, the row with them.
+- **Nothing blocks them**: a device offline, a folder not ready, no model
+  or no location don't disable their cards, and they use no location.
+
 ## The page without tabs
 
 With no tab open the tab row isn't shown at all: the page is as it was,
@@ -73,12 +100,13 @@ flag.
 
 - **The cards**: the new tab's group (`OpenCards` of
   [tab-contents.tsx](../../src/components/library/tab-contents.tsx)):
-  "Open" and the cards Terminal, Files and Attachments, in the space above
+  "Open" and the cards Terminal, Files and Attachments, then Ledger, Issues
+  (both while the project keeps them) and Memory, in the space above
   the composer, in the middle sideways and a little above the middle of
   that space (two parts over, three under), as in a new tab. Choosing one
   opens that tab at the end of the row and selects it; the pinned tab's
   content stays as it is.
-- **Why a card is disabled**: one line under the cards, hanging below them
+- **Why a card is disabled**: the project's cards never are. One line under the cards, hanging below them
   without taking room, as in a new tab, one sentence. The reasons, in
   order: the project has no usable location, or no model is offered (the
   draft is made with both: every card); the chosen location's device is
@@ -92,7 +120,11 @@ flag.
   cards to the space above it. The reason line comes and goes without
   moving anything. The row coming for the first time takes 49px at the
   top: the composer and the location row stay; the cards, centred in what
-  is left, move down by less than the row's height (29px at 1280 wide). A
+  is left, move down by less than the row's height (30px at 1280 wide).
+  The six cards are two rows (192px with the heading, the reason line
+  48px under them); at 1280×800 the line ends 215px above the location
+  row, at 1280×600 95px above it. The issues' count comes at its card's
+  top right and moves nothing. A
   notice above the location row (the device offline) makes that space
   smaller and moves the cards by two fifths of its height.
 
@@ -139,7 +171,8 @@ message sent, in another window) is said in the page's words ("This
 page's tabs were closed or sent from another window. Send again to start
 a new session."), forgotten, and the next send starts a session without
 it; one moved elsewhere is read again, the location follows it, and the
-page asks to send again. Then the message goes to the outbox, and the
+page asks to send again. Without a draft, the page's tabs of the
+project's pages stay behind: the session starts without them. Then the message goes to the outbox, and the
 page goes to the session's address. With a draft it is the same session id, so the layout
 kept for the draft is the session's: it becomes the full view
 (`promoteNewForm` in `lib/tab-panel.ts`), the pinned tab the conversation,
@@ -187,6 +220,9 @@ With a draft, choosing another location on the composer moves it:
   that fails is said as a failed move is; the draft is read again where it
   was, and the location follows it back.
 - **No such tab** (attachments, a new tab): it moves without asking.
+- **The project's pages' tabs** use no folder: a switch never closes them
+  and the confirmation doesn't name them; "every tab would close" counts
+  the other tabs only, and then the draft is deleted and these stay.
 - **No draft**: the location changes, as before.
 - **A failed move**: the draft is read again, and the location and the
   tabs go by it. A move the server made before its answer failed counts as
@@ -208,7 +244,8 @@ first message are as on a wide screen.
 The draft's panel is kept as a session's (`circus.tabPanel`, by the
 draft's session id, see [State per session](tab-panel.md#state-per-session)),
 read as the full view's (`asNewForm`), and forgotten when the draft is
-deleted. Which session is each project's draft is kept too
+deleted. Without a draft nothing of the panel is kept: the project's
+pages' tabs open then live in the page's memory. Which session is each project's draft is kept too
 (`circus.draftSessions`, for the first frame only). The composer's text is
 kept per project, as before.
 
@@ -226,7 +263,13 @@ kept per project, as before.
   a send while the draft is made or read; a move closing the Files and a
   file's tab, every tab closing (and its deletion failing), a move whose
   answer failed, the location
-  locked while the draft is made; the folder told by the stream),
+  locked while the draft is made; the folder told by the stream; the
+  project's pages: their cards by the setting and never disabled, no
+  draft and nothing kept with only them, joining the draft when it is
+  made (with the sidebar kept open), staying when it is deleted (the last
+  such tab closed, several closed from a tab's menu, a new tab turned into
+  one), not named by a switch of location, another project's not shown,
+  the first message with and without a draft),
   `src/router.test.tsx` (the app's own route table keeps both pages under
   the shell), `src/lib/tab-panel.test.ts` (the new form's state functions),
   `src/api/mock/drafts.test.ts` (the mock's drafts).
@@ -240,7 +283,13 @@ kept per project, as before.
   reason (`disabled`: the device offline; `folder`: the chosen location's
   folder being prepared; `limit`: 8 terminals; `noModel`; `noLocation`), a
   terminal that couldn't be checked (`switchUnknown`) and a phone
-  (`phone`, 390px wide). Every play works at 1280 and at 390 wide, where
+  (`phone`, 390px wide). The project's pages on this page are in
+  `tabs.projectPages`: each page's list and detail without a draft
+  (`newLedger`, `newLedgerDecision`, `newIssues`, `newIssue`, `newMemory`,
+  `newMemoryFile`), only such tabs (`newOnly`: the mock made no draft,
+  as its `window.__circus_mock_drafts__` says), with a draft
+  (`newWithDraft`), and after the first message without a draft
+  (`newSentWithout`) and with one (`newSentWith`). Every play works at 1280 and at 390 wide, where
   the cards are a new tab's in the sheet and there is no floating composer.
 - Nothing jumps: at 1280 wide, with `boundingBox()`, the composer, the
   location row and the cards before and after the row first shows and

@@ -8,10 +8,10 @@
 import { EyeOffIcon } from "lucide-react"
 import { createContext, useContext, useMemo } from "react"
 import { useTranslation } from "react-i18next"
-import { Link } from "react-router"
 
 import { linkClass, SafeLink } from "@/components/ledger/ledger-markdown"
 import { PreviewMarkdown, type PreviewLinkProps } from "@/components/library/preview-markdown"
+import { PlaceLink } from "@/components/project-pages/place-link"
 import { MEMORY_INDEX, splitFrontMatter, splitIndex, validMemoryName } from "@/lib/memory"
 import { memoryFilePath } from "@/lib/tree"
 
@@ -27,9 +27,9 @@ function MemoryLink({ href, children, ...props }: PreviewLinkProps) {
   const target = useContext(MemoryLinkContext)
   if (target && typeof href === "string" && validMemoryName(href)) {
     return (
-      <Link to={memoryFilePath(target.projectId, href, { at: target.at ?? undefined })} className={linkClass} data-memory-link={href}>
+      <PlaceLink to={memoryFilePath(target.projectId, href, { at: target.at ?? undefined })} className={linkClass} data-memory-link={href}>
         {children}
-      </Link>
+      </PlaceLink>
     )
   }
   return (

@@ -6,13 +6,14 @@
 import { ArrowLeftIcon, BotIcon } from "lucide-react"
 import { useEffect, useRef, type ReactNode, type RefObject } from "react"
 import { useTranslation } from "react-i18next"
-import { Link, useLocation } from "react-router"
 
 import { isApiError } from "@/api/errors"
 import { useIssue, useIssueComments } from "@/api/issue-hooks"
 import type { IssueComment, IssueDetails, IssueParticipant, IssueReference } from "@/api/types"
 import { LedgerProjectContext } from "@/components/ledger/ledger-context"
 import { LedgerMarkdown } from "@/components/ledger/ledger-markdown"
+import { useInTab, usePlace } from "@/components/project-pages/place"
+import { PlaceLink } from "@/components/project-pages/place-link"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Spinner } from "@/components/ui/spinner"
@@ -34,16 +35,16 @@ export interface IssueListState {
 
 function BackToList({ projectId }: { projectId: string }) {
   const { t } = useTranslation()
-  const state = useLocation().state as Partial<IssueListState> | null
+  const state = usePlace().state as Partial<IssueListState> | null
   const search = typeof state?.issueListSearch === "string" ? state.issueListSearch : ""
   return (
-    <Link
+    <PlaceLink
       to={issuesPath(projectId, search)}
       className={cn("flex w-fit items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground", focusRing)}
     >
       <ArrowLeftIcon className="size-4" aria-hidden />
       {t("issues.backToList")}
-    </Link>
+    </PlaceLink>
   )
 }
 
@@ -116,6 +117,20 @@ function Loaded({ details, headingRef }: { details: IssueDetails; headingRef: Re
   const { t } = useTranslation()
   const { issue } = details
   const open = issue.closedAtUnixMs === 0
+  // Beside the body once there is room: the window's on the page, the tab's own in a tab.
+  const wide = useInTab()
+    ? {
+        grid: "@4xl:grid-cols-[minmax(0,1fr)_15rem] @4xl:grid-rows-[auto_1fr] @4xl:gap-x-8",
+        body: "@4xl:col-start-1 @4xl:row-start-1",
+        aside: "@4xl:col-start-2 @4xl:row-span-2 @4xl:row-start-1",
+        comments: "@4xl:col-start-1 @4xl:row-start-2",
+      }
+    : {
+        grid: "lg:grid-cols-[minmax(0,1fr)_15rem] lg:grid-rows-[auto_1fr] lg:gap-x-8",
+        body: "lg:col-start-1 lg:row-start-1",
+        aside: "lg:col-start-2 lg:row-span-2 lg:row-start-1",
+        comments: "lg:col-start-1 lg:row-start-2",
+      }
   return (
     <>
       <header className="flex min-w-0 flex-col gap-2.5">
@@ -142,15 +157,15 @@ function Loaded({ details, headingRef }: { details: IssueDetails; headingRef: Re
       </header>
 
       {/* Narrow: body, relations, comments. Wide: the relations beside the body and comments. */}
-      <div className="grid min-w-0 gap-6 lg:grid-cols-[minmax(0,1fr)_15rem] lg:grid-rows-[auto_1fr] lg:gap-x-8">
-        <section className="min-w-0 border-b pb-6 lg:col-start-1 lg:row-start-1">
+      <div className={cn("grid min-w-0 gap-6", wide.grid)}>
+        <section className={cn("min-w-0 border-b pb-6", wide.body)}>
           {issue.body.trim() === "" ? (
             <p className="text-sm text-muted-foreground italic">{t("issues.noBody")}</p>
           ) : (
             <LedgerMarkdown>{issue.body}</LedgerMarkdown>
           )}
         </section>
-        <aside className="flex min-w-0 flex-col gap-5 self-start text-sm lg:col-start-2 lg:row-span-2 lg:row-start-1">
+        <aside className={cn("flex min-w-0 flex-col gap-5 self-start text-sm", wide.aside)}>
           {details.parent && <Related title={t("issues.parent")} projectId={issue.projectId} refs={[details.parent]} />}
           {details.children.length > 0 && (
             <Related
@@ -165,7 +180,7 @@ function Loaded({ details, headingRef }: { details: IssueDetails; headingRef: Re
           )}
           <Participants projectId={issue.projectId} participants={details.participants} />
         </aside>
-        <Comments projectId={issue.projectId} number={issue.number} className="lg:col-start-1 lg:row-start-2" />
+        <Comments projectId={issue.projectId} number={issue.number} className={wide.comments} />
       </div>
     </>
   )
@@ -190,7 +205,7 @@ function Related({ title, projectId, refs, extra }: { title: string; projectId: 
       <ul className="flex flex-col">
         {refs.map((r) => (
           <li key={r.number}>
-            <Link
+            <PlaceLink
               to={issuePath(projectId, r.number)}
               data-issue-ref={r.number}
               className={cn("-mx-1.5 flex min-w-0 items-start gap-2 rounded-md px-1.5 py-1 hover:bg-foreground/5", focusRing)}
@@ -200,7 +215,7 @@ function Related({ title, projectId, refs, extra }: { title: string; projectId: 
                 <span className="mr-1.5 font-mono text-xs text-muted-foreground">#{r.number}</span>
                 <span className={cn("[overflow-wrap:anywhere]", !r.open && "text-muted-foreground")}>{r.title}</span>
               </span>
-            </Link>
+            </PlaceLink>
           </li>
         ))}
       </ul>
@@ -230,7 +245,7 @@ function Participants({ projectId, participants }: { projectId: string; particip
                 {p.mainSessionId === "" ? (
                   <span className={row}>{content}</span>
                 ) : (
-                  <Link
+                  <PlaceLink
                     to={sessionLinkPath({
                       projectId,
                       sessionId: p.agentSessionId,
@@ -241,7 +256,7 @@ function Participants({ projectId, participants }: { projectId: string; particip
                     className={cn(row, "hover:bg-foreground/5", focusRing)}
                   >
                     {content}
-                  </Link>
+                  </PlaceLink>
                 )}
               </li>
             )

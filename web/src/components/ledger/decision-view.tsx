@@ -2,12 +2,12 @@ import type { TFunction } from "i18next"
 import { ArrowLeftIcon, FolderIcon, HistoryIcon } from "lucide-react"
 import { useEffect, useRef, type ReactNode } from "react"
 import { useTranslation } from "react-i18next"
-import { Link } from "react-router"
 
 import { isApiError } from "@/api/errors"
 import { useDecision, useDecisionHistory } from "@/api/hooks"
 import type { DecisionVersion, LedgerEntry } from "@/api/types"
 import { MemorySession } from "@/components/memory/memory-session"
+import { PlaceLink } from "@/components/project-pages/place-link"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Spinner } from "@/components/ui/spinner"
@@ -17,6 +17,7 @@ import { decisionPath, ledgerPath } from "@/lib/tree"
 import { cn } from "@/lib/utils"
 
 import { LedgerMarkdown } from "./ledger-markdown"
+import { useLedgerSteps } from "./ledger-steps"
 
 const focusRing = "rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
 
@@ -32,15 +33,16 @@ export interface BackState {
 export function BackToList({ projectId, number }: { projectId: string; number?: number }) {
   const { t } = useTranslation()
   const state: BackState | undefined = number === undefined ? undefined : { focusDecision: number }
+  const steps = useLedgerSteps()
   return (
-    <Link
+    <PlaceLink
       to={ledgerPath(projectId)}
       state={state}
-      className={cn("flex w-fit items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground md:hidden", focusRing)}
+      className={cn("flex w-fit items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground", steps.wideHidden, focusRing)}
     >
       <ArrowLeftIcon className="size-4" aria-hidden />
       {t("ledger.backToList")}
-    </Link>
+    </PlaceLink>
   )
 }
 
@@ -144,35 +146,35 @@ export function DecisionView({
               <span className="font-mono text-xs text-muted-foreground">{shortCommit(d.commit)}</span>
             </span>
           </span>
-          <Link
+          <PlaceLink
             to={decisionPath(projectId, number)}
             className={cn("shrink-0 self-start text-sm font-medium text-foreground underline underline-offset-4 hover:text-primary sm:self-auto", focusRing)}
           >
             {t("ledger.viewCurrent")}
-          </Link>
+          </PlaceLink>
         </div>
       )}
 
       <nav className="flex gap-4 border-b" aria-label={t("ledger.views", { ref })}>
-        <Link to={decisionPath(projectId, number, { at: at ?? undefined })} aria-current={history ? undefined : "page"} className={tab(!history)}>
+        <PlaceLink to={decisionPath(projectId, number, { at: at ?? undefined })} aria-current={history ? undefined : "page"} className={tab(!history)}>
           {t("ledger.tabDecision")}
-        </Link>
-        <Link
+        </PlaceLink>
+        <PlaceLink
           to={decisionPath(projectId, number, { at: at ?? undefined, history: true })}
           aria-current={history ? "page" : undefined}
           className={tab(history)}
         >
           {t("ledger.tabHistory")}
-        </Link>
+        </PlaceLink>
       </nav>
 
       {history ? (
         <DecisionHistory projectId={projectId} number={number} viewing={versionMissing ? null : at} />
       ) : versionMissing ? (
         <InlineMessage title={t("ledger.versionNotFound", { ref })}>
-          <Link to={decisionPath(projectId, number)} className={cn("text-sm text-foreground underline underline-offset-4 hover:text-primary", focusRing)}>
+          <PlaceLink to={decisionPath(projectId, number)} className={cn("text-sm text-foreground underline underline-offset-4 hover:text-primary", focusRing)}>
             {t("ledger.viewCurrent")}
-          </Link>
+          </PlaceLink>
         </InlineMessage>
       ) : loadFailed ? (
         <InlineMessage title={t("ledger.decisionLoadFailed", { ref })}>
@@ -275,14 +277,14 @@ function DecisionHistory({ projectId, number, viewing }: { projectId: string; nu
                 {current && <span className="rounded-sm bg-foreground/10 px-1.5 text-foreground">{t("ledger.current")}</span>}
                 {open && !current && <span className="rounded-sm bg-amber-500/15 px-1.5 text-foreground">{t("ledger.viewing")}</span>}
               </span>
-              <Link
+              <PlaceLink
                 to={decisionPath(projectId, number, current ? {} : { at: v.commit })}
                 aria-current={open ? "true" : undefined}
                 className="text-sm [overflow-wrap:anywhere] outline-none after:absolute after:inset-0 after:rounded-md focus-visible:after:ring-2 focus-visible:after:ring-ring/50"
                 data-decision-version={v.commit}
               >
                 {v.summary}
-              </Link>
+              </PlaceLink>
               <span className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
                 {changes(v, versions[i + 1], t).map((c) => (
                   <span key={c} className="[overflow-wrap:anywhere]">
