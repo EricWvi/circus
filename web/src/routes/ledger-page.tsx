@@ -1,4 +1,4 @@
-import { BookOpenIcon } from "lucide-react"
+import { ScrollTextIcon } from "lucide-react"
 import { useEffect, useState } from "react"
 import { useTranslation } from "react-i18next"
 import { Link, Navigate, useParams } from "react-router"
@@ -89,7 +89,7 @@ function LedgerOff({ project }: { project: Project }) {
     <Empty>
       <EmptyHeader>
         <EmptyMedia variant="icon">
-          <BookOpenIcon />
+          <ScrollTextIcon />
         </EmptyMedia>
         <EmptyTitle>{t("ledger.offTitle")}</EmptyTitle>
         <EmptyDescription>{t("ledger.offDescription")}</EmptyDescription>
@@ -150,7 +150,7 @@ function LedgerHome({ project }: { project: Project }) {
       <Empty>
         <EmptyHeader>
           <EmptyMedia variant="icon">
-            <BookOpenIcon />
+            <ScrollTextIcon />
           </EmptyMedia>
           <EmptyTitle>{t("ledger.emptyTitle")}</EmptyTitle>
           <EmptyDescription>{t("ledger.emptyDescription")}</EmptyDescription>
