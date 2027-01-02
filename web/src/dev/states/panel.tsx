@@ -3,6 +3,7 @@
 import {
   CheckIcon,
   ChevronRightIcon,
+  CopyIcon,
   LayersIcon,
   LinkIcon,
   RotateCcwIcon,
@@ -21,6 +22,7 @@ import { Input } from "@/components/ui/input"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { Switch } from "@/components/ui/switch"
 import type { LanguagePreference } from "@/i18n/language"
+import { copyText } from "@/lib/clipboard"
 import type { Theme } from "@/settings/appearance"
 
 import { ENTRIES, entryById } from "./entries"
@@ -235,7 +237,7 @@ function EntryRow({
   const isCurrent = current !== undefined
   return (
     <div ref={ref} className={cn("rounded-md", isCurrent && "bg-accent/60")}>
-      <div className="flex items-center gap-0.5">
+      <div className="group/play relative flex items-center gap-0.5">
         <Button
           variant="ghost"
           size="icon-xs"
@@ -250,13 +252,19 @@ function EntryRow({
           aria-current={isCurrent ? "true" : undefined}
           onClick={() => onSwitch(null)}
           className={cn(
-            "flex min-w-0 flex-1 items-baseline gap-2 rounded-md px-1.5 py-1 text-left text-sm hover:bg-muted",
+            "flex min-w-0 flex-1 items-baseline gap-2 rounded-md px-1.5 py-1 text-left text-sm group-hover/play:bg-muted",
             isCurrent && "font-medium",
           )}
         >
           <span className="min-w-0 flex-1 truncate">{title}</span>
           <span className="shrink-0 font-mono text-[11px] text-muted-foreground">{entry.id}</span>
         </button>
+        {/* Left of the id, over the end of the title's room: the id stays readable. Its width is its length in its own font. */}
+        <CopyId
+          id={entry.id}
+          className="top-1/2 -translate-y-1/2 bg-muted font-mono text-[11px] text-muted-foreground hover:text-foreground"
+          style={{ right: `calc(${entry.id.length}ch + 0.875rem)` }}
+        />
       </div>
       {expanded && (
         <div className="flex flex-col gap-1.5 pr-2 pb-2 pl-7 text-xs">
@@ -301,21 +309,66 @@ function EntryRow({
   )
 }
 
-/** A sub-state's chip; pointed at, it shows `id` (`entry/sub-state`, which the search box takes too). */
+/** A sub-state's chip; pointed at, it shows `id` (`entry/sub-state`, which the search box takes too) and the button that copies it. */
 function Chip({ id, active, onClick, children }: { id: string; active: boolean; onClick: () => void; children: ReactNode }) {
+  return (
+    // The wrapper is the chip's own box: the copy button lies over its end.
+    <span className="group/play relative inline-flex max-w-full">
+      <button
+        type="button"
+        title={id}
+        aria-pressed={active}
+        onClick={onClick}
+        className={cn(
+          // A long title wraps into lines of about the same length.
+          "rounded-full border px-2 py-0.5 text-[11px] leading-4 text-balance transition-colors",
+          active ? "border-primary bg-primary text-primary-foreground" : "border-border group-hover/play:bg-muted",
+        )}
+      >
+        {children}
+      </button>
+      {/* On the chip's corner, where it covers none of the title, in the chip's own colour and outline: a part of the chip. */}
+      <CopyId
+        id={id}
+        className={cn(
+          "-top-1.5 -right-1.5 z-10 size-4.5 rounded-full border",
+          active
+            ? "border-primary bg-primary text-primary-foreground/70 hover:text-primary-foreground"
+            : "border-border bg-muted text-muted-foreground hover:text-foreground",
+        )}
+      />
+    </span>
+  )
+}
+
+/**
+ * Copies a play's full id (`entry`, or `entry/sub-state`). It shows only
+ * while its play is pointed at (or it has the keyboard's focus), laid over
+ * the play so that it takes no room of its own, on the colour the play has
+ * while pointed at (given by the caller): no box of its own.
+ */
+function CopyId({ id, className, style }: { id: string; className?: string; style?: React.CSSProperties }) {
+  const [copied, setCopied] = useState(false)
+  useEffect(() => {
+    if (!copied) return
+    const timer = setTimeout(() => setCopied(false), 1500)
+    return () => clearTimeout(timer)
+  }, [copied])
   return (
     <button
       type="button"
-      title={id}
-      aria-pressed={active}
-      onClick={onClick}
+      aria-label={t(copied ? "copiedId" : "copyId", { id })}
+      title={t(copied ? "copiedId" : "copyId", { id })}
+      onClick={() => void copyText(id).then((done) => setCopied(done))}
+      style={style}
       className={cn(
-        // A long title wraps into lines of about the same length.
-        "rounded-full border px-2 py-0.5 text-[11px] leading-4 text-balance transition-colors",
-        active ? "border-primary bg-primary text-primary-foreground" : "border-border hover:bg-muted",
+        "absolute flex size-4 items-center justify-center rounded [&_svg]:size-3",
+        "opacity-0 focus-visible:opacity-100 can-hover:group-hover/play:opacity-100",
+        copied && "opacity-100",
+        className,
       )}
     >
-      {children}
+      {copied ? <CheckIcon /> : <CopyIcon />}
     </button>
   )
 }
