@@ -912,7 +912,7 @@ func (m *seqModel) checkResult(c *seqCall, r *circusv1.DeviceResult) string {
 		return "result without any execution"
 	}
 	m.mu.Lock()
-	finished, output := e.finished, e.output
+	finished, output, stubborn := e.finished, e.output, e.stubborn
 	m.mu.Unlock()
 	text := ""
 	if blocks := r.GetOutput().GetContent(); len(blocks) > 0 {
@@ -921,8 +921,13 @@ func (m *seqModel) checkResult(c *seqCall, r *circusv1.DeviceResult) string {
 	if finished && text == output && r.Fault == nil {
 		return ""
 	}
-	if f := r.GetFault(); f != nil && e.ctx.Err() != nil && (f.Code == circusv1.DaemonFault_CODE_ABANDONED_AFTER_TIMEOUT || f.Code == circusv1.DaemonFault_CODE_ABANDONED_AFTER_CANCEL) {
-		return ""
+	// A cooperative tool must return before the sequence advances through
+	// the dispatcher's abandonment grace period.
+	if stubborn && e.ctx.Err() != nil {
+		switch r.GetFault().GetCode() {
+		case circusv1.DaemonFault_CODE_ABANDONED_AFTER_TIMEOUT, circusv1.DaemonFault_CODE_ABANDONED_AFTER_CANCEL:
+			return ""
+		}
 	}
 	return fmt.Sprintf("result %q (fault %v) differs from the tool's output %q (finished %v)", text, r.GetFault(), output, finished)
 }

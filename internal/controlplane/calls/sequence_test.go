@@ -929,10 +929,23 @@ func (w *seqWorld) unsettled() string {
 // at the same instant does not depend on goroutine scheduling.
 func (w *seqWorld) advance(d time.Duration) {
 	w.m.beforeAdvance()
-	w.clock.Advance(d)
-	w.runner.Wake()
-	w.m.afterAdvance()
-	w.settle(fmt.Sprintf("advance %s", d))
+	// Stop at each tool deadline. A single jump past both the deadline and
+	// AbandonGrace makes the dispatcher race the interrupted tool's return
+	// against its fallback. Let the result reach the link before moving on.
+	for d > 0 && !w.failed {
+		now := w.clock.Now()
+		step := d
+		for _, e := range w.m.blockedExecs() {
+			if end, ok := e.ctx.Deadline(); ok && end.After(now) {
+				step = min(step, end.Sub(now))
+			}
+		}
+		w.clock.Advance(step)
+		w.runner.Wake()
+		w.m.afterAdvance()
+		w.settle(fmt.Sprintf("advance %s", step))
+		d -= step
+	}
 	w.detectHalfOpen()
 	for _, dev := range w.devices {
 		if dev.daemon != nil {
