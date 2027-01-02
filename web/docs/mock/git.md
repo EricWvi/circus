@@ -80,7 +80,7 @@ Files tab reads it (see [Files](files.md)).
 
 ## The states panel
 
-The entry `tabs.changes` (in the "Session: tab panel" category) shows the
+The entry `git.changes` (in the "Session: Git" category) shows the
 card with its count (`card`), without one (`cardClean`), disabled
 (`cardDisabled`, `cardNoGit`, `cardUnsafe`), the tab as a list and as a tree (`tree`), a
 row's menu (`menu`), nothing changed (`clean`), no repository
@@ -88,7 +88,7 @@ row's menu (`menu`), nothing changed (`clean`), no repository
 (`slow`), a merge (`merge`), a rebase (`rebase`), a detached head
 (`detached`), no upstream (`noUpstream`), ahead and behind (`diverged`), the
 cut at 5,000 (`many`) and a working directory in a subdirectory
-(`subdirectory`). The entry `tabs.diff` shows `store.go` side by side in the
+(`subdirectory`). The entry `git.diff` shows `store.go` side by side in the
 full view, inline chosen with the switch (`inline`), inline in the narrow
 panel (`narrow`), the next change (`next`), the find box (`find`), and each
 state: `added`, `deleted`, `untracked`, `renamed`, `copied`, `conflict`,

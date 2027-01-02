@@ -64,6 +64,7 @@ export const CATEGORIES = [
   { id: "session", title: { en: "Session: status and chrome", zh: "会话：状态与外框" } },
   { id: "chat", title: { en: "Session: conversation", zh: "会话：对话内容" } },
   { id: "tabs", title: { en: "Session: tab panel", zh: "会话：标签页面板" } },
+  { id: "git", title: { en: "Session: Git", zh: "会话：Git" } },
   { id: "team", title: { en: "Team: main sessions and agents", zh: "团队：主会话与 agent" } },
   { id: "devices", title: { en: "Devices and workers", zh: "设备与工作节点" } },
   { id: "providers", title: { en: "Providers and login", zh: "提供方与登录" } },

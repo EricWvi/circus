@@ -360,12 +360,12 @@ action in the diff (the
   `src/api/mock/session-git.test.ts` (every preset's groups in byte order), and in
   `src/routes/new-session-tabs.test.tsx` the card making the draft and the
   location switch naming and closing both tabs.
-- The states panel's entries `tabs.changes` (the card with its count,
+- The states panel's entries `git.changes` (the card with its count,
   without one and disabled; list, tree, a row's menu, nothing changed, no
   repository, no git, the repository refused (`unsafe`, `cardUnsafe`), a
   failing and a slow read, a merge, a rebase, a detached head, no
   upstream, ahead and behind, cut at 5000, a working directory in a
-  subdirectory) and `tabs.diff` (side by side, inline, narrow, the next
+  subdirectory) and `git.diff` (side by side, inline, narrow, the next
   change, the find box, long lines scrolled sideways (`longLines`), wrapped
   inline (`wrap`), only the line endings changed (`lineEndings`) and them too
   (`lineEndingsToo`), and each state, `unsafe` among them). Both work
@@ -377,7 +377,7 @@ action in the diff (the
   its buttons before and after the diff comes (`gitslow`) and between
   side by side and inline (Wrap lines only inline, none of the others
   moving), at 1280 and 390
-  wide. With 5000 rows (`tabs.changes/many`), a key press, list ↔ tree and
+  wide. With 5000 rows (`git.changes/many`), a key press, list ↔ tree and
   collapsing a group, from the event to the next frame painted, whether
   every drawn row stands on its place as the list scrolls, and whether the
   frame after a scroll (set in big steps, and a drag of the drawn thumb)

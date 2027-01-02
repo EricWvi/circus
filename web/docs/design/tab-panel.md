@@ -570,8 +570,8 @@ confirm-before-closing paths with a made-up kind.
   session's panel and on the new session page, and the new session page's
   draft with them, see [The new session page](new-session.md#checking-it)), files `tabs.files` (a Files tab's menu with Refresh: `menu`; a file's
   text with the find box open and its matches marked: `find`; Show in
-  Files: `showInFiles`), the Changes tab `tabs.changes` and a diff's tab
-  `tabs.diff` (see [Changes](changes.md#checking-it)), and `library.preview` a Library file with the
+  Files: `showInFiles`), the Changes tab `git.changes` and a diff's tab
+  `git.diff` (see [Changes](changes.md#checking-it)), and `library.preview` a Library file with the
   find box open (`find`).
 - Nothing jumps: at 1280 and 390 wide, measure with `boundingBox()` the
   title row's buttons before and after showing the panel (they may move

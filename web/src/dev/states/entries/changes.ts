@@ -92,8 +92,8 @@ async function diffTab(p: Play, path: string, side: "staged" | "unstaged", { ful
 
 export const changesEntries: Entry[] = [
   {
-    id: "tabs.changes",
-    category: "tabs",
+    id: "git.changes",
+    category: "git",
     title: { en: "Changes tab", zh: "变更标签页" },
     narrow: true,
     route: ROUTE,
@@ -278,8 +278,8 @@ export const changesEntries: Entry[] = [
     ],
   },
   {
-    id: "tabs.diff",
-    category: "tabs",
+    id: "git.diff",
+    category: "git",
     title: { en: "A changed file's diff", zh: "变更文件的差异" },
     narrow: true,
     route: ROUTE,
