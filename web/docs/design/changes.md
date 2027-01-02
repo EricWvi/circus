@@ -72,15 +72,15 @@ From the top:
   a detached head's commit (its first 7 characters, "(detached)"); with an
   upstream, the commits ahead (↑) and behind (↓) in the code font, nothing
   for zero, said in words with the upstream's name in the tooltip. While the
-  status is first read its icon is a spinner. At its end, Refresh (where the
-  later buttons go). When the repository can't be read, the Files tab's
+  status is first read its icon is a spinner. At its end, the "List | Tree"
+  switch (`SegmentedSwitch`), there while files are listed, its choice kept
+  with the tab, and then Refresh (where the later buttons go): the switch
+  has no row of its own. When the repository can't be read, the Files tab's
   line takes the room after the branch (see [When it can't be read](#when-it-cant-be-read)).
 - **The state line**, only while a merge, rebase, cherry-pick, revert,
   bisect or patches are under way, or files are in conflict: one plain
   sentence each for what is under way, how many files are in conflict, and
   that it is finished in a terminal or by the agent.
-- **The groups' bar**: the "List | Tree" switch (`SegmentedSwitch`) at its
-  right. The choice is kept with the tab.
 - **The groups**: "Merge Changes", "Staged Changes", "Changes", in that
   order, absent when empty; each header has a chevron, its title and its
   count (the status's counts, also when the list is cut), and collapses.
@@ -372,7 +372,7 @@ branch line before Refresh, and a hunk's action in the diff (the
   390px wide.
 - Nothing jumps: with `boundingBox()`, the card, its icon and name, the
   other cards and the line under them before and after the count comes
-  (with `?mock=gitslow`); the Changes tab's rows, header and bar before and
+  (with `?mock=gitslow`); the Changes tab's rows and header before and
   after Refresh, and the switch as the layout changes; a diff's header and
   its buttons before and after the diff comes (`gitslow`) and between
   side by side and inline (Wrap lines only inline, none of the others

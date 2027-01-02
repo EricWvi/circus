@@ -2,11 +2,11 @@
 // session's working directory, modelled on VS Code's source control
 // panel, read only. From the top: the branch line (the branch, or the
 // detached commit, with the commits ahead of and behind its upstream, and
-// Refresh at its end, where a later step's buttons go); the state line
+// the "List | Tree" switch and Refresh at its end, where a later step's buttons go); the state line
 // while a merge, rebase, cherry-pick, revert, bisect or patches are under
 // way or files are in conflict; then the groups, "Merge Changes", "Staged
 // Changes" and "Changes", each collapsible with its count, as a flat list
-// or a tree by directory (the switch at the groups' top right). A row is a
+// or a tree by directory (the switch on the branch line, before Refresh). A row is a
 // file: its icon, its name (struck through when deleted), its directory
 // muted (in the list), and its letter. Pressing a row opens its diff in a
 // tab of its own; its menu (`changes-menu.tsx`) inserts or copies its path
@@ -315,19 +315,6 @@ function ChangesList({ sessionId, tab, setChangesView, openDiff, openFile, refre
         <Message text={t("changes.none")} />
       ) : (
         <>
-          {/* The groups' bar: the switch at its right (a later step's group actions go beside it). */}
-          <div className="flex h-9 shrink-0 items-center justify-end gap-2 px-3" data-changes-bar>
-            <SegmentedSwitch
-              label={t("changes.layout.label")}
-              value={view.layout}
-              options={[
-                { value: "list", label: t("changes.layout.list") },
-                { value: "tree", label: t("changes.layout.tree") },
-              ]}
-              onChange={(layout) => change({ layout })}
-              data-changes-layout
-            />
-          </div>
           <div
             ref={attachScroller}
             className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto"
@@ -414,7 +401,20 @@ function ChangesList({ sessionId, tab, setChangesView, openDiff, openFile, refre
         {line && <UnavailableLine cause={line} text={gitLineText(line)} />}
         {!line && !status?.repository && <span className="flex-1" />}
         {/* Where a later step's buttons go (fetch, pull, push, a new branch); now Refresh alone. */}
-        <div className="flex shrink-0 items-center gap-0.5" data-changes-actions>
+        <div className="flex shrink-0 items-center gap-2" data-changes-actions>
+          {/* List or tree, while there are rows to lay out. */}
+          {line !== "unsafe" && status?.repository && changedCount(status) > 0 && (
+            <SegmentedSwitch
+              label={t("changes.layout.label")}
+              value={view.layout}
+              options={[
+                { value: "list", label: t("changes.layout.list") },
+                { value: "tree", label: t("changes.layout.tree") },
+              ]}
+              onChange={(layout) => change({ layout })}
+              data-changes-layout
+            />
+          )}
           <HeaderTip label={t("changes.refresh")}>
             <Button variant="ghost" size="icon-sm" className={previewActionClass} aria-label={t("changes.refresh")} onClick={refresh} data-changes-refresh>
               <RefreshCwIcon />

@@ -246,7 +246,7 @@ describe("the Changes tab", () => {
     await openChanges()
     expect(panel().querySelector("[data-changes-branch-name]")!.textContent).toBe("main")
     expect(panel().querySelector("[data-panel-message]")!.textContent).toBe("No changes")
-    expect(panel().querySelector("[data-changes-bar]")).toBeNull()
+    expect(panel().querySelector("[data-changes-layout]")).toBeNull()
   })
 
   it("says a folder is in no repository, in the top row and in the whole block", async () => {
