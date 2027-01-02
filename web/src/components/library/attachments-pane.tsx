@@ -100,7 +100,7 @@ export function AttachmentsPane({
         </div>
       </header>
       <p className="shrink-0 px-4 pt-3 text-xs text-muted-foreground">{t("attachments.note")}</p>
-      <div className="min-h-0 flex-1 overflow-auto">{body}</div>
+      <div className="min-h-0 flex-1 overflow-auto" data-tab-scroll>{body}</div>
     </div>
   )
 }

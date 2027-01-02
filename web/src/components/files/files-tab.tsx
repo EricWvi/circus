@@ -616,6 +616,7 @@ function FilesTree({
         <div
           ref={scroller}
           className="h-full overflow-x-hidden overflow-y-auto"
+          data-tab-scroll
           onScroll={(e) => {
             scrollTop.current = e.currentTarget.scrollTop
             latest.current = { ...latest.current, scrollTop: Math.round(scrollTop.current) }

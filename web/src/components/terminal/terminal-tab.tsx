@@ -113,9 +113,13 @@ export function TerminalTabContent({ tab, visible }: { tab: TerminalTab; visible
           </Button>
         </div>
       )}
-      {/* Over what it shows, so nothing moves as it comes and goes. */}
+      {/* Over what it shows, so nothing moves as it comes and goes; above the floating composer's line while that shows. */}
       {unreachable && (
-        <div className="pointer-events-none absolute inset-x-0 bottom-3 flex justify-center px-4" role="status" data-terminal-unreachable>
+        <div
+          className="pointer-events-none absolute inset-x-0 bottom-[calc(0.75rem+var(--floating-lift,0px))] flex justify-center px-4"
+          role="status"
+          data-terminal-unreachable
+        >
           <p className="max-w-full rounded-md border bg-background/95 px-3 py-1.5 text-center text-xs text-muted-foreground shadow-sm">
             {channelDown ? t("terminal.reconnecting") : t("terminal.offline")}
           </p>

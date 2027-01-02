@@ -171,7 +171,7 @@ export function PreviewBody({ children }: { children: ReactNode }) {
   return (
     <div ref={wrapper} className="relative min-h-0 flex-1">
       {/* Its own scroll anchoring off: the room above the text moves the scroll by hand, in every browser alike. */}
-      <div ref={body} className="h-full overflow-auto [overflow-anchor:none]" data-panel-body>
+      <div ref={body} className="h-full overflow-auto [overflow-anchor:none]" data-panel-body data-tab-scroll>
         {/* Room above the text while the find box is open (set as it opens and closes). */}
         <div ref={room} className="h-0" aria-hidden data-find-room />
         {children}

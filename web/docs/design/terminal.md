@@ -229,7 +229,10 @@ close and a brief drop show nothing. Then the terminal is dimmed and one
 line floats at its bottom: "The device is offline. The terminal continues
 when it reconnects.", or while the page reconnects to the server, "Lost the
 connection to the server. The terminal continues when it reconnects." It
-floats over the terminal, so nothing moves as it comes and goes.
+floats over the terminal, so nothing moves as it comes and goes. In the
+full view it stands above the floating composer's line, and at the bottom
+again once the composer is put away (see [The full
+view](full-view.md#focus-and-keys)).
 
 ## Watched, kept and dormant
 

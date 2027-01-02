@@ -534,7 +534,7 @@ export function ImagePreview({ name, blob }: { name: string; blob: Blob }) {
     [blob],
   )
   return (
-    <div className="flex h-full min-h-0 flex-col" data-image-preview>
+    <div className="flex h-full min-h-0 flex-col" data-image-preview data-fills-scroll>
       <div className="flex shrink-0 items-center justify-end gap-2 border-b px-4 py-2 text-xs text-muted-foreground">
         <button
           type="button"
@@ -550,6 +550,8 @@ export function ImagePreview({ name, blob }: { name: string; blob: Blob }) {
           "min-h-0 flex-1 overflow-auto bg-[repeating-conic-gradient(var(--color-muted)_0_25%,transparent_0_50%)] bg-[length:16px_16px] p-4",
           !actual && "flex items-center justify-center",
         )}
+        // At its actual size the image scrolls in this box: it takes the room under a floating composer.
+        data-tab-scroll={actual || undefined}
       >
         <img ref={showBlob} alt={name} draggable={false} className={cn(actual ? "max-w-none" : "max-h-full max-w-full object-contain")} />
       </div>

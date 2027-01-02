@@ -181,13 +181,28 @@ editor from the card.
   in the card. Putting it away and folding it forget that it was pointed at,
   so the row doesn't stay shown after the pointer left meanwhile.
 - The line covers the last rows of a terminal at the centre: that is
-  accepted (it can be put away), and tabs aren't resized for it. A
-  project's page in a tab (Ledger, issues, memory) ends each of its
-  scrolling boxes with room as high as the line and its margin (4rem,
-  `[data-place-scroll]::after` in `src/index.css`), so its last lines
-  scroll clear of it; there is none while the composer is put away. The
-  Ledger's count ("16 decisions · next D16") is the last line of the tree
-  in a tab, scrolling with it, and stands under the tree on the whole page.
+  accepted (it can be put away), and tabs aren't resized for it.
+- What scrolls in a tab can be scrolled clear of the line: every
+  scrolling box of a tab (`data-tab-scroll`, and a project's pages'
+  `data-place-scroll`) ends with room as high as the line and its margin
+  (4rem, the `::after` rule in `src/index.css`), so its last lines come
+  above it. The room stays while the composer is put away, so nothing
+  moves as it goes and comes back: scrolled to the very end, a box then
+  ends with that much blank. A box whose content fills it and scrolls
+  nothing (an image fitted to it, a message in its middle:
+  `data-fills-scroll` on the content) has none. The split view has no
+  floating composer and no room.
+- What a tab pins to its own bottom stands above the line while it shows
+  and goes back to the bottom when the composer is put away
+  (`--floating-lift`, set on the tabs' contents): a terminal's
+  "device offline" and "lost the connection" lines. Putting the composer
+  away already changes the page's bottom, and a line left standing 58px
+  up over nothing would look lost. A diff's sideways bar stays at the
+  bottom, its middle under the line: a wheel, a trackpad and the keys
+  still scroll it.
+- The Ledger's count ("16 decisions · next D16") is the last line of the
+  tree in a tab, scrolling with it, and stands under the tree on the whole
+  page.
 
 ### Layering
 

@@ -326,6 +326,7 @@ function ChangesList({ sessionId, tab, setChangesView, openDiff, openFile, refre
               schedule()
             }}
             data-changes-scroller
+            data-tab-scroll
           >
             <ChangesMenu status={status} rowByKey={(key) => byKey.get(key)} onOpenChanges={open} onOpenFile={(path) => openFile(path)}>
               <div

@@ -203,7 +203,7 @@ function Detail({
   const { t } = useTranslation()
   if (segment === undefined) {
     return (
-      <div className="flex h-full items-center justify-center p-6">
+      <div className="flex h-full items-center justify-center p-6" data-fills-scroll>
         <p className="text-sm text-muted-foreground">{t("ledger.selectPrompt")}</p>
       </div>
     )

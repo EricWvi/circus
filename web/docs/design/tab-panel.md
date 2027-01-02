@@ -524,6 +524,12 @@ everything.
   output only while it is visible and the page is too (see [Watched, kept
   and dormant](terminal.md#watched-kept-and-dormant)).
 
+- **A content that scrolls** marks each box that scrolls with
+  `data-tab-scroll`, so its end can be scrolled clear of the full view's
+  floating composer, and what it pins to its own bottom takes
+  `--floating-lift` into its offset (see [The full
+  view](full-view.md#focus-and-keys)).
+
 TypeScript asks for the `TAB_KINDS` entry once the type has the member.
 `tab-panel-kinds.test.tsx` checks the supplied, kept-mounted and
 confirm-before-closing paths with a made-up kind.

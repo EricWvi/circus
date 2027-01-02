@@ -646,15 +646,26 @@ html[data-sidebar-resizing] * {
 }
 
 /*
- * A project's page in a tab (Ledger, issues, memory) under the floating
- * composer: each of its scrolling boxes ends with room as high as the
+ * Under the floating composer (the full view's tabs other than the pinned
+ * one): every box of a tab that scrolls ends with room as high as the
  * composer's line and its margin (58px at the Medium size, and a little
- * air), so its last lines scroll clear of it. None while the composer is
- * put away, and none on the whole pages, which have no floating composer.
+ * air), so its last lines scroll clear of it. The room stays while the
+ * composer is put away: nothing moves as it goes and comes back. There is
+ * none in the split view and on the whole pages, which have no floating
+ * composer, nor in a box whose content fills it and scrolls nothing (an
+ * image fitted to it, a message in its middle: `data-fills-scroll` on that
+ * content), which the room would only make scroll by itself.
  */
-[data-tab-contents]:has([data-floating-composer]:not([data-floating-composer="away"])) [data-place-scroll]::after {
+[data-tab-contents]:has([data-floating-composer]) :is([data-tab-scroll], [data-place-scroll]):not(:has(> [data-fills-scroll]))::after {
   content: "";
   display: block;
   flex: none;
   height: 4rem;
+}
+/*
+ * What a tab pins to its own bottom (a terminal's notice) stands above the
+ * composer's line while it shows, and back at the bottom once it is put away.
+ */
+[data-tab-contents]:has([data-floating-composer]:not([data-floating-composer="away"])) {
+  --floating-lift: 3.625rem;
 }

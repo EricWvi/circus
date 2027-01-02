@@ -281,6 +281,7 @@ export function FilesSearch({ sessionId, search, onChange, run, onOpen, onClose,
               className="absolute inset-0 overflow-x-hidden overflow-y-auto"
               onScroll={(event) => keepSearchView(sessionId, outcome, { scrollTop: event.currentTarget.scrollTop })}
               data-files-search-results
+              data-tab-scroll
             >
               <Results
                 outcome={outcome}
